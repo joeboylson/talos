@@ -1,4 +1,4 @@
-.PHONY: dev down logs desktop talos screenshots live-sessions sdk-check example live-examples check-sessions server-image security install typecheck test test-db
+.PHONY: dev down logs desktop talos deploy-check screenshots live-sessions sdk-check example live-examples check-sessions server-image security install typecheck test test-db
 
 # AWS Graviton (arm64) is cheaper than x86 and matches Apple silicon.
 SERVER_PLATFORM ?= linux/arm64
@@ -74,6 +74,11 @@ screenshots: node_modules
 	@trap 'docker compose -p talos-screenshots down -v >/dev/null 2>&1' EXIT; \
 	docker compose -p talos-screenshots -f docker-compose.yml -f dev/screenshots/compose.override.yml up --build --detach --wait >/dev/null && \
 	AWS_ENDPOINT_URL=https://localhost:9497 AWS_REGION=us-east-1 NODE_TLS_REJECT_UNAUTHORIZED=0 bun dev/screenshots/take-screenshots.ts
+
+# The deploy's checks (deploy/buildspec.yml's pre-build), in Linux as root in
+# Docker, as the deploy runs them. Catches what only fails there before a push.
+deploy-check:
+	sh dev/deploy-check/check.sh
 
 # Builds the container that goes on AWS.
 server-image:

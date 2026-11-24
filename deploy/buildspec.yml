@@ -40,6 +40,7 @@ phases:
 
   pre_build:
     commands:
+      # `make deploy-check` runs these, up to the first AWS step, the same way.
       - bun run typecheck
       # The desktop app's tests need Rust and don't go into the server image.
       - for folder in talos talos-server talos-shared talos-web; do (cd "$folder" && bun run test) || exit 1; done

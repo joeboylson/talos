@@ -183,6 +183,7 @@ In this repo, run any of them with `make talos <command>`, like
 | `make desktop`         | Opens the desktop app on the server's page. Run `make dev` first.                                     |
 | `make example EXAMPLE=<name>` | Runs a talos-sessions example (receipts, recipes, explorer) in this terminal; `MODE=record` saves the run, `MODE=replay` plays it back with no Claude. |
 | `make live-examples`   | Runs every example's live check against real Claude (`LIVE_ONLY=<name>` runs one); costs real Claude turns. |
+| `make deploy-check`    | Runs the deploy's checks (`deploy/buildspec.yml`'s pre-build) in Linux as root in Docker, as the deploy does, on the files git would ship; catches a test that only passes on a Mac or as a normal user. |
 | `make check-sessions`  | Runs talos-sessions' own check: its typecheck, tests and examples' tests (`make test` runs it too). |
 | `make live-sessions`   | Checks the session runner with real Claude Code sessions in a throwaway folder (`LIVE_ONLY=<name>` runs one scenario); costs real Claude turns. |
 | `make sdk-check`       | Checks the headless stream against Anthropic's Agent SDK: the SDK drives the tests' fake Claude Code, and talos's input lines are compared with the SDK's. No model. |

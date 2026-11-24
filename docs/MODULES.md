@@ -9,6 +9,11 @@ This is the dev rules' functional style (small pure parts, side effects at the
 edges, see [DEV_RULES.md](DEV_RULES.md)) applied to whole blocks instead of
 single functions.
 
+**Where this is going:** each module becomes its own package that any program
+can use, not only talos. So every module is written to be as general and
+composable as it can be: everything specific is passed in, its words are its
+own (not talos's), and three examples outside talos prove it.
+
 ## Rules
 
 - **Modules first, packages later.** Each block is a folder inside the app,
@@ -32,12 +37,14 @@ single functions.
   the app, and one check script inside it that typechecks it and runs its tests
   and its examples' free tests. Everywhere talos is tested calls that script, so
   the module's own repo could run the same one.
-- **Shown by examples.** Each module has small examples, inside it, of how to use
-  it for something that isn't talos. An example uses the module's `index.ts`
-  plus its own helpers (in `examples/kit/`), brings its own data (a dummy
-  project, a JSON file, a SQLite database, whatever fits), runs with one
+- **Shown by three examples.** Each module has three examples, inside it, of
+  using it for something that isn't talos: three different worlds, each
+  showing a different part of the module. An example uses the module's
+  `index.ts` plus its own helpers (in `examples/kit/`), brings its own data (a
+  dummy project, a JSON file, a SQLite database, whatever fits), runs with one
   command, keeps its run in a folder you can open, and has its own tests. Talos
-  uses the module through the same calls the examples do.
+  uses the module through the same calls the examples do. How to pick and
+  build them: [EXAMPLES.md](EXAMPLES.md).
 - **Split only along a real edge.** A block exists because what goes in and out
   of it can be described on its own. A block that only passes calls through
   to another isn't worth having.
@@ -104,6 +111,8 @@ Each block below is listed as what goes in → what comes out.
   - In: the machine's key, the server's address, messages to send.
   - Out: commands from the server, connected or disconnected.
   - Holds: reconnecting, and the paced resend after a reconnect.
+  - Will be shown by: `examples/notes-sync`, `examples/greenhouse-sensor`,
+    `examples/build-worker`.
   - Will live in: `talos/src/talos-machine-link/`.
 - **`talos-relay`** (not created). The server's live hub between machines and
   pages.
@@ -111,12 +120,27 @@ Each block below is listed as what goes in → what comes out.
   - Out: the right messages to each owner's pages and machines.
   - Holds: recent history per session, the kept machine list, the per-socket
     budgets.
+  - Will be shown by: `examples/thermostats`, `examples/deliveries`,
+    `examples/team-chat-bots`.
   - Will live in: `talos-server/src/talos-relay/`.
 - **`talos-pairing`** (not created). Gives a new machine its key.
   - In: a machine's name, the code a person enters, who approved it.
   - Out: a machine key, or a pairing still waiting.
   - Will live in: `talos-server/src/talos-pairing/`, with the machine's half in
     `talos/src/talos-pairing/`.
+- **`talos-loops`** (not created; built inside talos for now, in
+  `talos/src/loops/`). Runs something on a schedule until a limit.
+  - In: what to run each time (talos: send a session a message), a cron
+    schedule, a limit (a number of runs or an end time), whether it can run
+    now (talos: the session is free), and where to keep its loops and their
+    history.
+  - Out: each run as it comes due, sent or skipped (busy, couldn't read what
+    to send, the machine was off), the next run, and when it's reached its limit.
+  - Holds: reading cron, the run rules (late runs, limits, restarts, edits from
+    the next run), and the history. Most of it is already free of talos:
+    `cron.ts` and `loop.ts` don't touch it.
+  - Grows into: loop templates and tasks (docs/TASKS.md).
+  - Will live in: `talos/src/talos-loops/`.
 - **`talos-accounts`** (not created). Keeps several Claude logins and says which
   one a session should use, so talos can replace janus.
   - In: the saved logins (long-lived tokens), the switching rules (pin to one,

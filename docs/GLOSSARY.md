@@ -171,7 +171,8 @@ something.
 - **check script**: the one script inside a module that typechecks it and runs
   its tests and its examples' free tests (`check.sh`).
 - **example**: a small program inside a module that shows how to use it for
-  something that isn't talos, with its own data and tests.
+  something that isn't talos, with its own data and tests. Each module has
+  three, each from a different world (see EXAMPLES.md).
 - **kit**: the helpers a module's examples share (`examples/kit/`).
 - **view**: an example's pure part: what the screen shows for what's happened,
   and what to do for a key.

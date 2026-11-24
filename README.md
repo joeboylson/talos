@@ -181,10 +181,10 @@ In this repo, run any of them with `make talos <command>`, like
 | `make logs`            | Follows talos-server's output. It restarts on every save.                                             |
 | `make talos <command>` | Runs any `talos` command from here (see above). Plain `make talos` connects.                          |
 | `make desktop`         | Opens the desktop app on the server's page. Run `make dev` first.                                     |
-| `make example EXAMPLE=<name>` | Runs a talos-sessions example (receipts, recipes, explorer) in this terminal; `MODE=record` saves the run, `MODE=replay` plays it back with no Claude. |
-| `make live-examples`   | Runs every example's live check against real Claude (`LIVE_ONLY=<name>` runs one); costs real Claude turns. |
+| `make example EXAMPLE=<name>` | Runs any module's example by name in this terminal (with no name, lists them); for one that costs something, like talos-sessions' (receipts, recipes, explorer), `MODE=record` saves the run and `MODE=replay` plays it back free. |
+| `make live-examples`   | Runs every example's live check, the ones that cost something, like talos-sessions' against real Claude (`LIVE_ONLY=<name>` runs one). |
 | `make deploy-check`    | Runs the deploy's checks (`deploy/buildspec.yml`'s pre-build) in Linux as root in Docker, as the deploy does, on the files git would ship; catches a test that only passes on a Mac or as a normal user. |
-| `make check-sessions`  | Runs talos-sessions' own check: its typecheck, tests and examples' tests (`make test` runs it too). |
+| `make check-modules`   | Runs every module's own check: its typecheck, tests and examples' tests (`MODULE=<name>` runs one; `make test` runs them all too). |
 | `make live-sessions`   | Checks the session runner with real Claude Code sessions in a throwaway folder (`LIVE_ONLY=<name>` runs one scenario); costs real Claude turns. |
 | `make sdk-check`       | Checks the headless stream against Anthropic's Agent SDK: the SDK drives the tests' fake Claude Code, and talos's input lines are compared with the SDK's. No model. |
 | `make screenshots`     | Retakes every screen of the page into `docs/screenshots/`, from a throwaway server with made-up data. |

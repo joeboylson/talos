@@ -1,4 +1,4 @@
-.PHONY: dev down logs desktop talos deploy-check screenshots live-sessions sdk-check example live-examples check-sessions server-image security install typecheck test test-db
+.PHONY: dev down logs desktop talos deploy-check screenshots live-sessions sdk-check example live-examples check-modules server-image security install typecheck test test-db
 
 # AWS Graviton (arm64) is cheaper than x86 and matches Apple silicon.
 SERVER_PLATFORM ?= linux/arm64
@@ -48,24 +48,32 @@ live-sessions: node_modules
 sdk-check:
 	cd dev/sessions/sdk && bun install --omit optional --frozen-lockfile && ../../../node_modules/.bin/tsc --noEmit -p . && bun check.ts
 
-# Runs a talos-sessions example (EXAMPLE=receipts, recipes or explorer) in this
-# terminal. MODE=record also saves the run; MODE=replay plays it back, no Claude.
-example: node_modules
-	@test -n "$(EXAMPLE)" || (echo "EXAMPLE=receipts, recipes or explorer" && exit 1)
-	bun talos/src/talos-sessions/examples/$(EXAMPLE)/main.ts
+# Every module's examples, by name: talos/src/talos-*/examples/<name> and
+# talos-server/src/talos-*/examples/<name> (kit/ is the examples' helpers).
+EXAMPLE_FOLDERS = $(filter-out %/kit,$(wildcard talos/src/talos-*/examples/* talos-server/src/talos-*/examples/*))
+EXAMPLE_NAMES = $(notdir $(EXAMPLE_FOLDERS))
 
-# Runs every talos-sessions example's live check against real Claude (costs
-# Claude turns). LIVE_ONLY=<name> runs one; MODE=record saves each run.
+# Runs any module's example (EXAMPLE=<name>) in this terminal. Examples that
+# cost something take MODE=record to save the run, MODE=replay to play it back.
+example: node_modules
+	@test -n "$(EXAMPLE)" || (echo "EXAMPLE=<name>, one of: $(EXAMPLE_NAMES)" && exit 1)
+	@folder=$$(for f in $(EXAMPLE_FOLDERS); do case "$$f" in */$(EXAMPLE)) echo "$$f";; esac; done); \
+	test -n "$$folder" || (echo "no example called $(EXAMPLE); one of: $(EXAMPLE_NAMES)" && exit 1); \
+	bun "$$folder/main.ts"
+
+# Runs every example's live check (only examples that cost something have one,
+# like talos-sessions' against real Claude). LIVE_ONLY=<name> runs one;
+# MODE=record saves each run.
 live-examples: node_modules
-	@ran=0; for example in receipts recipes explorer; do \
-	  case "$$example" in *"$(LIVE_ONLY)"*) ran=1; bun talos/src/talos-sessions/examples/$$example/live-check.ts || exit 1;; esac; \
+	@ran=0; for check in $(wildcard $(addsuffix /live-check.ts,$(EXAMPLE_FOLDERS))); do \
+	  case "$$check" in *"$(LIVE_ONLY)"*) ran=1; bun "$$check" || exit 1;; esac; \
 	done; \
 	if [ $$ran = 0 ]; then echo "no example matches LIVE_ONLY=$(LIVE_ONLY)"; exit 1; fi
 
-# talos-sessions' own check: typecheck alone, its tests and its examples'.
-# make test runs it too.
-check-sessions: node_modules
-	sh talos/src/talos-sessions/check.sh
+# Every module's own check: typecheck alone, its tests and its examples'.
+# MODULE=<name> runs one. make test runs them all too.
+check-modules: node_modules
+	sh dev/check-modules.sh
 
 # Retakes every screen of the page into docs/screenshots/, under fixed names,
 # from a throwaway server with made-up data (its own ports; the real dev setup

@@ -182,6 +182,16 @@ something.
 - **live check**: an example's check against a real run, by hand, since it
   costs Claude turns.
 - **watchdog**: what stops an example's session runner when the example is gone.
+- **device**, **viewer** and **owner**: the general words `talos-machine-link`
+  and `talos-relay` use, since a module can't say machine, page or person. A
+  device connects to a hub to report and take commands (talos: a machine); a
+  viewer watches and sends commands (talos: a page); an owner is whose
+  devices a viewer may see (talos: a person).
+- **hub**: what devices and viewers connect to (talos: the server, through
+  `talos-relay`).
+- **kept feed**: something a hub must always have the latest of, sent again
+  by a device after every reconnect (talos: the session list, each session's
+  entries).
 
 ## Identifiers
 

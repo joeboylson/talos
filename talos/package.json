@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun --env-file=../.env --watch src/index.ts connect",
-    "test": "bun test --path-ignore-patterns 'src/talos-sessions/**'",
+    "test": "bun test --path-ignore-patterns 'src/talos-*/**'",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {

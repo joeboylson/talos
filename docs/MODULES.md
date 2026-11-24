@@ -106,20 +106,41 @@ Each block below is listed as what goes in → what comes out.
   - Shown by: `examples/receipts`, `examples/recipes`, `examples/explorer`.
   - Lives in: `talos/src/talos-sessions/`, tests in its own `tests/` and each
     example's `tests/`, all run by its `check.sh`.
-- **`talos-machine-link`** (not created). Keeps a machine connected to the
-  server.
-  - In: the machine's key, the server's address, messages to send.
-  - Out: commands from the server, connected or disconnected.
-  - Holds: reconnecting, and the paced resend after a reconnect.
+- **`talos-machine-link`** (not created). Keeps a device connected to a hub
+  (talos: a machine to the server). It carries messages without reading them.
+  - In: the hub's address; a way to get the key before each connect (pairing
+    stays outside); messages to send now; kept feeds, in order, each the
+    latest as the program hands it over (the link never merges); a logger
+    and limits.
+  - Out: messages from the hub (its keep-alive answered inside); connected
+    or disconnected, once per connection, with why (replaced, removed,
+    silent, unreachable); each retry's wait.
+  - Holds: the socket and its 75 s silence close; reconnecting (2 s,
+    doubling to 30 s, reset once a connection has stayed up); the keep-alive;
+    the resend after a reconnect, paced, a feed's live sends held until its
+    resend is done, and tied to the connection it started on.
   - Will be shown by: `examples/notes-sync`, `examples/greenhouse-sensor`,
     `examples/build-worker`.
   - Will live in: `talos/src/talos-machine-link/`.
-- **`talos-relay`** (not created). The server's live hub between machines and
-  pages.
-  - In: what machines report, commands from pages, who owns what.
-  - Out: the right messages to each owner's pages and machines.
-  - Holds: recent history per session, the kept machine list, the per-socket
-    budgets.
+- **`talos-relay`** (not created). The hub between devices and viewers, by
+  owner (talos: the server, between machines and pages). It carries messages
+  without reading them; talos reads them and tells it what to do. Runs on
+  Bun's sockets (a known limit).
+  - In: each socket as it opens, already checked by the program (a device
+    with its id and owner; a viewer with its owner, when its sign-in expires
+    and when its check began); each owner's device list, with a read number;
+    sign-outs and removals with their times; a device's new name; and, per
+    message the program has read: keep a report field, keep a feed's entries
+    (with the program's merge), end a feed, send to a device or to viewers,
+    remember or take back a request id.
+  - Out: each message a device or viewer sent, with who sent it; a device
+    connected or disconnected, a viewer opened; what's kept, when asked.
+  - Holds: open sockets by owner, a newer device connection replacing the
+    older; per-socket budgets, checked before anything is parsed; each
+    viewer's backed-up send queue and its cap; the keep-alive timer, silence
+    and sign-in expiry; remembered request ids, capped per viewer; per
+    device, its last report (shown while offline), its live report and its
+    feeds; the coalesced device-list send.
   - Will be shown by: `examples/thermostats`, `examples/deliveries`,
     `examples/team-chat-bots`.
   - Will live in: `talos-server/src/talos-relay/`.

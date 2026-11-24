@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "typecheck": "bun run --filter '*' typecheck",
-    "test": "bun run --filter '*' test && sh talos/src/talos-sessions/check.sh"
+    "test": "bun run --filter '*' test && sh dev/check-modules.sh"
   },
   "devDependencies": {
     "@types/bun": "^1.3.0",

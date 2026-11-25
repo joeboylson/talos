@@ -1,0 +1,72 @@
+[
+  {
+    "at": "06:00",
+    "tempC": 14.5,
+    "humidity": 82
+  },
+  {
+    "at": "06:30",
+    "tempC": 15.3,
+    "humidity": 80
+  },
+  {
+    "at": "07:00",
+    "tempC": 16.1,
+    "humidity": 78
+  },
+  {
+    "at": "07:30",
+    "tempC": 16.8,
+    "humidity": 76
+  },
+  {
+    "at": "08:00",
+    "tempC": 17.3,
+    "humidity": 74
+  },
+  {
+    "at": "08:30",
+    "tempC": 17.8,
+    "humidity": 72
+  },
+  {
+    "at": "09:00",
+    "tempC": 18.1,
+    "humidity": 70
+  },
+  {
+    "at": "09:30",
+    "tempC": 18.4,
+    "humidity": 68
+  },
+  {
+    "at": "10:00",
+    "tempC": 18.5,
+    "humidity": 66
+  },
+  {
+    "at": "10:30",
+    "tempC": 18.6,
+    "humidity": 64
+  },
+  {
+    "at": "11:00",
+    "tempC": 18.5,
+    "humidity": 62
+  },
+  {
+    "at": "11:30",
+    "tempC": 18.3,
+    "humidity": 60
+  },
+  {
+    "at": "12:00",
+    "tempC": 18.1,
+    "humidity": 58
+  },
+  {
+    "at": "12:30",
+    "tempC": 17.8,
+    "humidity": 56
+  }
+]

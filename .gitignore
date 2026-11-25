@@ -7,8 +7,9 @@ talos-desktop/src-tauri/gen/
 # Local scripts and notes, not part of the repo.
 ref/
 
-# Each talos-sessions example keeps its last run here, to look at.
-talos/src/talos-sessions/examples/*/run/
+# Each module's examples keep their last run here, to look at.
+talos/src/talos-*/examples/*/run/
+talos-server/src/talos-*/examples/*/run/
 
 # Claude Code writes its types into a mod folder it loads for editing.
 talos/src/talos-sessions/mod/.claude-plugin/types/

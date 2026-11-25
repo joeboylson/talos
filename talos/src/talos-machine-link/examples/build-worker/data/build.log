@@ -1,0 +1,26 @@
+$ bun install --frozen-lockfile
+  resolved 412 packages in 1.8s
+$ bun run typecheck
+  talos-shared typecheck: ok
+  talos-web typecheck: ok
+  talos typecheck: ok
+  talos-server typecheck: ok
+$ bun test
+  talos-shared: 243 pass
+  talos-web: 98 pass
+  talos: 214 pass
+  talos-server: 197 pass
+$ docker build -t shop-api:4f1c2 .
+  step 1/9 FROM oven/bun:1.4.4
+  step 2/9 WORKDIR /app
+  step 3/9 COPY package.json bun.lock ./
+  step 4/9 RUN bun install --production
+  step 5/9 COPY src ./src
+  step 6/9 RUN bun build src/index.ts --target bun --outdir dist
+  step 7/9 EXPOSE 8080
+  step 8/9 USER bun
+  step 9/9 CMD ["bun", "dist/index.js"]
+  built shop-api:4f1c2 in 41s
+$ docker push registry.example.com/shop-api:4f1c2
+  pushed 6 layers
+done in 2m 12s

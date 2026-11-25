@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { LIMITS } from "talos-shared";
 import { CLOSE_CODES, NO_MACHINES_MESSAGE } from "../../constants";
+import { steadyNow } from "../../utils/steady-clock";
 import { createConnections, type SocketData } from "../../connections";
 import { SERVER_LIMITS } from "../../limits";
 import type { MachinesTable } from "../../machines-table";
@@ -93,13 +94,15 @@ describe("another person's page", () => {
 
   test("a page whose sign-in check began before a sign-out is closed too, and gets nothing", async () => {
     const { connections, open, send, machine } = await setUp();
-    const checkedBefore = { ...pageData("joe"), checkedAtMs: Date.now() - 1000 } as SocketData;
+    // The server's own clock, which marks the sign-out: Date.now() can drift
+    // from it by more than the millisecond this test leaves.
+    const checkedBefore = { ...pageData("joe"), checkedAtMs: steadyNow() - 1000 } as SocketData;
     connections.disconnectPersonPages("joe");
     const latePage = await open(checkedBefore);
     send(machine, entryFor("fix"));
     expect(latePage.record.closedWith).toBe(CLOSE_CODES.signedOut);
     expect(latePage.record.sent).toEqual([]);
-    const afterSignIn = await open({ ...pageData("joe"), checkedAtMs: Date.now() + 1 } as SocketData);
+    const afterSignIn = await open({ ...pageData("joe"), checkedAtMs: steadyNow() + 1 } as SocketData);
     expect(afterSignIn.record.closedWith).toBeNull();
   });
 });

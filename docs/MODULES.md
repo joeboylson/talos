@@ -106,7 +106,7 @@ Each block below is listed as what goes in → what comes out.
   - Shown by: `examples/receipts`, `examples/recipes`, `examples/explorer`.
   - Lives in: `talos/src/talos-sessions/`, tests in its own `tests/` and each
     example's `tests/`, all run by its `check.sh`.
-- **`talos-machine-link`** (not created). Keeps a device connected to a hub
+- **`talos-machine-link`** (created). Keeps a device connected to a hub
   (talos: a machine to the server). It carries messages without reading them.
   - In: the hub's address; a way to get the key before each connect (pairing
     stays outside); messages to send now; kept feeds, in order, each the
@@ -119,9 +119,15 @@ Each block below is listed as what goes in → what comes out.
     doubling to 30 s, reset once a connection has stayed up); the keep-alive;
     the resend after a reconnect, paced, a feed's live sends held until its
     resend is done, and tied to the connection it started on.
-  - Will be shown by: `examples/notes-sync`, `examples/greenhouse-sensor`,
-    `examples/build-worker`.
-  - Will live in: `talos/src/talos-machine-link/`.
+  - Calls: `connectToHub(options)` gives `send`, `keepLatest` (one message
+    the hub must always have the newest of), `keepFeed` /
+    `sendLive` / `dropFeed` (an ordered list of items, resent in batches),
+    `isConnected` and `stop`. Its keep-alive is its own: the hub sends
+    `{type: "ping", id}`, the link answers `{type: "pong", id}`.
+  - Shown by: `examples/notes-sync`, `examples/greenhouse-sensor`,
+    `examples/build-worker` (a small hub of their own in `examples/kit/`).
+  - Lives in: `talos/src/talos-machine-link/`, tests in its own `tests/` and
+    each example's `tests/`, all run by its `check.sh`.
 - **`talos-relay`** (not created). The hub between devices and viewers, by
   owner (talos: the server, between machines and pages). It carries messages
   without reading them; talos reads them and tells it what to do. Runs on

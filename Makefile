@@ -57,9 +57,8 @@ EXAMPLE_NAMES = $(notdir $(EXAMPLE_FOLDERS))
 # cost something take MODE=record to save the run, MODE=replay to play it back.
 example: node_modules
 	@test -n "$(EXAMPLE)" || (echo "EXAMPLE=<name>, one of: $(EXAMPLE_NAMES)" && exit 1)
-	@folder=$$(for f in $(EXAMPLE_FOLDERS); do case "$$f" in */$(EXAMPLE)) echo "$$f";; esac; done); \
-	test -n "$$folder" || (echo "no example called $(EXAMPLE); one of: $(EXAMPLE_NAMES)" && exit 1); \
-	bun "$$folder/main.ts"
+	@test -n "$(filter %/$(EXAMPLE),$(EXAMPLE_FOLDERS))" || (echo "no example called $(EXAMPLE); one of: $(EXAMPLE_NAMES)" && exit 1)
+	bun $(firstword $(filter %/$(EXAMPLE),$(EXAMPLE_FOLDERS)))/main.ts
 
 # Runs every example's live check (only examples that cost something have one,
 # like talos-sessions' against real Claude). LIVE_ONLY=<name> runs one;

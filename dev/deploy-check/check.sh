@@ -8,8 +8,10 @@ cd "$(dirname "$0")/../.."
 BUN_VERSION=$(sed -n 's/^ *BUN_VERSION: *"\(.*\)"/\1/p' deploy/buildspec.yml)
 test -n "$BUN_VERSION" || { echo "deploy-check: no BUN_VERSION in deploy/buildspec.yml" >&2; exit 1; }
 
-# COPYFILE_DISABLE: no macOS ._ files in the copy.
+# Files deleted but not yet committed are still listed by git, so only paths
+# that exist go in. COPYFILE_DISABLE: no macOS ._ files in the copy.
 git ls-files -z --cached --others --exclude-standard |
+  perl -0 -ne 'chomp; print "$_\0" if -e' |
   COPYFILE_DISABLE=1 tar --null -T - -cf - |
   docker run --rm -i "oven/bun:$BUN_VERSION" sh -c '
     set -e

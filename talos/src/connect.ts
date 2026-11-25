@@ -2,18 +2,22 @@ import { watchFile } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { hostname } from "node:os";
 import {
+  BEARER_PREFIX,
   ENV_KEYS,
+  KEEP_ALIVE_GONE_MS,
   LIMITS,
   RECONNECT_DELAY_MS,
-  batchEntriesBySize,
+  SERVER_ROUTES,
   createLogger,
   httpOriginFromServerUrl,
   isSafeServerUrl,
   mergeSessionEntries,
   readLogsMode,
+  readServerToMachine,
   requireEnv,
   toIdentifierName,
   WS_CLOSE_CODES,
+  type MachineToServer,
   type ServerToMachine,
   type SessionEntry,
   type SessionSummary,
@@ -32,15 +36,17 @@ import { createStatusLine } from "./status-line";
 import { readCredentials, saveCredentials } from "./credentials";
 import { changeFolders, readFolders, renameFolder } from "./folders";
 import { connectToSessions, type Result } from "./talos-sessions";
+import { connectToHub, type LinkChange } from "./talos-machine-link";
 import { toSharedEvent, type SharedRunnerEvent } from "./session-bridge";
 import { startLocalStatusServer } from "./local-status-server";
 import { acceptMachine } from "./pairing";
-import { connectToServer, type SendToServer } from "./server-connection";
 import { TALOS_LIMITS } from "./limits";
 
 // The server turned away a pairing: too many from this address.
 const isPairingBusy = (error: unknown): boolean => error instanceof Error && error.message.includes("/api/pair/start failed: 429");
 
+// Waits double from the first to the longest; a minute when the server says
+// too many pairing requests came from here, since each try counts as one more.
 export const retryWaitMs = (failedAttempts: number, error: unknown): number =>
   isPairingBusy(error) ? PAIRING_BUSY_WAIT_MS : Math.min(RECONNECT_DELAY_MS * 2 ** (failedAttempts - 1), RETRY_LONGEST_WAIT_MS);
 
@@ -53,8 +59,6 @@ const describeFailure = (error: unknown): string => {
   return error instanceof Error ? error.message : String(error);
 };
 
-// `talos connect`: pair this machine if it isn't yet, connect to the
-// server, and stay connected.
 // A call to the session runner that failed: it says so, or its socket did (a
 // failed fetch has a code but no syscall; a file error has both). Anything else
 // (like a folder list talos can't read) is shown as it is, since retrying
@@ -63,6 +67,13 @@ const isRunnerProblem = (error: unknown): boolean =>
   error instanceof Error &&
   (error.message.includes("session runner") || (typeof (error as NodeJS.ErrnoException).code === "string" && !("syscall" in error)));
 
+const SESSIONS_LATEST = "sessions";
+const FOLDERS_LATEST = "folders";
+
+// `talos connect`: pair this machine if it isn't yet, connect to the server
+// through talos-machine-link, and stay connected. This is the wiring: the link
+// keeps the connection and sends what's kept again after each reconnect; talos
+// decides what's sent and what the server's commands mean.
 export const runConnect = async (): Promise<void> => {
   const serverUrl = requireEnv(ENV_KEYS.serverUrl);
   if (!isSafeServerUrl(serverUrl)) {
@@ -85,94 +96,108 @@ export const runConnect = async (): Promise<void> => {
   );
   const sessions = connectToSessions({ home: TALOS_FOLDER, runnerScript: RUNNER_SCRIPT });
 
-  // What talos changes as it runs: whether it's connected, the name the server
-  // gave it, how to reach the server while connected, and the latest sessions
-  // and entries, sent again whenever it reconnects.
-  let isConnected = false;
+  // What talos changes as it runs: the name the server gave it, and the latest
+  // sessions and entries (merged here; the link sends them again whenever it
+  // reconnects).
   let machineName = wantedMachineName;
-  let sendToServer: SendToServer | null = null;
   let latestSessions: SessionSummary[] = [];
   let entriesBySession: Record<string, SessionEntry[]> = {};
-  // Sessions whose kept entries haven't been sent again since this connection
-  // opened. Their live entries wait (they're kept above) and go out with their
-  // turn, so the page never gets newer entries before older ones.
-  let sessionsAwaitingResend = new Set<string>();
+
+  // The server's name for the machine is kept too, for folder identifiers.
+  const getAcceptedMachineKey = async (): Promise<string> => {
+    const accepted = await acceptMachine(serverUrl, serverOrigin, wantedMachineName, log);
+    machineName = accepted.machineName;
+    return accepted.machineKey;
+  };
+
+  const reportChange = (change: LinkChange) => {
+    if (change.isConnected) {
+      statusLine.end();
+      return log.event(`talos: connected to ${serverUrl}`);
+    }
+    // While the server can't be reached, keep trying on one line.
+    if ("error" in change) {
+      const seconds = Math.round(change.retryInMs / 1000);
+      return statusLine.show(`talos: can't reach ${serverOrigin}: ${describeFailure(change.error)}; trying again in ${seconds}s (${change.failedAttempts} tries)`);
+    }
+    if (change.closeCode === null) return log.event("talos: heard nothing from the server for too long; reconnecting");
+    log.event(`talos: disconnected (${change.closeCode}${change.reason ? `: ${change.reason}` : ""})`);
+    // Another talos on this machine connected with its key: reconnecting
+    // would replace it, and it would replace this one, back and forth.
+    if (change.closeCode === WS_CLOSE_CODES.machineReplaced) {
+      log.warn("talos: another talos on this machine took over; this one stops");
+      process.exit(0);
+    }
+  };
+
+  const link = connectToHub({
+    hubUrl: new URL(SERVER_ROUTES.machineSocket, serverUrl),
+    getKey: getAcceptedMachineKey,
+    headersFor: (machineKey) => ({ Authorization: `${BEARER_PREFIX}${machineKey}` }),
+    // The session runner can be down (restarting, or `talos runner stop`), or
+    // answer in a way this talos doesn't know, so a page command can fail; the
+    // page is told, and it's logged rather than let Bun quit on the rejection.
+    onMessage: (value) => {
+      const message = readServerToMachine(value);
+      if (!message) return log.warn("talos: the server sent a message talos can't read; ignoring it");
+      if (message.type === "ping") return;
+      void handleServerMessage(message).catch((error: unknown) => {
+        log.warn(`talos: couldn't handle ${message.type} from the server (${error})`);
+        const problem = isRunnerProblem(error) ? "That didn't reach the session runner; try again" : `That couldn't be done: ${error instanceof Error ? error.message : error}`;
+        tellPage(problem, "requestId" in message ? message.requestId : undefined);
+      });
+    },
+    onChange: reportChange,
+    retryWaitMs,
+    limits: {
+      silentAfterMs: KEEP_ALIVE_GONE_MS,
+      firstRetryMs: RECONNECT_DELAY_MS,
+      longestRetryMs: RETRY_LONGEST_WAIT_MS,
+      maxBatchBytes: LIMITS.maxEntriesBatchBytes,
+      maxBatchItems: LIMITS.maxEntriesKept,
+      resendBytesPerMs: TALOS_LIMITS.resendBytesPerMs,
+    },
+  });
+  const sendToServer = (message: MachineToServer): boolean => link.send(message);
+
+  const entriesMessage = (sessionName: string) => (entries: SessionEntry[]) => ({ type: "session-entries" as const, sessionName, entries });
 
   const keepLatest = (runnerEvent: Exclude<SharedRunnerEvent, { type: "notice" | "message-returned" }>) => {
     if (runnerEvent.type === "sessions") {
       latestSessions = runnerEvent.sessions;
       const liveSessionNames = new Set(latestSessions.map(({ sessionName }) => sessionName));
-      entriesBySession = Object.fromEntries(
-        Object.entries(entriesBySession).filter(([sessionName]) => liveSessionNames.has(sessionName)),
-      );
-      return;
+      Object.keys(entriesBySession).filter((sessionName) => !liveSessionNames.has(sessionName)).forEach((sessionName) => link.dropFeed(sessionName));
+      entriesBySession = Object.fromEntries(Object.entries(entriesBySession).filter(([sessionName]) => liveSessionNames.has(sessionName)));
+      // The server drops entries for a session it hasn't heard of, so the
+      // session list is kept as a latest message: sent before any feed.
+      return link.keepLatest(SESSIONS_LATEST, { type: "sessions", sessions: latestSessions });
     }
-    const keptEntries = entriesBySession[runnerEvent.sessionName] ?? [];
-    const mergedEntries = mergeSessionEntries(keptEntries, runnerEvent.entries, LIMITS.maxEntriesKept);
-    entriesBySession = { ...entriesBySession, [runnerEvent.sessionName]: mergedEntries };
-  };
-
-  // Sends one session's kept entries again, in batches under the server's
-  // message limit and paced under its byte budget. Entries that arrive or change
-  // during a pause go out in the next round (an unchanged entry keeps its object,
-  // so the rest aren't sent twice). The session stays held until nothing is left,
-  // then leaves the held set at once, so a live entry can't overtake an older
-  // batch. Returns false if the connection changed.
-  const resendSessionEntries = async (sessionName: string, send: SendToServer): Promise<boolean> => {
-    const sentEntries = new Set<SessionEntry>();
-    while (true) {
-      const unsentEntries = (entriesBySession[sessionName] ?? []).filter((entry) => !sentEntries.has(entry));
-      if (unsentEntries.length === 0) return true;
-      for (const batch of batchEntriesBySize(unsentEntries, LIMITS.maxEntriesBatchBytes)) {
-        if (sendToServer !== send) return false;
-        send({ type: "session-entries", sessionName, entries: batch.entries });
-        batch.entries.forEach((entry) => sentEntries.add(entry));
-        await Bun.sleep(batch.byteCount / TALOS_LIMITS.resendBytesPerMs);
-      }
-    }
-  };
-
-  // A bigger message closes the socket, and the same resend on every reconnect
-  // would close it again; too much at once and the server drops it unread.
-  // shortcut: live entries from sessions already resent aren't paced, so a heavy
-  // burst during a resend can still push a batch past the server's budget; pace
-  // all uplink traffic if that shows up.
-  const sendLatest = async (send: SendToServer) => {
-    send({ type: "sessions", sessions: latestSessions });
-    sessionsAwaitingResend = new Set(Object.keys(entriesBySession));
-    for (const sessionName of [...sessionsAwaitingResend]) {
-      const isStillThisConnection = await resendSessionEntries(sessionName, send);
-      if (!isStillThisConnection) return;
-      sessionsAwaitingResend.delete(sessionName);
-    }
+    const { sessionName } = runnerEvent;
+    const mergedEntries = mergeSessionEntries(entriesBySession[sessionName] ?? [], runnerEvent.entries, LIMITS.maxEntriesKept);
+    entriesBySession = { ...entriesBySession, [sessionName]: mergedEntries };
+    link.keepFeed(sessionName, mergedEntries, entriesMessage(sessionName));
+    link.sendLive(sessionName, runnerEvent.entries);
   };
 
   const sendFolders = async () => {
-    if (!sendToServer) return;
     const folders = await readFolders();
-    sendToServer({ type: "folders", folders });
+    link.keepLatest(FOLDERS_LATEST, { type: "folders", folders });
     log.detail(`talos: told the server about ${folders.length} folder(s)`);
   };
 
-  // A failed folder read or send is logged, not thrown: Bun quits on an
-  // unhandled rejection, which would take this machine offline.
+  // A failed folder read is logged, not thrown: Bun quits on an unhandled
+  // rejection, which would take this machine offline.
   const sendFoldersOrWarn = () => void sendFolders().catch((error: unknown) => log.warn(`talos: couldn't send the folders (${error})`));
 
   const forwardRunnerEvent = (runnerEvent: SharedRunnerEvent) => {
     if (runnerEvent.type === "message-returned") {
       const { sessionName, text, requestId } = runnerEvent;
-      return sendToServer?.({ type: "message-returned", sessionName, text, ...(requestId && { requestId }) });
+      return sendToServer({ type: "message-returned", sessionName, text, ...(requestId && { requestId }) });
     }
     if (runnerEvent.type === "notice") {
-      return sendToServer?.({ type: "error", message: `${runnerEvent.sessionName}: ${runnerEvent.message}`.slice(0, LIMITS.maxMachineErrorLength) });
+      return sendToServer({ type: "error", message: `${runnerEvent.sessionName}: ${runnerEvent.message}`.slice(0, LIMITS.maxMachineErrorLength) });
     }
     keepLatest(runnerEvent);
-    if (!sendToServer) return;
-    if (runnerEvent.type === "sessions") return sendToServer({ type: "sessions", sessions: runnerEvent.sessions });
-    if (sessionsAwaitingResend.has(runnerEvent.sessionName)) return;
-    batchEntriesBySize(runnerEvent.entries, LIMITS.maxEntriesBatchBytes).forEach((batch) =>
-      sendToServer?.({ type: "session-entries", sessionName: runnerEvent.sessionName, entries: batch.entries }),
-    );
   };
 
   // Sessions run in the session runner, which outlives talos. If the session runner goes
@@ -204,7 +229,7 @@ export const runConnect = async (): Promise<void> => {
   // never fails silently.
   // With the request's id, it's shown on the page that asked.
   const tellPage = (problem: string, requestId?: string) =>
-    sendToServer?.({ type: "error", message: problem.slice(0, LIMITS.maxMachineErrorLength), ...(requestId && { requestId }) });
+    sendToServer({ type: "error", message: problem.slice(0, LIMITS.maxMachineErrorLength), ...(requestId && { requestId }) });
   const reportRefusal = (result: Result, requestId?: string) => {
     if (!result.ok) tellPage(result.reason, requestId);
   };
@@ -246,65 +271,6 @@ export const runConnect = async (): Promise<void> => {
     log.event(`talos: folder ${message.folderName} is now called ${change.folder.folderName}`);
   };
 
-  // The server's name for the machine is kept too, for folder identifiers.
-  const getAcceptedMachineKey = async (): Promise<string> => {
-    const accepted = await acceptMachine(serverUrl, serverOrigin, wantedMachineName, log);
-    machineName = accepted.machineName;
-    return accepted.machineKey;
-  };
-
-  // Each connection, and each retry after it drops, starts by checking the key.
-  const connect = async (): Promise<void> => {
-    const machineKey = await getAcceptedMachineKey();
-    connectToServer({
-      serverUrl,
-      machineKey,
-      log,
-      // The session runner can be down (restarting, or `talos runner stop`), or
-      // answer in a way this talos doesn't know, so a page command can fail; the
-      // page is told, and it's logged rather than let Bun quit on the rejection.
-      onServerMessage: (message) =>
-        void handleServerMessage(message).catch((error: unknown) => {
-          log.warn(`talos: couldn't handle ${message.type} from the server (${error})`);
-          const problem = isRunnerProblem(error) ? "That didn't reach the session runner; try again" : `That couldn't be done: ${error instanceof Error ? error.message : error}`;
-          tellPage(problem, "requestId" in message ? message.requestId : undefined);
-        }),
-      onOpen: (send) => {
-        sendToServer = send;
-        sendFoldersOrWarn();
-        void sendLatest(send).catch((error: unknown) => log.warn(`talos: couldn't send the latest entries (${error})`));
-      },
-      onConnectionChange: (isNowConnected, closeCode) => {
-        isConnected = isNowConnected;
-        if (isNowConnected) return;
-        sendToServer = null;
-        // Another talos on this machine connected with its key: reconnecting
-        // would replace it, and it would replace this one, back and forth.
-        if (closeCode === WS_CLOSE_CODES.machineReplaced) {
-          log.warn("talos: another talos on this machine took over; this one stops");
-          process.exit(0);
-        }
-        setTimeout(connectWithRetry, RECONNECT_DELAY_MS);
-      },
-    });
-  };
-
-  // While the server is down, keep trying instead of crashing, on one line.
-  let failedAttempts = 0;
-  const connectWithRetry = (): void => {
-    connect()
-      .then(() => {
-        failedAttempts = 0;
-        statusLine.end();
-      })
-      .catch((error: unknown) => {
-        failedAttempts += 1;
-        const waitMs = retryWaitMs(failedAttempts, error);
-        statusLine.show(`talos: can't reach ${serverOrigin}: ${describeFailure(error)}; trying again in ${Math.round(waitMs / 1000)}s (${failedAttempts} tries)`);
-        setTimeout(connectWithRetry, waitMs);
-      });
-  };
-
   // `talos folders add|remove` edits the folders file from another terminal;
   // this tells the server within a second. The file's details are checked,
   // not the folder watched: on Linux a folder watch opens each new file in it,
@@ -317,11 +283,11 @@ export const runConnect = async (): Promise<void> => {
 
   startLocalStatusServer({
     allowedOrigin: serverOrigin,
-    readLocalStatus: () => ({ machineName, isConnected }),
+    readLocalStatus: () => ({ machineName, isConnected: link.isConnected() }),
     log,
   });
   log.event(`talos: starting as ${wantedMachineName}, server ${serverOrigin}`);
 
+  sendFoldersOrWarn();
   followRunnerWithRetry();
-  connectWithRetry();
 };

@@ -199,12 +199,12 @@ In this repo, run any of them with `make talos <command>`, like
 
 ## Publishing
 
-Every push to `main` that changes the server publishes it. AWS CodeBuild
+Every push to `main` publishes the server. AWS CodeBuild
 (`talos-server-deploy` in us-east-2) runs `deploy/buildspec.yml`: it checks
 the code, builds the image, runs the security checks, and only if they pass
 uploads the image and switches the live server to it. Results show in the AWS
 console under CodeBuild. Changes to docs, `talos/` or `talos-desktop/` alone
-don't publish.
+publish too, so no change to the server or the page gets missed.
 
 Every push and pull request also runs the Checks workflow on GitHub
 (`.github/workflows/security.yml`): types, tests and the same security checks.

@@ -1,6 +1,6 @@
-# What AWS CodeBuild runs on every push to main that touches the server
-# (the project is `talos-server-deploy` in us-east-2): check the code, build
-# the server image, then point the live service at it and wait for the result.
+# What AWS CodeBuild runs on every push to main (the project is
+# `talos-server-deploy` in us-east-2): check the code, build the server image,
+# then point the live service at it and wait for the result.
 #
 # GitHub sign-in links (OIDC) are blocked on this AWS project, so AWS pulls
 # from GitHub instead of GitHub Actions pushing to AWS.

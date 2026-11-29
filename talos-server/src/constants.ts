@@ -20,6 +20,10 @@ export const DEFAULT_TABLE_PREFIX = "talos-";
 export const PAGE_ASSETS_ROUTE = "/assets";
 export const ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
+// Must match the icons in talos-web/src/manifest.webmanifest; a test checks.
+export const PAGE_ICONS_ROUTE = "/icons";
+export const PAGE_ICON_NAMES = ["icon-192.png", "icon-512.png", "icon-maskable-512.png"] as const;
+
 
 // AWS's load balancer calls this to check the server is up.
 export const HEALTH_ROUTE = "/health";

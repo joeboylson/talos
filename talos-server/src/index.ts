@@ -10,6 +10,7 @@ import { buildTableName, createDocumentClient, createEmulatorTables } from "./dy
 import { createMachineRoutes } from "./machine-routes";
 import { createMachinesTable } from "./machines-table";
 import { buildPageFiles } from "./page-files";
+import { buildPageIconRoutes } from "./page-icons";
 import { createPairingRoutes } from "./pairing-routes";
 import { createRequestChecks } from "./request-checks";
 import { buildSecurityHeaders, withHeaders } from "./security-headers";
@@ -62,6 +63,7 @@ const server = Bun.serve<SocketData>({
     ...Object.fromEntries(PAGE_KINDS.map((pageKind) => [buildPagePath([pageKind]), pageRoute])),
     [`${buildPagePath(["sessions"])}/:machineName/:sessionName`]: pageRoute,
     [`${PAGE_ASSETS_ROUTE}/*`]: assetRoute,
+    ...Object.fromEntries(Object.entries(buildPageIconRoutes()).map(([path, handler]) => [path, secure(handler)])),
     ...buildApiRoutes({ authRoutes, settingsRoutes, machineRoutes, pairingRoutes, securityHeaders }),
   },
 

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   DARK_MODE_QUERY,
+  THEME_BAR_COLORS,
   THEME_STORAGE_KEY,
   parseThemeChoice,
   resolveTheme,
@@ -33,6 +34,7 @@ const storeChoice = (choice: ThemeChoice) => {
 export const applyTheme = (choice: ThemeChoice) => {
   const appliedTheme = resolveTheme(choice, matchMedia(DARK_MODE_QUERY).matches);
   document.documentElement.classList.toggle("dark", appliedTheme === "dark");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_BAR_COLORS[appliedTheme]);
 };
 
 export const applyStoredTheme = () => applyTheme(readStoredChoice());

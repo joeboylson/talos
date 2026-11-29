@@ -4,6 +4,11 @@ export type AppliedTheme = "light" | "dark";
 
 export const THEME_STORAGE_KEY = "talos-theme";
 export const DEFAULT_THEME_CHOICE: ThemeChoice = "system";
+
+// Must match --background in globals.css, so the browser's bar (or the
+// installed app's title bar) blends into the page.
+export const THEME_BAR_COLORS: Record<AppliedTheme, string> = { light: "#ffffff", dark: "#0a0a0a" };
+
 export const DARK_MODE_QUERY = "(prefers-color-scheme: dark)";
 
 // "system" follows the computer's own light or dark setting.

@@ -27,6 +27,8 @@ nothing else.
 
 - `talos-server/`: the central server. It serves the page from `talos-web/`.
 - `talos-web/`: the one page (React and shadcn), for browsers and the desktop app.
+  It can be installed as an app from the browser (on an iPhone: Share, then
+  Add to Home Screen). It needs a connection: nothing is kept for offline.
 - `talos-desktop/`: the desktop app (Tauri): one window on the server's page.
 - `talos/`: the program each machine runs. It connects to the server and
   answers each ping with a pong. It also answers questions about its own

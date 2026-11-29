@@ -20,7 +20,9 @@ test("after the hub freezes, the link gives up on it, dials again, and the hub e
   const result = await runSensor(
     READINGS,
     {
-      everyMs: 60,
+      // The last reading must come after the freeze ends. The frozen hub drops
+      // what it's sent, and the link only sends it again if it reconnects.
+      everyMs: 200,
       pingEveryMs: 30,
       freezeAtReading: 1,
       freezeForMs: 250,

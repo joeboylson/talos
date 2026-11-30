@@ -83,16 +83,20 @@ export const savedConversation = async (folderPath: string): Promise<string> => 
   return (await Promise.all(files.map((file) => Bun.file(join(folder, file)).text()))).join("\n");
 };
 
-// The link secret of the one session running, read from its mod's helper
-// process: what a hostile session (or anything it runs) can read, as the
-// same user.
-export const secretOf = async (): Promise<string> => {
-  const listing = await new Response(Bun.spawn(["ps", "-AEww", "-o", "command"]).stdout).text();
-  const line = listing.split("\n").find((row) => row.includes(`TALOS_LINK_SOCKET=${LINK_SOCKET}`) && row.includes("TALOS_LINK_SECRET="));
-  const secret = line?.match(/TALOS_LINK_SECRET=(\S+)/)?.[1];
-  if (!secret) throw new Error("no link secret found");
-  return secret;
+// A session's link secret, as if it had leaked (see runner.ts). Its mod may
+// check in a moment after the session is ready.
+export const secretOf = async (sessionName: string): Promise<string> => {
+  const giveUpAt = Date.now() + 10_000;
+  while (Date.now() < giveUpAt) {
+    const secrets = await Bun.file(join(HOME, "link-secrets.json")).json().catch(() => null);
+    if (secrets?.[sessionName]) return secrets[sessionName];
+    await Bun.sleep(200);
+  }
+  throw new Error("no link secret found");
 };
+
+// Every process's command and environment: what anything run by the same user can read.
+export const processListing = (): Promise<string> => new Response(Bun.spawn(["ps", "-AEww", "-o", "command"]).stdout).text();
 
 export const forgeLink = async (secret: string, route: string, body: unknown): Promise<{ status: number; body: unknown }> => {
   const answer = await fetch(`http://talos${route}`, {

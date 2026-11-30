@@ -11,6 +11,7 @@ import {
   HOME,
   isRunnerRunning,
   makeFolder,
+  processListing,
   rawSession,
   rawEvents,
   savedConversation,
@@ -123,12 +124,15 @@ const rewritingHook = async () => {
   await stopSession(name);
 };
 
-// What a hostile session can do with its mod's link secret.
+// What a hostile session could do if its mod's link secret leaked.
 const hostileSession = async () => {
   const name = "hostile";
   allowFolder(name, makeFolder(name));
   await startSession(name, name, `${HOME}/work/${name}`);
-  const secret = await secretOf();
+  const secret = await secretOf(name);
+  const processes = await processListing();
+  // Seeing the socket shows that the listing includes the session's environment.
+  check("no process shows the link secret", processes.includes(`TALOS_LINK_SOCKET=${HOME}/`) && !processes.includes(secret));
 
   const madeUp = await forgeLink(secret, "/tool-call", forgedCall("mcp__talos__made_up"));
   check("a forged call to a tool talos doesn't have is denied", typeof (madeUp.body as { deny?: unknown })?.deny === "string");

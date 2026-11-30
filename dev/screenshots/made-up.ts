@@ -1,0 +1,80 @@
+// A signed-in admin and made-up machines on the throwaway server, for the
+// screenshots and the page tests: no real talos, and no Claude.
+import type { ServerToMachine } from "../../talos-shared/src";
+import { createDocumentClient } from "../../talos-server/src/dynamo";
+import { createSessionToken } from "../../talos-server/src/session";
+import { createSignInsTable } from "../../talos-server/src/sign-ins-table";
+
+export const SERVER = "http://localhost:7370";
+const SOCKET_SERVER = "ws://localhost:7370";
+const SESSION_SECRET = "screenshots-only-not-a-real-secret-0000";
+export const DESKTOP = { width: 1280, height: 720 };
+export const PHONE = { width: 390, height: 844 };
+
+// A session only counts while its sign-in is in the database, so the made-up
+// admin gets a sign-in there first (in the throwaway server's emulator).
+const ADMIN = { personId: "joe", signInId: "github-id:34290408", displayName: "joeboylson" };
+await createSignInsTable(createDocumentClient(true), "talos-sign-ins").saveSignIn({ ...ADMIN, linkedAtMs: Date.now() });
+export const adminSession = createSessionToken(ADMIN, { issuedAtMs: Date.now(), expiresAtMs: Date.now() + 600_000, signOutCount: 0 }, SESSION_SECRET);
+const pageHeaders = { Cookie: `talos_session=${adminSession}`, Origin: SERVER, "Content-Type": "application/json" };
+
+export const postJson = async (path: string, body: unknown, headers: Record<string, string> = { "Content-Type": "application/json" }) =>
+  (await fetch(SERVER + path, { method: "POST", headers, body: JSON.stringify(body) })).json() as Promise<any>;
+
+// Pairs a made-up machine for the admin, the way a real one pairs (with the
+// machine's confirmation step skipped: it collects its key straight away).
+export const pairMachine = async (machineName: string): Promise<string> => {
+  const { pairingId, userCode } = await postJson("/api/pair/start", { machineName });
+  await postJson("/api/pair/approve", { userCode }, pageHeaders);
+  return (await postJson("/api/pair/collect", { pairingId })).machineKey;
+};
+
+type MadeUpSession = {
+  sessionName: string;
+  folderName: string;
+  path: string;
+  state: string;
+  asks: Record<string, { state: string; atMs: number; latest?: Record<string, unknown> }>;
+  openOutputs: { id: string; kind: string; fields: Record<string, unknown>; atMs: number }[];
+  link?: string;
+  isSelfStarted?: true;
+  waitingMessages?: string[];
+  isTurnOver?: boolean;
+  permissionAsks?: { id: string; tool: string; summary: string }[];
+};
+type MadeUpEntries = { sessionName: string; entries: unknown[] };
+
+// What a made-up machine does with a list or a start: its answer, sent under
+// the request's id, or null for none.
+export type MadeUpRequest = Extract<ServerToMachine, { type: "list-subfolders" | "start-session" }>;
+export type MadeUpAnswer = (request: MadeUpRequest, socket: WebSocket) => object | null | Promise<object | null>;
+
+// Connects like talos: reports its folders and sessions, sends session
+// entries, and answers pings.
+export const connectMachine = (
+  machineKey: string,
+  folders: { folderName: string; path: string }[],
+  sessions: MadeUpSession[] = [],
+  sessionEntries: MadeUpEntries[] = [],
+  answer: MadeUpAnswer = () => null,
+) =>
+  new Promise<WebSocket>((resolve) => {
+    const socket = new WebSocket(`${SOCKET_SERVER}/api/sockets/machine`, {
+      headers: { Authorization: `Bearer ${machineKey}` },
+    } as any);
+    socket.onmessage = async (event) => {
+      const message = JSON.parse(String(event.data));
+      if (message.type === "ping") socket.send(JSON.stringify({ type: "pong", id: message.id }));
+      if (message.type !== "list-subfolders" && message.type !== "start-session") return;
+      const answered = await answer(message, socket);
+      if (answered && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ...answered, requestId: message.requestId }));
+    };
+    socket.onopen = () => {
+      socket.send(JSON.stringify({ type: "folders", folders }));
+      socket.send(JSON.stringify({ type: "sessions", sessions }));
+      sessionEntries.forEach(({ sessionName, entries }) =>
+        socket.send(JSON.stringify({ type: "session-entries", sessionName, entries })),
+      );
+      resolve(socket);
+    };
+  });

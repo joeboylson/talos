@@ -2,9 +2,9 @@
 // program (see RUNNER_SCRIPT), with its home as the argument. Talos's checks
 // run inside it, since a check can't cross from one process to another.
 import { ENV_KEYS, createLogger, readLogsMode } from "talos-shared";
-import { readFolders } from "./folders";
 import { runLoops } from "./loops";
 import { OUTPUT_KINDS, PROSE_TURN } from "./session-outputs";
+import { checkSessionFolder } from "./subfolders";
 import { connectToSessions, runSessionRunner } from "./talos-sessions";
 
 const home = process.argv[2];
@@ -15,8 +15,7 @@ await runSessionRunner({
   home,
   log,
   // Read fresh on every start, so a folder added or removed counts at once.
-  isAllowedFolder: async (folderName, path) =>
-    (await readFolders()).some((folder) => folder.folderName === folderName && folder.path === path),
+  checkFolder: checkSessionFolder,
   kinds: OUTPUT_KINDS,
   proseTurn: PROSE_TURN,
 });

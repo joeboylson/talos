@@ -7,7 +7,7 @@ export type Command =
   | { name: "help"; topic?: string }
   | { name: "folders-list" }
   | { name: "folders-add"; path: string }
-  | { name: "folders-remove"; folderName: string }
+  | { name: "folders-remove"; nameOrPath: string }
   | { name: "folders-rename"; folderName: string; newName: string }
   | { name: "sessions-list" }
   | { name: "sessions-start"; folder: string }
@@ -67,8 +67,8 @@ const HELP_GROUPS: readonly HelpGroup[] = [
     topics: ["folders"],
     commands: [
       ["talos folders [--json]", "list the folders this machine allows sessions in"],
-      ["talos folders add <path>", "allow sessions in a folder on this machine"],
-      ["talos folders remove <folder>", "stop allowing a folder"],
+      ["talos folders add <path> [--confirm-path <path>]", "allow sessions anywhere inside a folder, after a warning and questions (for scripts, --confirm-path with its exact real path answers them)"],
+      ["talos folders remove <folder|path>", "stop allowing a folder: a name asks first, its full path doesn't; its sessions keep running"],
       ["talos folders rename <folder> <new-name>", "give a folder a new name (its path stays)"],
     ],
     examples: ["talos folders add ~/code/website"],
@@ -78,7 +78,7 @@ const HELP_GROUPS: readonly HelpGroup[] = [
     topics: ["sessions", "runner"],
     commands: [
       ["talos sessions [--json]", "list this machine's Claude sessions"],
-      ["talos sessions start [<folder>] [--name <name>] [--add]", "start a session in a folder, by name or path (here if none); one not added yet is added first"],
+      ["talos sessions start [<folder>] [--name <name>] [--confirm-path <path>]", "start a session in an allowed folder or any subfolder, by name or path (here if none); anywhere else asks to allow it first, as folders add does"],
       ['talos sessions <session> send "<text>"', "send it a message (or pipe the text in)"],
       ["talos sessions [<session>] attach", "follow its conversation and type to it (Ctrl+P: commands, like its loop; Ctrl-D leaves it running); with no session, choose one"],
       ["talos sessions <session> open", "open it on the page"],
@@ -129,7 +129,7 @@ const parseFoldersCommand = (args: string[], typed: string): Command => {
   if (action === "rename" && target && newName) return { name: "folders-rename", folderName: target, newName };
   if (newName !== undefined) return { name: "unknown", typed };
   if (action === "add" && target) return { name: "folders-add", path: target };
-  if (action === "remove" && target) return { name: "folders-remove", folderName: target };
+  if (action === "remove" && target) return { name: "folders-remove", nameOrPath: target };
   return { name: "unknown", typed };
 };
 

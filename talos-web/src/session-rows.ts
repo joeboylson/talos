@@ -1,10 +1,16 @@
 import { LIMITS, openDecisionOf, statusOf, type LinkState, type PermissionAsk, type SentImage, type MachineSummary, type SessionDecision, type SessionEntry, type SessionState, type SessionStatus } from "talos-shared";
 
+import type { FolderAddress } from "@/folder-lists";
+import { addressOfPath } from "@/folder-rows";
+
 export type SessionRow = {
   machineId: string;
   machineName: string;
   sessionName: string;
-  folderName: string;
+  // The folder it started in, and where that is among its machine's folders
+  // (null: none holds it any more).
+  path: string;
+  folderAddress: FolderAddress | null;
   state: SessionState;
   // False while its machine is offline: the row shows what it last reported.
   isMachineConnected: boolean;
@@ -27,17 +33,19 @@ export const sessionKey = (machineId: string, sessionName: string): string => `$
 // machine's are the ones it last reported.
 export const buildSessionRows = (machines: MachineSummary[]): SessionRow[] =>
   machines
-    .flatMap(({ machineId, machineName, isConnected: isMachineConnected, sessions }) =>
-      (sessions ?? []).map((session) => {
+    .flatMap((machine) =>
+      (machine.sessions ?? []).map((session) => {
+        const { machineId, machineName, isConnected: isMachineConnected } = machine;
         const status = statusOf(session);
         const decision = openDecisionOf(session);
-        const { sessionName, folderName, state, link, isSelfStarted, waitingMessages, permissionAsks } = session;
+        const { sessionName, path, state, link, isSelfStarted, waitingMessages, permissionAsks } = session;
         const isPromptShowing = state === "needs-you" && session.isTurnOver === false;
         return {
           machineId,
           machineName,
           sessionName,
-          folderName,
+          path,
+          folderAddress: addressOfPath(machine, path),
           state,
           isMachineConnected,
           isPromptShowing,

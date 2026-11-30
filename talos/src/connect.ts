@@ -35,6 +35,7 @@ import {
 import { createStatusLine } from "./status-line";
 import { readCredentials, saveCredentials } from "./credentials";
 import { changeFolders, readFolders, renameFolder } from "./folders";
+import { checkPlace, listSubfolders, startProblemOf } from "./subfolders";
 import { connectToSessions, type Result } from "./talos-sessions";
 import { connectToHub, type LinkChange } from "./talos-machine-link";
 import { toSharedEvent, type SharedRunnerEvent } from "./session-bridge";
@@ -234,18 +235,32 @@ export const runConnect = async (): Promise<void> => {
     if (!result.ok) tellPage(result.reason, requestId);
   };
 
-  // A session starts only in a folder this machine allows, found by name in
-  // its own folder list: the page never sends a path.
-  const startSession = async (folderName: string, sessionName: string, requestId?: string) => {
-    const folder = (await readFolders()).find((candidate) => candidate.folderName === folderName);
-    if (!folder) return tellPage(`There's no folder called ${folderName}`, requestId);
-    reportRefusal(await sessions.start(sessionName, folderName, folder.path), requestId);
+  // A session starts only in a folder this machine allows, or inside one,
+  // found by name in its own folder list. The folder path the page sends is
+  // only compared with the saved one, never used. Once the session runner has
+  // been asked, a call that fails may still have started it, so the page
+  // hears "unknown", never to try again.
+  const startSession = async ({ place, sessionName, requestId }: Extract<ServerToMachine, { type: "start-session" }>) => {
+    const checked = await checkPlace(place);
+    if ("problem" in checked) return sendToServer({ type: "start-failed", requestId, problem: checked.problem });
+    const result = await sessions.start(sessionName, place.folderName, checked.path).catch((error: unknown) => {
+      log.warn(`talos: couldn't tell whether ${sessionName} started (${error})`);
+      return null;
+    });
+    if (!result) return sendToServer({ type: "start-failed", requestId, problem: "unknown" });
+    if (!result.ok) return sendToServer({ type: "start-failed", requestId, problem: startProblemOf(result.code) });
+    return sendToServer({ type: "session-started", requestId, sessionName });
   };
+
+  // Sent once and never kept, so an old list is never sent again.
+  const sendSubfolders = async ({ place, search, after, isAhead, requestId }: Extract<ServerToMachine, { type: "list-subfolders" }>) =>
+    sendToServer({ type: "subfolders", requestId, ...(await listSubfolders(place, { search, after }, isAhead)) });
 
   // The owner, on the page: renamed this machine or a folder, or started,
   // messaged or stopped a session.
-  const handleServerMessage = async (message: Exclude<ServerToMachine, { type: "ping" }>) => {
-    if (message.type === "start-session") return startSession(message.folderName, message.sessionName, message.requestId);
+  const handleServerMessage = async (message: Exclude<ServerToMachine, { type: "ping" }>): Promise<unknown> => {
+    if (message.type === "list-subfolders") return sendSubfolders(message);
+    if (message.type === "start-session") return startSession(message);
     if (message.type === "interrupt-session") return reportRefusal(await sessions.interrupt(message.sessionName), message.requestId);
     if (message.type === "answer-permission") {
       const { sessionName, toolUseId, isAllowed, requestId } = message;

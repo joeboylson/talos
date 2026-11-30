@@ -12,6 +12,7 @@ import {
   LOCAL_STATUS_HOST,
   LOCAL_STATUS_PORT,
   LOCAL_STATUS_ROUTE,
+  parseJsonOrNull,
   readLogsMode,
   requireEnv,
   toIdentifierName,
@@ -31,6 +32,9 @@ const SYSTEMD_UNIT_FILE = join(homedir(), ".config", "systemd", "user", SYSTEMD_
 export const INSTALL_SCRIPT_URL = "https://raw.githubusercontent.com/joeboylson/talos/main/install.sh";
 // Seconds the system waits before starting talos again after it stops.
 const RESTART_WAIT_SECONDS = 10;
+// How long an unloaded launch agent gets to go: 10 seconds in all.
+export const UNLOAD_CHECKS = 50;
+const UNLOAD_CHECK_EVERY_MS = 200;
 
 const INDEX_SCRIPT = new URL("./index.ts", import.meta.url).pathname;
 // A copy install.sh put in place, rather than a git checkout.
@@ -91,6 +95,34 @@ export const buildSystemdUnit = ({ programArguments, environment, logFile }: Ser
     "",
   ].join("\n");
 
+// The launcher a person put first in the old file, so talos starts through it
+// (on macOS, one with access to an external disk). It's kept when the file is
+// written again. It comes before the program talos runs, which is bun.
+export const launcherIn = (oldArguments: readonly string[]): string[] => {
+  const programIndex = oldArguments.findIndex((argument) => argument.startsWith("--env-file="));
+  return programIndex > 1 ? oldArguments.slice(0, programIndex - 1) : [];
+};
+
+// What the service runs, behind the old file's launcher if it had one.
+export const serviceArguments = (oldArguments: readonly string[]): string[] => [
+  ...launcherIn(oldArguments),
+  process.execPath,
+  `--env-file=${envFileOf()}`,
+  INDEX_SCRIPT,
+  "connect",
+];
+
+// The arguments in a launch agent's file. One that's there but can't be read
+// stops the install, since writing over it could lose its launcher.
+export const readProgramArguments = (plistFile: string): string[] => {
+  if (!existsSync(plistFile)) return [];
+  const read = Bun.spawnSync(["plutil", "-extract", "ProgramArguments", "json", "-o", "-", plistFile], { stdout: "pipe", stderr: "ignore" });
+  const programArguments = read.exitCode === 0 ? parseJsonOrNull(read.stdout.toString()) : null;
+  const isRead = Array.isArray(programArguments) && programArguments.every((argument) => typeof argument === "string");
+  if (!isRead) throw cliError(`${plistFile} can't be read, and may start talos through a launcher; fix it first`);
+  return programArguments;
+};
+
 const succeeds = (command: string[]): boolean => Bun.spawnSync(command, { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
 const outputOf = (command: string[]): string => Bun.spawnSync(command, { stdout: "pipe", stderr: "ignore" }).stdout.toString();
 
@@ -100,7 +132,8 @@ const outputOf = (command: string[]): string => Bun.spawnSync(command, { stdout:
 type Service = {
   file: string;
   build: (spec: ServiceSpec) => string;
-  load: () => boolean;
+  oldArguments: () => string[];
+  load: () => Promise<LoadProblem | null>;
   unload: () => void;
   start: () => boolean;
   stop: () => boolean;
@@ -108,15 +141,81 @@ type Service = {
 };
 const launchdJob = (): string => `gui/${process.getuid?.()}/${LAUNCH_AGENT_LABEL}`;
 const launchdDomain = (): string => `gui/${process.getuid?.()}`;
+// bootout can answer before the job and its process are gone, and loading the
+// new file then fails, or leaves the old talos running. So both have to be gone
+// first. Nothing is loaded, and nothing kickstarted, if they won't go.
+type LaunchAgentSteps = {
+  unload: () => void;
+  isLoaded: () => boolean;
+  // The job's process and any talos connect of its, or left over from an earlier
+  // try. Read before it's unloaded (launchd forgets the job's after).
+  processIds: () => number[];
+  isAlive: (processId: number) => boolean;
+  load: () => boolean;
+  wait: () => Promise<void>;
+};
+// Why the new talos isn't running, and what to run to find out more.
+type LoadProblem = { problem: string; fix: string };
+const wontStart = (file: string): LoadProblem => ({ problem: `the system wouldn't start ${file}`, fix: "talos logs" });
+
+export const reloadLaunchAgent = async ({ unload, isLoaded, processIds, isAlive, load, wait }: LaunchAgentSteps): Promise<LoadProblem | null> => {
+  const oldProcessIds = processIds();
+  unload();
+  const isGone = () => !isLoaded() && !oldProcessIds.some(isAlive);
+  const waitUntilGone = async (checksLeft: number): Promise<boolean> => {
+    if (isGone()) return true;
+    if (checksLeft === 0) return false;
+    await wait();
+    return waitUntilGone(checksLeft - 1);
+  };
+  if (await waitUntilGone(UNLOAD_CHECKS)) return load() ? null : wontStart(LAUNCH_AGENT_FILE);
+  const leftIds = oldProcessIds.filter(isAlive);
+  if (leftIds.length === 0) return { problem: "the old talos is still loaded, so the new one wasn't started", fix: `launchctl print ${launchdJob()}` };
+  return { problem: `the old talos is still running (process ${leftIds.join(", ")}), so the new one wasn't started`, fix: `ps -p ${leftIds.join(",")}` };
+};
+
+const isProcessAlive = (processId: number): boolean => {
+  try {
+    process.kill(processId, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+export const processIdIn = (launchctlPrint: string): number | null => Number(launchctlPrint.match(/^\s*pid = (\d+)$/m)?.[1]) || null;
+// Behind a launcher, the job's process is the launcher and talos connect is its
+// child. Without one it's talos connect itself, whose own child, the session
+// runner, outlives it and is never waited for. One whose launcher is gone (an
+// earlier try gave up on it) belongs to process 1. Only this install's counts
+// there, by its whole path.
+const FIRST_PROCESS_ID = 1;
+export const oldConnectIds = (jobId: number | null, processList: string, script: string): number[] =>
+  processList.split("\n").flatMap((line) => {
+    const [, processId, parentId, command = ""] = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/) ?? [];
+    const isUnderJob = jobId !== null && Number(parentId) === jobId && command.endsWith("/index.ts connect");
+    const isLeftOver = Number(parentId) === FIRST_PROCESS_ID && command.endsWith(`${script} connect`);
+    return isUnderJob || isLeftOver ? [Number(processId)] : [];
+  });
+const launchAgentSteps: LaunchAgentSteps = {
+  unload: () => void succeeds(["launchctl", "bootout", launchdJob()]),
+  isLoaded: () => succeeds(["launchctl", "print", launchdJob()]),
+  processIds: () => {
+    const jobId = processIdIn(outputOf(["launchctl", "print", launchdJob()]));
+    const connectIds = oldConnectIds(jobId, outputOf(["ps", "-Axww", "-o", "pid=,ppid=,command="]), INDEX_SCRIPT);
+    return jobId === null ? connectIds : [jobId, ...connectIds];
+  },
+  isAlive: isProcessAlive,
+  load: () => succeeds(["launchctl", "bootstrap", launchdDomain(), LAUNCH_AGENT_FILE]),
+  wait: () => Bun.sleep(UNLOAD_CHECK_EVERY_MS),
+};
+
 // A stopped launch agent is unloaded, so the next login (or a start) loads it again.
 const SERVICES: Partial<Record<NodeJS.Platform, Service>> = {
   darwin: {
     file: LAUNCH_AGENT_FILE,
     build: buildLaunchAgentPlist,
-    load: () => {
-      succeeds(["launchctl", "bootout", launchdJob()]);
-      return succeeds(["launchctl", "bootstrap", launchdDomain(), LAUNCH_AGENT_FILE]);
-    },
+    oldArguments: () => readProgramArguments(LAUNCH_AGENT_FILE),
+    load: () => reloadLaunchAgent(launchAgentSteps),
     unload: () => void succeeds(["launchctl", "bootout", launchdJob()]),
     start: () => succeeds(["launchctl", "bootstrap", launchdDomain(), LAUNCH_AGENT_FILE]) || succeeds(["launchctl", "kickstart", launchdJob()]),
     stop: () => succeeds(["launchctl", "bootout", launchdJob()]),
@@ -125,10 +224,13 @@ const SERVICES: Partial<Record<NodeJS.Platform, Service>> = {
   linux: {
     file: SYSTEMD_UNIT_FILE,
     build: buildSystemdUnit,
-    load: () =>
+    oldArguments: () => [],
+    load: async () =>
       succeeds(["systemctl", "--user", "daemon-reload"]) &&
       succeeds(["systemctl", "--user", "enable", SYSTEMD_UNIT_NAME]) &&
-      succeeds(["systemctl", "--user", "restart", SYSTEMD_UNIT_NAME]),
+      succeeds(["systemctl", "--user", "restart", SYSTEMD_UNIT_NAME])
+        ? null
+        : wontStart(SYSTEMD_UNIT_FILE),
     unload: () => {
       succeeds(["systemctl", "--user", "disable", "--now", SYSTEMD_UNIT_NAME]);
       succeeds(["systemctl", "--user", "daemon-reload"]);
@@ -161,13 +263,14 @@ export const installService = async (): Promise<void> => {
   const wantedMachineName = toIdentifierName(process.env[ENV_KEYS.machineName] || hostname());
   const { machineName } = await acceptMachine(serverUrl, httpOriginFromServerUrl(serverUrl), wantedMachineName, log);
   const spec = {
-    programArguments: [process.execPath, `--env-file=${envFileOf()}`, INDEX_SCRIPT, "connect"],
+    programArguments: serviceArguments(service.oldArguments()),
     environment: { PATH: process.env.PATH ?? "/usr/bin:/bin", ...(process.env.TALOS_HOME && { TALOS_HOME: process.env.TALOS_HOME }) },
     logFile: SERVICE_LOG_FILE,
   };
   mkdirSync(dirname(service.file), { recursive: true });
   writeFileSync(service.file, service.build(spec));
-  if (!service.load()) throw cliError(`the system wouldn't start ${service.file}`, "talos logs");
+  const loadProblem = await service.load();
+  if (loadProblem) throw cliError(loadProblem.problem, loadProblem.fix);
   console.log(`${machineName} runs in the background now, and at every login (talos status, talos logs)`);
 };
 

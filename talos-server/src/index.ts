@@ -62,6 +62,8 @@ const server = Bun.serve<SocketData>({
     "/": secure(() => Response.redirect(buildPagePath(["machines"]))),
     ...Object.fromEntries(PAGE_KINDS.map((pageKind) => [buildPagePath([pageKind]), pageRoute])),
     [`${buildPagePath(["sessions"])}/:machineName/:sessionName`]: pageRoute,
+    // A folder's page, however deep: /folders/<machine>/<folder>/<subfolder>/…
+    [`${buildPagePath(["folders"])}/*`]: pageRoute,
     [`${PAGE_ASSETS_ROUTE}/*`]: assetRoute,
     ...Object.fromEntries(Object.entries(buildPageIconRoutes()).map(([path, handler]) => [path, secure(handler)])),
     ...buildApiRoutes({ authRoutes, settingsRoutes, machineRoutes, pairingRoutes, securityHeaders }),

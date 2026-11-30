@@ -53,8 +53,9 @@ phases:
   build:
     commands:
       # Defense in depth: only main deploys. The CodeBuild webhook already
-      # filters to main, but enforce it here too, in version control.
-      - test "$CODEBUILD_WEBHOOK_HEAD_REF" = "refs/heads/main" || test -z "$CODEBUILD_WEBHOOK_HEAD_REF"
+      # filters to main, but enforce it here too, in version control. A build
+      # started by hand has no branch here, so it's refused: it could be any branch.
+      - test "$CODEBUILD_WEBHOOK_HEAD_REF" = "refs/heads/main"
       # Tags can't be reused, so a rerun of the same commit skips the build.
       # The security checks run between building and uploading: if one fails,
       # nothing is uploaded and nothing is published.

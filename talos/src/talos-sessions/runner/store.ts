@@ -32,7 +32,6 @@ export type SessionLink = {
 
 export type HeldSession = {
   summary: SessionSummary;
-  path: string;
   // Claude Code, run headless: talos writes to its input and reads its stream.
   child: Subprocess<"pipe", "pipe", "pipe">;
   // Messages from the page, oldest first, waiting for the turn to be over: one

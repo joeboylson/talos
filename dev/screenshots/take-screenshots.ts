@@ -2,75 +2,10 @@
 // Run with `make screenshots`, which starts and stops the throwaway server.
 import { mkdir } from "node:fs/promises";
 import { chromium, type Page } from "playwright-core";
-import { createDocumentClient } from "../../talos-server/src/dynamo";
-import { createSessionToken } from "../../talos-server/src/session";
-import { createSignInsTable } from "../../talos-server/src/sign-ins-table";
+import { DESKTOP, PHONE, SERVER, adminSession, connectMachine, pairMachine, postJson, type MadeUpAnswer } from "./made-up";
 
-const SERVER = "http://localhost:7370";
-const SOCKET_SERVER = "ws://localhost:7370";
-const SESSION_SECRET = "screenshots-only-not-a-real-secret-0000";
 const OUT_FOLDER = new URL("../../docs/screenshots/", import.meta.url).pathname;
-const DESKTOP = { width: 1280, height: 720 };
-const PHONE = { width: 390, height: 844 };
 const SETTLE_MS = 800;
-
-// A session only counts while its sign-in is in the database, so the made-up
-// admin gets a sign-in there first (in the throwaway server's emulator).
-const ADMIN = { personId: "joe", signInId: "github-id:34290408", displayName: "joeboylson" };
-await createSignInsTable(createDocumentClient(true), "talos-sign-ins").saveSignIn({ ...ADMIN, linkedAtMs: Date.now() });
-const adminSession = createSessionToken(ADMIN, { issuedAtMs: Date.now(), expiresAtMs: Date.now() + 600_000, signOutCount: 0 }, SESSION_SECRET);
-const pageHeaders = { Cookie: `talos_session=${adminSession}`, Origin: SERVER, "Content-Type": "application/json" };
-
-const postJson = async (path: string, body: unknown, headers: Record<string, string> = { "Content-Type": "application/json" }) =>
-  (await fetch(SERVER + path, { method: "POST", headers, body: JSON.stringify(body) })).json() as Promise<any>;
-
-// Pairs a made-up machine for the admin, the way a real one pairs (with the
-// machine's confirmation step skipped: it collects its key straight away).
-const pairMachine = async (machineName: string): Promise<string> => {
-  const { pairingId, userCode } = await postJson("/api/pair/start", { machineName });
-  await postJson("/api/pair/approve", { userCode }, pageHeaders);
-  return (await postJson("/api/pair/collect", { pairingId })).machineKey;
-};
-
-type MadeUpSession = {
-  sessionName: string;
-  folderName: string;
-  state: string;
-  asks: Record<string, { state: string; atMs: number; latest?: Record<string, unknown> }>;
-  openOutputs: { id: string; kind: string; fields: Record<string, unknown>; atMs: number }[];
-  link?: string;
-  isSelfStarted?: true;
-  waitingMessages?: string[];
-  isTurnOver?: boolean;
-  permissionAsks?: { id: string; tool: string; summary: string }[];
-};
-type MadeUpEntries = { sessionName: string; entries: unknown[] };
-
-// Connects like talos: reports its folders and sessions, sends session
-// entries, and answers pings.
-const connectMachine = (
-  machineKey: string,
-  folders: { folderName: string; path: string }[],
-  sessions: MadeUpSession[] = [],
-  sessionEntries: MadeUpEntries[] = [],
-) =>
-  new Promise<WebSocket>((resolve) => {
-    const socket = new WebSocket(`${SOCKET_SERVER}/api/sockets/machine`, {
-      headers: { Authorization: `Bearer ${machineKey}` },
-    } as any);
-    socket.onmessage = (event) => {
-      const message = JSON.parse(String(event.data));
-      if (message.type === "ping") socket.send(JSON.stringify({ type: "pong", id: message.id }));
-    };
-    socket.onopen = () => {
-      socket.send(JSON.stringify({ type: "folders", folders }));
-      socket.send(JSON.stringify({ type: "sessions", sessions }));
-      sessionEntries.forEach(({ sessionName, entries }) =>
-        socket.send(JSON.stringify({ type: "session-entries", sessionName, entries })),
-      );
-      resolve(socket);
-    };
-  });
 
 const browser = await chromium.launch();
 await mkdir(OUT_FOLDER, { recursive: true });
@@ -106,8 +41,24 @@ await takeShot({ name: "sign-in", path: "/machines", signedIn: false });
 await takeShot({ name: "sign-in-closed", path: "/machines?signIn=closed", signedIn: false });
 await takeShot({ name: "machines-empty", path: "/machines" });
 
+// atlas's folders, as its talos would list them. A name with no list is empty.
+const FOLDER_TREE: Record<string, object> = {
+  "": { names: [".github", "docs", "talos", "talos-server", "talos-shared", "talos-web"], hasMore: false },
+  "talos-web": { names: ["src"], hasMore: false },
+  "talos-web/src": { names: ["components", "hooks", "icons", "styles", "tests"], hasMore: false },
+  docs: { names: Array.from({ length: 500 }, (_, index) => `package-${index + 1}`), hasMore: true },
+  talos: { problem: "unreadable" },
+};
+const answerAsAtlas: MadeUpAnswer = (request, socket) => {
+  if (request.type === "list-subfolders") return { type: "subfolders", ...(FOLDER_TREE[request.place.subfolderPath.join("/")] ?? { names: [], hasMore: false }) };
+  const { sessionName } = request;
+  if (sessionName !== "ready") return { type: "start-failed", problem: "slow" };
+  socket.send(JSON.stringify({ type: "sessions", sessions: [{ sessionName, folderName: "talos", path: "/Users/joe/code/talos", state: "idle", asks: {}, openOutputs: [] }] }));
+  return { type: "session-started", sessionName };
+};
+
 const atlasKey = await pairMachine("atlas");
-await pairMachine("spark");
+const sparkKey = await pairMachine("spark");
 const atlas = await connectMachine(
   atlasKey,
   [
@@ -118,6 +69,7 @@ const atlas = await connectMachine(
     {
       sessionName: "fix-login",
       folderName: "talos",
+      path: "/Users/joe/code/talos/talos-web/src",
       state: "idle",
       asks: { status: { state: "answered", atMs: 1, latest: { state: "done", note: "Fixed sign-in; tests pass." } } },
       openOutputs: [],
@@ -125,6 +77,7 @@ const atlas = await connectMachine(
     {
       sessionName: "new-homepage",
       folderName: "website",
+      path: "/Users/joe/code/website",
       state: "working",
       asks: { status: { state: "answered", atMs: 1, latest: { state: "working", note: "Laying out the hero section." } } },
       openOutputs: [],
@@ -135,6 +88,7 @@ const atlas = await connectMachine(
     {
       sessionName: "migrate",
       folderName: "talos",
+      path: "/Users/joe/code/talos",
       state: "needs-you",
       asks: {},
       openOutputs: [],
@@ -145,6 +99,7 @@ const atlas = await connectMachine(
     {
       sessionName: "cleanup",
       folderName: "talos",
+      path: "/Users/joe/code/talos",
       state: "idle",
       asks: {},
       openOutputs: [],
@@ -153,6 +108,7 @@ const atlas = await connectMachine(
     {
       sessionName: "deploy",
       folderName: "talos",
+      path: "/Users/joe/code/talos",
       state: "needs-you",
       asks: {},
       openOutputs: [
@@ -199,7 +155,11 @@ const atlas = await connectMachine(
       ],
     },
   ],
+  answerAsAtlas,
 );
+const spark = await connectMachine(sparkKey, [{ folderName: "archive", path: "/home/joe/archive" }]);
+await Bun.sleep(SETTLE_MS);
+spark.close();
 
 await takeShot({ name: "machines", path: "/machines", before: clickButton("Ping atlas") });
 await takeShot({ name: "machines-dark", path: "/machines", dark: true });
@@ -221,6 +181,26 @@ await takeShot({ name: "rename-machine-dialog", path: "/machines", before: click
 await takeShot({ name: "folders", path: "/folders" });
 await takeShot({ name: "folders-dark", path: "/folders", dark: true });
 await takeShot({ name: "rename-folder-dialog", path: "/folders", before: clickButton("Rename talos") });
+await takeShot({ name: "folders-phone", path: "/folders", viewport: PHONE });
+const DEEP_FOLDER = "/folders/atlas/talos/talos-web/src";
+await takeShot({ name: "folder", path: DEEP_FOLDER });
+await takeShot({ name: "folder-dark", path: DEEP_FOLDER, dark: true });
+await takeShot({ name: "folder-phone", path: DEEP_FOLDER, viewport: PHONE });
+await takeShot({ name: "folder-empty", path: `${DEEP_FOLDER}/hooks` });
+await takeShot({ name: "folder-long", path: "/folders/atlas/talos/docs" });
+await takeShot({ name: "folder-error", path: "/folders/atlas/talos/talos" });
+await takeShot({ name: "folder-missing", path: "/folders/atlas/nowhere" });
+await takeShot({ name: "folder-offline", path: "/folders/spark/archive" });
+await takeShot({ name: "folder-start-dialog", path: DEEP_FOLDER, before: clickButton("Start a session") });
+await takeShot({
+  name: "folder-start-failed",
+  path: DEEP_FOLDER,
+  viewport: PHONE,
+  before: async (page) => {
+    await clickButton("Start a session")(page);
+    await clickButton("Start")(page);
+  },
+});
 await takeShot({ name: "sessions", path: "/sessions" });
 await takeShot({ name: "sessions-dark", path: "/sessions", dark: true });
 await takeShot({ name: "start-session-dialog", path: "/sessions", before: clickButton("Start a session") });
@@ -230,6 +210,16 @@ await takeShot({ name: "session-decision", path: "/sessions/atlas/deploy" });
 await takeShot({ name: "session-working", path: "/sessions/atlas/new-homepage" });
 await takeShot({ name: "session-permission", path: "/sessions/atlas/migrate" });
 await takeShot({ name: "settings", path: "/settings" });
+// Last, because it replaces atlas's sessions.
+await takeShot({
+  name: "folder-start-ready",
+  path: DEEP_FOLDER,
+  before: async (page) => {
+    await clickButton("Start a session")(page);
+    await page.getByLabel("Session name").fill("ready");
+    await clickButton("Start")(page);
+  },
+});
 
 atlas.close();
 await browser.close();

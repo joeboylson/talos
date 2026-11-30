@@ -8,6 +8,7 @@ import { hashSecret } from "../../utils/crypto";
 // The server under things happening at once: real sockets where order matters
 // (fakes don't run close handlers the way Bun does).
 const quiet = { event: () => {}, detail: () => {}, warn: () => {} };
+const START = { type: "start-session", machineId: "m1", place: { folderName: "talos", folderPath: "/tmp/talos", subfolderPath: [] }, requestId: "r1" };
 const fake = (data: unknown) => {
   const sent: string[] = [];
   return { data, sent, send: (text: string) => sent.push(text), close: () => {}, ping: () => {} };
@@ -24,8 +25,8 @@ test("two starts at once get different session names", async () => {
   await Bun.sleep(5);
   h.message(machine, JSON.stringify({ type: "folders", folders: [{ folderName: "talos", path: "/tmp/talos" }] }));
   h.message(machine, JSON.stringify({ type: "sessions", sessions: [] }));
-  h.message(phone, JSON.stringify({ type: "start-session", machineId: "m1", folderName: "talos" }));
-  h.message(laptop, JSON.stringify({ type: "start-session", machineId: "m1", folderName: "talos" }));
+  h.message(phone, JSON.stringify(START));
+  h.message(laptop, JSON.stringify(START));
   const names = machine.sent.map((t) => JSON.parse(t)).filter((m) => m.type === "start-session").map((m) => m.sessionName);
   expect(names).toEqual(["talos", "talos-2"]);
 });
@@ -39,11 +40,11 @@ test("a report sent before the machine saw a start doesn't free that start's nam
   h.open(machine); h.open(page);
   await Bun.sleep(5);
   h.message(machine, JSON.stringify({ type: "folders", folders: [{ folderName: "talos", path: "/tmp/talos" }] }));
-  const other = { sessionName: "other", folderName: "talos", state: "idle" };
+  const other = { sessionName: "other", folderName: "talos", path: "/work", state: "idle" };
   h.message(machine, JSON.stringify({ type: "sessions", sessions: [other] }));
-  h.message(page, JSON.stringify({ type: "start-session", machineId: "m1", folderName: "talos" }));
+  h.message(page, JSON.stringify(START));
   h.message(machine, JSON.stringify({ type: "sessions", sessions: [{ ...other, state: "working" }] }));
-  h.message(page, JSON.stringify({ type: "start-session", machineId: "m1", folderName: "talos" }));
+  h.message(page, JSON.stringify(START));
   const names = machine.sent.map((t) => JSON.parse(t)).filter((m) => m.type === "start-session").map((m) => m.sessionName);
   expect(names).toEqual(["talos", "talos-2"]);
 });
@@ -58,10 +59,10 @@ test("starts waiting on a machine are capped", async () => {
   await Bun.sleep(5);
   h.message(machine, JSON.stringify({ type: "folders", folders: [{ folderName: "talos", path: "/tmp/talos" }] }));
   h.message(machine, JSON.stringify({ type: "sessions", sessions: [] }));
-  for (let at = 0; at <= SERVER_LIMITS.maxStartingSessions; at += 1) h.message(page, JSON.stringify({ type: "start-session", machineId: "m1", folderName: "talos" }));
+  for (let at = 0; at <= SERVER_LIMITS.maxStartingSessions; at += 1) h.message(page, JSON.stringify(START));
   const starts = machine.sent.map((t) => JSON.parse(t)).filter((m) => m.type === "start-session");
   expect(starts.length).toBe(SERVER_LIMITS.maxStartingSessions);
-  expect(page.sent.map((t) => JSON.parse(t)).some((m) => m.type === "error" && m.message.includes("Too many sessions are starting"))).toBe(true);
+  expect(page.sent.map((t) => JSON.parse(t)).some((m) => m.type === "start-failed" && m.problem === "busy")).toBe(true);
 });
 
 test("an older read that worked is still sent when a newer one fails", async () => {
@@ -142,7 +143,7 @@ test("a page that opens gets every kept history, however much there is", async (
     websocket: c.websocketHandlers as never,
   });
   const open = (path: string) => new Promise<WebSocket>((res) => { const ws = new WebSocket(`ws://localhost:${server.port}${path}`); ws.onopen = () => res(ws); });
-  const sessions = Array.from({ length: SESSIONS }, (_, s) => ({ sessionName: `s${s}`, folderName: "f", state: "idle" }));
+  const sessions = Array.from({ length: SESSIONS }, (_, s) => ({ sessionName: `s${s}`, folderName: "f", path: "/work", state: "idle" }));
   for (const r of records) {
     const m = await open(`/m?id=${r.machineId}`);
     m.send(JSON.stringify({ type: "sessions", sessions }));

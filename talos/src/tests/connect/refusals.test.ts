@@ -1,12 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Real talos (runConnect) between a stand-in session runner that turns every
 // request down and a stand-in server that plays the page's commands: whatever
 // the owner tried and couldn't do comes back to the page as an error.
-const home = mkdtempSync(join(tmpdir(), "talos-refusals-"));
+const home = realpathSync(mkdtempSync(join(tmpdir(), "talos-refusals-")));
 const REFUSALS: Record<string, { code: string; reason: string }> = {
   "/sessions": { code: "folder-not-allowed", reason: "That folder isn't allowed" },
   "/sessions/web/send": { code: "not-sendable", reason: "That message can't be sent" },
@@ -21,7 +21,7 @@ const runner = Bun.serve({
     const path = new URL(request.url).pathname;
     if (path === "/health") return new Response("ok");
     if (path === "/events") {
-      const line = JSON.stringify({ type: "sessions", sessions: [{ sessionName: "web", folderName: "proj", state: "idle", asks: {}, openOutputs: [] }] });
+      const line = JSON.stringify({ type: "sessions", sessions: [{ sessionName: "web", folderName: "proj", path: "/work", state: "idle", asks: {}, openOutputs: [] }] });
       return new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode(`${line}\n`)) }));
     }
     const refusal = REFUSALS[path];
@@ -52,7 +52,7 @@ afterAll(() => {
 });
 
 test(
-  "start, send, stop, answer and ask that are turned down, for any reason, are shown on the page",
+  "whatever is turned down, for any reason, is answered",
   async () => {
     const serverUrl = `ws://127.0.0.1:${server.port}`;
     writeFileSync(join(home, "credentials.json"), JSON.stringify({ serverUrl, machineKey: "k", machineName: "m" }));
@@ -67,8 +67,6 @@ test(
     stopTalos = () => talos.kill();
     while (!fromTalos.some((message) => message.type === "sessions" && (message.sessions?.length ?? 0) > 0)) await Bun.sleep(50);
     const commands = [
-      { type: "start-session", folderName: "proj", sessionName: "web2" },
-      { type: "start-session", folderName: "nowhere", sessionName: "web3" },
       { type: "send-to-session", sessionName: "web", text: "hi", images: [] },
       { type: "stop-session", sessionName: "web" },
       { type: "answer-output", sessionName: "web", outputId: "o1", choice: 0 },
@@ -88,27 +86,36 @@ test(
     const answerGiveUpAt = Date.now() + 3000;
     while (!fromTalos.slice(beforeAnswer).some(({ type }) => type === "error") && Date.now() < answerGiveUpAt) await Bun.sleep(25);
     expect(fromTalos.slice(beforeAnswer).find(({ type }) => type === "error")).toMatchObject({ requestId: "req-9" });
-    // A folder list talos can't read says so, rather than blaming the runner.
+    // Starts and lists are answered by id, with a code and never a path.
+    const answerTo = async (command: object) => {
+      const sentBefore = fromTalos.length;
+      machineSocket?.send(JSON.stringify({ ...command, requestId: "req-10" }));
+      const giveUp = Date.now() + 3000;
+      const find = () => fromTalos.slice(sentBefore).find((message) => Reflect.get(message, "requestId") === "req-10");
+      while (!find() && Date.now() < giveUp) await Bun.sleep(25);
+      expect(JSON.stringify(find())).not.toContain(home);
+      return find();
+    };
+    const place = { folderName: "proj", folderPath: home, subfolderPath: [] };
+    const start = { type: "start-session", sessionName: "web2", place };
+    expect(await answerTo(start)).toMatchObject({ type: "start-failed", problem: "not-allowed" });
+    expect(await answerTo({ ...start, place: { ...place, folderName: "nowhere" } })).toMatchObject({ type: "start-failed", problem: "not-allowed" });
+    expect(await answerTo({ ...start, place: { ...place, subfolderPath: ["gone"] } })).toMatchObject({ type: "start-failed", problem: "missing" });
+    expect(await answerTo({ type: "list-subfolders", place: { ...place, subfolderPath: ["gone"] } })).toMatchObject({ type: "subfolders", problem: "missing" });
+    expect(await answerTo({ type: "list-subfolders", place })).toMatchObject({ type: "subfolders", names: expect.any(Array), hasMore: false });
+    // The runner answered nonsense, so it may have started.
+    REFUSALS["/sessions"] = { code: "made-up-later", reason: "?" };
+    expect(await answerTo(start)).toMatchObject({ type: "start-failed", problem: "unknown" });
+    // Neither does a folder list talos can't read, or isn't allowed to. Root
+    // reads any file, so the second can't be checked where tests run as root.
     writeFileSync(join(home, "folders.json"), '[{"folderName":"proj"');
-    const before = fromTalos.length;
-    machineSocket?.send(JSON.stringify({ type: "start-session", folderName: "proj", sessionName: "web4" }));
-    const giveUpAt = Date.now() + 3000;
-    while (!fromTalos.slice(before).some(({ type }) => type === "error") && Date.now() < giveUpAt) await Bun.sleep(25);
-    expect(fromTalos.slice(before).find(({ type }) => type === "error")?.message).toContain("isn't a folder list");
-    // Nor does one it isn't allowed to read (say, left owned by root by sudo).
-    // Root reads any file, so where the tests run as root (the deploy's build)
-    // there's no way to make one unreadable.
+    expect(await answerTo(start)).toMatchObject({ type: "start-failed", problem: "failed" });
+    expect(await answerTo({ type: "list-subfolders", place })).toMatchObject({ type: "subfolders", problem: "failed" });
     if (process.getuid?.() !== 0) {
       chmodSync(join(home, "folders.json"), 0o000);
-      const beforeLocked = fromTalos.length;
-      machineSocket?.send(JSON.stringify({ type: "start-session", folderName: "proj", sessionName: "web5" }));
-      const lockedGiveUpAt = Date.now() + 3000;
-      while (!fromTalos.slice(beforeLocked).some(({ type }) => type === "error") && Date.now() < lockedGiveUpAt) await Bun.sleep(25);
-      expect(fromTalos.slice(beforeLocked).find(({ type }) => type === "error")?.message).toContain("EACCES");
+      expect(await answerTo(start)).toMatchObject({ type: "start-failed", problem: "unreadable" });
     }
     expect(told).toEqual([
-      "That folder isn't allowed",
-      "There's no folder called nowhere",
       "That message can't be sent",
       "No such session",
       "That question closed",

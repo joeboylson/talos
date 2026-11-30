@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { LIMITS } from "talos-shared";
-import { addFolder, removeFolder, renameFolder } from "../../folders";
+import { addFolder, findFolder, removeFolder, renameFolder } from "../../folders";
 
 const TALOS = { folderName: "talos", path: "/home/joe/code/talos" };
 
@@ -28,12 +28,20 @@ describe("addFolder", () => {
 });
 
 describe("removeFolder", () => {
-  test("removes by name", () => {
-    expect(removeFolder([TALOS], "talos")).toEqual({ folders: [], folder: TALOS });
+  test("removes the folder that was shown", () => {
+    expect(removeFolder([TALOS], TALOS)).toEqual({ folders: [], folder: TALOS });
   });
 
-  test("an unknown name is a problem", () => {
-    expect(removeFolder([TALOS], "nope")).toEqual({ problem: "this machine has no folder called nope" });
+  test("removes nothing if its name went to another folder while it asked", () => {
+    const swapped = [{ ...TALOS, folderName: "old" }, { folderName: "talos", path: "/home/joe/other" }];
+    expect(removeFolder(swapped, TALOS)).toEqual({ problem: "the folder list changed, so /home/joe/code/talos wasn't removed" });
+  });
+
+  test("a folder is found by its name or its full path, and nothing else", () => {
+    expect(findFolder([TALOS], "talos")).toEqual(TALOS);
+    expect(findFolder([TALOS], TALOS.path)).toEqual(TALOS);
+    expect(findFolder([TALOS], `${TALOS.path}/`)).toBeUndefined();
+    expect(findFolder([TALOS], "nope")).toBeUndefined();
   });
 });
 
@@ -68,15 +76,15 @@ describe("the folder cap", () => {
 test(
   "folders added by several talos commands at once are all kept",
   async () => {
-    const { mkdtempSync, mkdirSync, rmSync } = await import("node:fs");
+    const { mkdtempSync, mkdirSync, realpathSync, rmSync } = await import("node:fs");
     const { join } = await import("node:path");
     const { tmpdir } = await import("node:os");
-    const home = mkdtempSync(join(tmpdir(), "talos-folders-race-"));
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "talos-folders-race-")));
     const index = new URL("../../index.ts", import.meta.url).pathname;
     const folders = Array.from({ length: 8 }, (_, index) => join(home, `p${index}`));
     folders.forEach((folder) => mkdirSync(folder));
     const env = { ...process.env, TALOS_HOME: join(home, "talos"), TALOS_SERVER_URL: "ws://localhost:1" };
-    await Promise.all(folders.map((folder) => Bun.spawn([process.execPath, index, "folders", "add", folder], { env, stdout: "ignore", stderr: "ignore" }).exited));
+    await Promise.all(folders.map((folder) => Bun.spawn([process.execPath, index, "folders", "add", folder, "--confirm-path", folder], { env, stdout: "ignore", stderr: "ignore" }).exited));
     const listed = Bun.spawnSync([process.execPath, index, "folders"], { env }).stdout.toString().trim().split("\n");
     expect(listed).toHaveLength(8);
     rmSync(home, { recursive: true, force: true });

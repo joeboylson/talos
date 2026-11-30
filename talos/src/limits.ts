@@ -7,4 +7,11 @@ export const TALOS_LIMITS = {
   // per millisecond: half the server's per-socket budget, so live traffic still
   // fits and the server drops nothing.
   resendBytesPerMs: LIMITS.maxSocketIngressBytes / LIMITS.socketIngressWindowMs / 2,
+  // Disk checks. One check or list gets this long altogether, less than the
+  // page waits for a list. A call stuck on a bad disk keeps its slot until it
+  // ends, so there are few slots. A start waits for one at a time, so as many
+  // can wait as there can be sessions.
+  diskCheckMs: 5000,
+  maxDiskChecks: 2,
+  maxWaitingDiskChecks: LIMITS.maxSessions,
 } as const;

@@ -12,7 +12,8 @@ import { homePaths } from "../../talos/src/talos-sessions/constants";
 
 // The talos folder lives here too: the session runner talos spawns reads its
 // folder list from TALOS_HOME, which it inherits.
-export const HOME = mkdtempSync(join(tmpdir(), "talos-live-"));
+// Its real path, since only real paths are allowed (macOS's temp folder is behind a link).
+export const HOME = realpathSync(mkdtempSync(join(tmpdir(), "talos-live-")));
 process.env.TALOS_HOME = HOME;
 
 export const calls = connectToSessions({ home: HOME, runnerScript: new URL("./runner.ts", import.meta.url).pathname });

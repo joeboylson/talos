@@ -1,10 +1,10 @@
 // The only way into talos-sessions: everything talos passes in and gets out.
 // See docs/MODULES.md and module-boundaries.test.ts.
-export { REFUSAL_CODES, encodeRunnerEvent, parseRunnerEvent, type RefusalCode, type RunnerEvent } from "./client/runner-protocol";
+export { REFUSAL_CODES, encodeRunnerEvent, parseRunnerEvent, type FolderRefusalCode, type RefusalCode, type RunnerEvent } from "./client/runner-protocol";
 export { connectToSessions, type Result, type SessionsConnection } from "./client/plain-calls";
 export { runSessionRunner } from "./runner/run";
 export { COPIED_LIMITS } from "./limits";
 export { isIdentifierName, mergeSessionEntries, readSessionEntries, readSessionList, type SentImage, type SessionEntry, type SessionSummary } from "./shapes";
-export type { RunnerInputs } from "./runner/inputs";
+export type { FolderCheckResult, RunnerInputs } from "./runner/inputs";
 export { cleanLine, saysSomething } from "./clean";
 export { PROSE, catalogProblems, type OutputKind, type TurnShape } from "./kinds";

@@ -31,10 +31,15 @@ export const connectToSessions = ({ home, runnerScript }: { home: string; runner
     return { stop: () => controller.abort(), ended };
   };
 
-  const sessions = async (): Promise<SessionSummary[]> => {
-    const response = await runnerFetch(home, RUNNER_ROUTES.sessions);
-    const list = response.ok ? readSessionList(await response.json()) : null;
-    if (!list) throw new Error(`the session runner sent an unreadable session list (${response.status})`);
+  // signal: gives up on a session runner that doesn't answer.
+  const sessions = async (signal?: AbortSignal): Promise<SessionSummary[]> => {
+    const response = await runnerFetch(home, RUNNER_ROUTES.sessions, { signal });
+    const sent: unknown = response.ok ? await response.json() : null;
+    const list = readSessionList(sent);
+    // The reader leaves out a session it can't read (an older runner's has no
+    // path), but a list with some missing can't say what's running.
+    const isWhole = Array.isArray(sent) && list?.length === sent.length;
+    if (!list || !isWhole) throw new Error(`the session runner sent an unreadable session list (${response.status})`);
     return list;
   };
 

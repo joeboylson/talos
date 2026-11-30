@@ -56,7 +56,8 @@ Each block below is listed as what goes in → what comes out.
 
 - **`talos-sessions`** (created). Runs Claude Code and gets output back from it.
   - In, when the session runner starts: its home (the folder it keeps its own
-    files in), a folder check, a logger, the kinds of output the program
+    files in), a folder check (it must make sure the folder is there, since
+    the runner never looks, and answer within a time limit of its own), a logger, the kinds of output the program
     defines, and what a prose turn may send. Tests can also set the command it
     runs as Claude; otherwise it runs the pinned Claude Code, headless (no
     terminal: JSON lines on its input and output).
@@ -67,7 +68,7 @@ Each block below is listed as what goes in → what comes out.
     kind of output, answer an open output by its id, list the sessions,
     follow events, and start, check or stop the session runner itself.
   - Out: results and refusals for each call; each session's state (from its
-    stream), whether its mod's link is up or lost, whether its running
+    stream), the path of the folder it started in, whether its mod's link is up or lost, whether its running
     turn was started by Claude Code on its own, its asks
     (state and latest answer per kind), its open outputs, its conversation as
     entries in conversation order (outputs and dropped markers included),
@@ -76,7 +77,9 @@ Each block below is listed as what goes in → what comes out.
     waiting message given back (with the request id it was sent with) when
     an interrupt means it won't go in.
   - Refusal codes: `no-such-session`, `already-running`, `too-many-sessions`,
-    `folder-not-allowed` (also a folder that's gone), `already-asking`,
+    `folder-not-allowed`, `folder-missing`, `folder-unreadable`,
+    `folder-slow`, `folder-busy` and `folder-failed` (the folder check's own
+    reasons), `already-asking`,
     `closed` (that question has closed), `not-a-choice`, `not-sendable` (a
     choice that would act as a command), `too-many-waiting` (it already has
     as many messages waiting for their turn as it takes), `link-lost` (its
@@ -96,6 +99,8 @@ Each block below is listed as what goes in → what comes out.
     and refuses every other mod's hooks), the link server, the stream
     reader, the lane and output rules, held answers, and its own copies of
     the shapes and limits it shares with `talos-shared`.
+  - Known limit: if a disk goes bad between the folder check and the spawn,
+    the spawn can hang, and every session with it.
   - Known limit: it trusts everything that runs as the same user. A session's
     link secret is in its Claude Code's memory, which anything running as
     that user could read, and then post to the link as the mod: put up

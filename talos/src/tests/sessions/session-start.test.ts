@@ -1,34 +1,41 @@
 import { expect, test } from "bun:test";
 import { EXIT_CODES } from "../../cli";
-import { chooseStartFolder, sessionNameFor } from "../../session-commands";
+import { chooseStartPlace, sessionNameFor } from "../../session-commands";
 
+const code = { folderName: "code", path: "/Users/joe/code" };
 const website = { folderName: "website", path: "/Users/joe/code/website" };
-const folders = [website];
+const folders = [website, code];
 
 test("a start finds the folder by its name, or by its path", () => {
-  expect(chooseStartFolder("website", folders, null)).toEqual({ folder: website });
-  expect(chooseStartFolder(".", folders, "/Users/joe/code/website")).toEqual({ folder: website });
+  expect(chooseStartPlace("website", folders, null)).toEqual({ folder: website, path: website.path });
+  expect(chooseStartPlace(".", folders, website.path)).toEqual({ folder: website, path: website.path });
 });
 
-test("a folder on disk that isn't one of this machine's comes back to be added", () => {
-  expect(chooseStartFolder(".", folders, "/Users/joe/code/api")).toEqual({ pathToAdd: "/Users/joe/code/api" });
+test("a path inside a folder starts there, in the deepest folder that holds it", () => {
+  expect(chooseStartPlace(".", folders, "/Users/joe/code/api/src")).toEqual({ folder: code, path: "/Users/joe/code/api/src" });
+  expect(chooseStartPlace(".", folders, "/Users/joe/code/website/src")).toEqual({ folder: website, path: "/Users/joe/code/website/src" });
+});
+
+test("a folder on disk outside all of this machine's comes back to be allowed", () => {
+  expect(chooseStartPlace(".", folders, "/Users/joe/code2")).toEqual({ pathToAdd: "/Users/joe/code2" });
 });
 
 test("a name that's neither a folder here nor a folder on disk is refused, with the command that lists the ones there are", () => {
-  expect(() => chooseStartFolder("secret", folders, null)).toThrow("this machine has no folder called secret");
+  expect(() => chooseStartPlace("secret", folders, null)).toThrow("this machine has no folder called secret");
   try {
-    chooseStartFolder("secret", folders, null);
+    chooseStartPlace("secret", folders, null);
   } catch (error) {
     expect(error).toMatchObject({ fix: "talos folders", exitCode: EXIT_CODES.failed });
   }
 });
 
-test("a session is named after its folder, and made unique among those running", () => {
-  expect(sessionNameFor(website, undefined, [])).toBe("website");
-  expect(sessionNameFor(website, undefined, ["website"])).toBe("website-2");
-  expect(sessionNameFor(website, undefined, ["website", "website-2"])).toBe("website-3");
+test("a session is named after the folder it starts in, and made unique among those running", () => {
+  const renamed = { folder: { ...website, folderName: "main-site" }, path: website.path };
+  expect(sessionNameFor(renamed, undefined, [])).toBe("main-site");
+  expect(sessionNameFor({ folder: code, path: "/Users/joe/code/My Api" }, undefined, [])).toBe("my-api");
+  expect(sessionNameFor(renamed, undefined, ["main-site", "main-site-2"])).toBe("main-site-3");
 });
 
 test("--name names it, written like an identifier", () => {
-  expect(sessionNameFor(website, "New Homepage", [])).toBe("new-homepage");
+  expect(sessionNameFor({ folder: website, path: website.path }, "New Homepage", [])).toBe("new-homepage");
 });

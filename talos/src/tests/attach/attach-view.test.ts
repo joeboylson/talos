@@ -3,7 +3,7 @@ import { entryLines, isTurnRunning, paintFor, permissionLine, promptFor, readTyp
 import { STATUS_KIND } from "../../session-outputs";
 import type { SessionEntry, SessionSummary } from "../../talos-sessions";
 
-const session = (changes: Partial<SessionSummary> = {}): SessionSummary => ({ sessionName: "fix", folderName: "talos", state: "idle", asks: {}, openOutputs: [], isTurnOver: true, ...changes });
+const session = (changes: Partial<SessionSummary> = {}): SessionSummary => ({ sessionName: "fix", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [], isTurnOver: true, ...changes });
 const decision = { id: "q1", kind: "decision", fields: { question: "Tabs or spaces?", choices: ["Tabs", "Spaces"] }, atMs: 1 };
 const asking = session({ state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "tu1", tool: "Bash", summary: "rm -rf build" }] });
 const questioned = session({ state: "needs-you", openOutputs: [decision] });

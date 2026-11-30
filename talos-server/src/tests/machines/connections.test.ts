@@ -12,7 +12,7 @@ const machine = (machineId: string, machineName: string, ownerPersonId: string) 
 const MACHINES = [machine("2", "spark", "joe"), machine("1", "atlas", "joe"), machine("3", "laptop", "sam")];
 const SPARK_REPORT: MachineReport = {
   folders: [{ folderName: "talos", path: "/home/joe/talos" }],
-  sessions: [{ sessionName: "fix-login", folderName: "talos", state: "idle", asks: {}, openOutputs: [] }],
+  sessions: [{ sessionName: "fix-login", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [] }],
 };
 const EMPTY_REPORT: MachineReport = { folders: [], sessions: [] };
 
@@ -22,8 +22,8 @@ test("a person sees only their own machines, sorted, with what each one last rep
     ["3", EMPTY_REPORT],
   ]);
   expect(buildMachineSummaries(MACHINES, reports, new Set(["2", "3"]), "joe")).toEqual([
-    { machineId: "1", machineName: "atlas", isConnected: false, folders: null, sessions: null },
-    { machineId: "2", machineName: "spark", isConnected: true, ...SPARK_REPORT },
+    { machineId: "1", machineName: "atlas", isConnected: false, areFoldersReady: false, folders: null, sessions: null },
+    { machineId: "2", machineName: "spark", isConnected: true, areFoldersReady: false, ...SPARK_REPORT },
   ]);
 });
 
@@ -32,6 +32,7 @@ test("a machine that went offline keeps its last report, marked not connected", 
     machineId: "2",
     machineName: "spark",
     isConnected: false,
+    areFoldersReady: false,
     ...SPARK_REPORT,
   });
 });
@@ -43,7 +44,7 @@ test("another person sees none of Joe's machines", () => {
     ["3", EMPTY_REPORT],
   ]);
   expect(buildMachineSummaries(MACHINES, reports, new Set(["1", "2", "3"]), "sam")).toEqual([
-    { machineId: "3", machineName: "laptop", isConnected: true, folders: [], sessions: [] },
+    { machineId: "3", machineName: "laptop", isConnected: true, areFoldersReady: false, folders: [], sessions: [] },
   ]);
 });
 

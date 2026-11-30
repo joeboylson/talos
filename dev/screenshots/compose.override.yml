@@ -1,4 +1,4 @@
-# Used only by `make screenshots`: its own ports and made-up settings, so it
+# Used only by `make screenshots` and `make page-tests`: its own ports and made-up settings, so it
 # never touches the real dev setup.
 services:
   aws-emulator:

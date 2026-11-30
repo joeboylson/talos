@@ -63,6 +63,45 @@ test(
 );
 
 test(
+  "a folder check stuck on a bad disk doesn't hold up stopping the session runner",
+  async () => {
+    const { home, calls } = newHome();
+    await calls.ensureRunning();
+    const starting = calls.start("stuck", "stuck", folderIn(home, "stuck")).catch(() => "cut off");
+    await Bun.sleep(100);
+    expect(await calls.stopRunner()).toEqual({ ok: true });
+    expect(await starting).toBe("cut off");
+    await waitUntil(async () => !(await calls.isRunning()), "the runner to go");
+  },
+  20_000,
+);
+
+test(
+  "a thread really stuck on a disk call doesn't either, with only two threads",
+  async () => {
+    const home = mkdtempSync(join(tmpdir(), "talos-stuck-thread-"));
+    homes.push(home);
+    const work = folderIn(home, "thread");
+    // Opening a pipe nobody writes to blocks its thread, as a bad disk does.
+    Bun.spawnSync(["mkfifo", join(work, "pipe")]);
+    const runner = Bun.spawn([process.execPath, runnerScript, home], { env: { ...process.env, UV_THREADPOOL_SIZE: "2" }, stdout: "ignore", stderr: "ignore" });
+    try {
+      const calls = connectToSessions({ home, runnerScript });
+      await waitUntil(() => calls.isRunning(), "the runner to start");
+      const starting = calls.start("thread", "thread", work).catch(() => "cut off");
+      // Not answered yet, so its thread really is stuck.
+      expect(await Promise.race([starting, Bun.sleep(300).then(() => "waiting")])).toBe("waiting");
+      expect(await Promise.race([calls.stopRunner(), Bun.sleep(5000).then(() => "stuck")])).toEqual({ ok: true });
+      expect(await Promise.race([runner.exited.then(() => "gone"), Bun.sleep(5000).then(() => "still there")])).toBe("gone");
+      expect(await starting).toBe("cut off");
+    } finally {
+      runner.kill("SIGKILL");
+    }
+  },
+  20_000,
+);
+
+test(
   "a start while the session runner stops is turned down, and nothing is left running",
   async () => {
     const { home, calls } = newHome();

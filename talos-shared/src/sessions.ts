@@ -25,6 +25,8 @@ export type OpenOutput = { id: string; kind: string; fields: OutputFields; atMs:
 export type SessionSummary = {
   sessionName: string;
   folderName: string;
+  // The folder it started in: the named folder, or one inside it.
+  path: string;
   state: SessionState;
   asks: Record<string, Ask>;
   openOutputs: OpenOutput[];
@@ -173,6 +175,8 @@ const readPermissionAsks = (value: unknown): PermissionAsk[] =>
     return isAsk ? [{ id: id as string, tool: tool as string, summary: summary as string }] : [];
   });
 
+const isPathText = (value: unknown): value is string => isTextUpTo(value, LIMITS.maxPathLength) && value.length > 0;
+
 // Both sides read these from messages, so neither trusts the shape.
 export const readSessionList = (value: unknown): SessionSummary[] | null => {
   if (!Array.isArray(value) || value.length > LIMITS.maxSessions) return null;
@@ -181,10 +185,11 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
     item !== null &&
     isIdentifierName(fieldOf(item, "sessionName")) &&
     isIdentifierName(fieldOf(item, "folderName")) &&
+    isPathText(fieldOf(item, "path")) &&
     isOneOf(SESSION_STATES, fieldOf(item, "state"));
   // Each session is checked on its own: a bad one is left out, not the whole list.
   return value.filter(isSession).map((item) => {
-    const { sessionName, folderName, state } = item as SessionSummary;
+    const { sessionName, folderName, path, state } = item as SessionSummary;
     const isTurnOver = fieldOf(item as object, "isTurnOver");
     const link = fieldOf(item as object, "link");
     const isSelfStarted = fieldOf(item as object, "isSelfStarted");
@@ -197,6 +202,7 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
     return {
       sessionName,
       folderName,
+      path,
       state,
       asks: readAsks(fieldOf(item as object, "asks")),
       openOutputs: readOpenOutputs(fieldOf(item as object, "openOutputs")),

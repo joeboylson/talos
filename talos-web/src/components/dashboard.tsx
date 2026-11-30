@@ -1,7 +1,8 @@
-import { useCallback, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, type CSSProperties } from "react";
 import type { CurrentUserResponse, MachineSummary } from "talos-shared";
 import { removeMachine, signOut } from "@/api";
 import { AppSidebar } from "@/components/app-sidebar";
+import { FolderPlaceholder, FolderView, upFrom } from "@/components/folder-view";
 import { FoldersTable } from "@/components/folders-table";
 import { MachinesTable } from "@/components/machines-table";
 import { SessionView } from "@/components/session-view";
@@ -10,8 +11,9 @@ import { SettingsView } from "@/components/settings-view";
 import { SiteHeader, type Crumb } from "@/components/site-header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { VIEWS, type View } from "@/constants";
+import { findPlaceAt, placeKey, type FolderAddress } from "@/folder-lists";
 import { useLocalStatus } from "@/hooks/use-local-status";
-import { usePagePath } from "@/hooks/use-page-path";
+import { buildLocationPath, folderLocation, usePagePath } from "@/hooks/use-page-path";
 import { useServerSocket } from "@/hooks/use-server-socket";
 import { findSessionRow, sessionKey, type SessionRow } from "@/session-rows";
 
@@ -22,7 +24,7 @@ const LAYOUT_SIZES = {
 } as CSSProperties;
 
 export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse }) => {
-  const { pageLocation, openPage } = usePagePath();
+  const { pageLocation, openPage, hasMoved } = usePagePath();
   // Settings belong to the admin; anyone else at /settings sees their machines.
   const isHiddenSettings = pageLocation.pageKind === "settings" && !currentUser.isAdmin;
   const activeView = isHiddenSettings ? "machines" : pageLocation.pageKind;
@@ -45,12 +47,53 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
   const openSessionKey = openSessionRow ? sessionKey(openSessionRow.machineId, openSessionRow.sessionName) : "";
   const { takeReturned } = serverSocket;
   const takeOpenReturned = useCallback(() => takeReturned(openSessionKey), [takeReturned, openSessionKey]);
-  const crumbs: Crumb[] = isSessionOpen
-    ? [
-        { label: VIEWS.sessions.title, onOpen: () => openView("sessions") },
-        { label: `${openMachineName} / ${openSessionName}` },
-      ]
-    : [{ label: VIEWS[activeView].title }];
+  // Missing: no folder is open. Null: its address can't be one.
+  const openFolder = activeView === "folders" ? pageLocation.folder : undefined;
+  const foundPlace = openFolder === undefined ? null : findPlaceAt(machines, openFolder);
+  const startControls = {
+    starts: serverSocket.starts,
+    onStart: serverSocket.startSession,
+    onWatch: serverSocket.watchSessionStart,
+    onForget: serverSocket.forgetSessionStart,
+    onOpenPage: openPage,
+  };
+  // Folders › atlas / code › apps › web
+  const folderCrumbs = (folder: FolderAddress): Crumb[] => {
+    const { machineName, folderName, subfolderPath } = folder;
+    const labels = [`${machineName} / ${folderName}`, ...subfolderPath];
+    return labels.map((label, depth) =>
+      depth === labels.length - 1 ? { label } : { label, onOpen: () => openPage(folderLocation({ ...folder, subfolderPath: subfolderPath.slice(0, depth) })) },
+    );
+  };
+  const crumbs: Crumb[] = openFolder
+    ? [{ label: VIEWS.folders.title, onOpen: () => openView("folders") }, ...folderCrumbs(openFolder)]
+    : isSessionOpen
+      ? [
+          { label: VIEWS.sessions.title, onOpen: () => openView("sessions") },
+          { label: `${openMachineName} / ${openSessionName}` },
+        ]
+      : [{ label: VIEWS[activeView].title }];
+
+  // Every page is inside one area that's always there. It takes the focus after
+  // each move (not on the first page, or under an open dialog), and when what
+  // had it is removed or turned off, so it's never lost.
+  const pageArea = useRef<HTMLDivElement>(null);
+  const focusPageArea = useCallback(() => {
+    if (!document.querySelector('[role="dialog"][data-state="open"]')) pageArea.current?.focus({ preventScroll: true });
+  }, []);
+  const pagePath = buildLocationPath(pageLocation);
+  useEffect(() => {
+    if (hasMoved) focusPageArea();
+  }, [focusPageArea, hasMoved, pagePath]);
+  const lastFocused = useRef<Element | null>(null);
+  // After every update, since any can do it. A button that was just turned off
+  // can still look focused, so it counts too.
+  useEffect(() => {
+    const last = lastFocused.current;
+    const { activeElement, body } = document;
+    const isGone = last !== null && (!last.isConnected || last.matches(":disabled"));
+    if (isGone && (activeElement === null || activeElement === body || activeElement === last)) focusPageArea();
+  });
 
   // No "are you sure?": a removed machine just pairs again to come back.
   const handleRemove = (machine: MachineSummary) =>
@@ -72,7 +115,17 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
       />
       <SidebarInset>
         <SiteHeader crumbs={crumbs} isLive={isConnected} />
-        <div className="@container/main flex flex-1 flex-col gap-4 py-4 md:gap-6 md:py-6">
+        <div
+          ref={pageArea}
+          // A dialog's own focus comes through here as well, though it's elsewhere.
+          onFocus={({ target }) => {
+            if (pageArea.current?.contains(target)) lastFocused.current = target;
+          }}
+          role="region"
+          tabIndex={-1}
+          aria-label={crumbs.at(-1)?.label}
+          className="@container/main flex flex-1 flex-col gap-4 py-4 outline-none md:gap-6 md:py-6"
+        >
           {activeView === "machines" && (
             <MachinesTable
               machines={machineList}
@@ -84,12 +137,30 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
               onRemove={handleRemove}
             />
           )}
-          {activeView === "folders" && <FoldersTable machines={machineList} />}
+          {activeView === "folders" && openFolder === undefined && (
+            <FoldersTable machines={machineList} onOpenPage={openPage} onLoadAhead={serverSocket.setAheadTargets} />
+          )}
+          {openFolder && typeof foundPlace === "object" && foundPlace !== null && (
+            <FolderView
+              key={placeKey(foundPlace.target)}
+              address={openFolder}
+              machine={foundPlace.machine}
+              target={foundPlace.target}
+              folderLists={serverSocket.folderLists}
+              isPageConnected={isConnected}
+              onAsk={serverSocket.askForList}
+              onLoadAhead={serverSocket.setAheadTargets}
+              {...startControls}
+            />
+          )}
+          {openFolder !== undefined && typeof foundPlace === "string" && (
+            <FolderPlaceholder state={foundPlace} onUp={() => (openFolder ? openPage(upFrom(openFolder)) : openView("folders"))} />
+          )}
           {activeView === "sessions" && !isSessionOpen && (
             <SessionsTable
               machines={machines}
               notice={notice}
-              onStart={serverSocket.startSession}
+              {...startControls}
               onOpen={openSession}
               onStop={({ machineId, sessionName }) => serverSocket.stopSession(machineId, sessionName)}
               onAskUpdate={({ machineId, sessionName }) => serverSocket.askForUpdate(machineId, sessionName)}

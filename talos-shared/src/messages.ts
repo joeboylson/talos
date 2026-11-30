@@ -1,3 +1,4 @@
+import type { FolderPlace, ListingProblem, StartProblem } from "./folder-place";
 import { parseJsonOrNull } from "./json";
 import type { SentImage, SessionEntry, SessionSummary } from "./sessions";
 
@@ -14,12 +15,27 @@ export type Folder = { folderName: string; path: string };
 // requestId: names the page's request a command came from, so what didn't
 // happen is shown on that page only. The server makes its own for the machine.
 type Request = { requestId?: string };
+// Lists and starts always have one: their answers go only to the page that
+// asked, and one nobody is waiting for is dropped.
+type Answered = { requestId: string };
+
+// list-subfolders: one level of a place's folders. search: text to find in
+// their names. after: the last name already shown, for the next part. isAhead:
+// the page loading ahead, which waits for anything someone clicked.
+type SubfoldersQuery = { place: FolderPlace; search?: string; after?: string; isAhead?: true };
+type SubfoldersAnswer = { names: string[]; hasMore: boolean } | { problem: ListingProblem };
+// Never kept or sent again after a reconnect, so folder names are never stored.
+export type PlaceAnswer =
+  | ({ type: "subfolders" } & SubfoldersAnswer & Answered)
+  | ({ type: "session-started"; sessionName: string } & Answered)
+  | ({ type: "start-failed"; problem: StartProblem } & Answered);
 
 export type ServerToMachine =
   | { type: "ping"; id: string }
   | { type: "machine-name"; machineName: string }
   | { type: "rename-folder"; folderName: string; newFolderName: string }
-  | ({ type: "start-session"; folderName: string; sessionName: string } & Request)
+  | ({ type: "list-subfolders" } & SubfoldersQuery & Answered)
+  | ({ type: "start-session"; place: FolderPlace; sessionName: string } & Answered)
   | ({ type: "send-to-session"; sessionName: string; text: string; images: SentImage[] } & Request)
   | ({ type: "ask-for-output"; sessionName: string; kind: string } & Request)
   | ({ type: "answer-output"; sessionName: string; outputId: string; choice: number } & Request)
@@ -35,6 +51,7 @@ export type MachineToServer =
   | { type: "pong"; id: string }
   | ({ type: "error"; message: string } & Request)
   | ({ type: "message-returned"; sessionName: string; text: string } & Request)
+  | PlaceAnswer
   | { type: "folders"; folders: Folder[] }
   | { type: "sessions"; sessions: SessionSummary[] }
   | { type: "session-entries"; sessionName: string; entries: SessionEntry[] };
@@ -46,19 +63,23 @@ export type MachineCheckResponse = { machineName: string };
 
 // folders and sessions are what the machine last reported, kept while it's
 // offline; null when it hasn't reported since the server started.
+// areFoldersReady: it has reported its folders on the connection it has now, so
+// they can be listed.
 export type MachineSummary = {
   machineId: string;
   machineName: string;
   isConnected: boolean;
+  areFoldersReady: boolean;
   folders: Folder[] | null;
   sessions: SessionSummary[] | null;
 };
 
 // Without a machineId, a ping goes to all of the person's connected machines.
-// A new session's name is optional: the machine names it after its folder.
+// A new session's name is optional: it's named after the folder it starts in.
 export type PageToServer =
   | { type: "ping"; machineId?: string }
-  | ({ type: "start-session"; machineId: string; folderName: string; sessionName?: string } & Request)
+  | ({ type: "list-subfolders"; machineId: string } & SubfoldersQuery & Answered)
+  | ({ type: "start-session"; machineId: string; place: FolderPlace; sessionName?: string } & Answered)
   | ({ type: "send-to-session"; machineId: string; sessionName: string; text: string; images?: SentImage[] } & Request)
   | ({ type: "ask-for-output"; machineId: string; sessionName: string; kind: string } & Request)
   | ({ type: "answer-output"; machineId: string; sessionName: string; outputId: string; choice: number } & Request)
@@ -67,6 +88,7 @@ export type PageToServer =
   | ({ type: "stop-session"; machineId: string; sessionName: string } & Request);
 
 export type ServerToPage =
+  | PlaceAnswer
   | { type: "machines"; machines: MachineSummary[] }
   | { type: "pong"; machineId: string; machineName: string; roundTripMs: number }
   | { type: "session-entries"; machineId: string; sessionName: string; entries: SessionEntry[] }

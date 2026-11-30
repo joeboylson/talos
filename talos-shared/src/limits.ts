@@ -57,4 +57,10 @@ export const LIMITS = {
   maxFolders: 200,
   maxPathLength: 4096,
   maxIdentifierLength: 40,
+  // Subfolders: a name can be as long as disks allow, and a list comes this
+  // many names at a time.
+  maxSubfolderNameLength: 255,
+  maxSubfolderDepth: 100,
+  maxSubfoldersListed: 500,
+  maxSubfolderSearchLength: 100,
 } as const;

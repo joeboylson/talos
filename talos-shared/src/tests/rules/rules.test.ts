@@ -62,6 +62,7 @@ const session = fc.record(
   {
     sessionName: maybe(name),
     folderName: maybe(name),
+    path: maybe(shortText),
     state: maybe(fc.constantFrom(...SESSION_STATES)),
     asks: maybe(fc.dictionary(fc.constantFrom("status", "other"), maybe(ask), { maxKeys: 2 })),
     openOutputs: maybe(fc.array(maybe(output), { maxLength: 4 })),
@@ -71,7 +72,7 @@ const session = fc.record(
 const sessions = maybe(fc.array(maybe(session), { maxLength: 4 }));
 const folders = maybe(fc.array(maybe(fc.record({ folderName: maybe(name), path: maybe(shortText) }, opt)), { maxLength: 4 }));
 
-const TYPES = ["ping", "pong", "error", "folders", "sessions", "session-entries", "machine-name", "rename-folder", "start-session", "send-to-session", "stop-session", "ask-for-output", "answer-output", "other"];
+const TYPES = ["ping", "pong", "error", "folders", "sessions", "session-entries", "machine-name", "rename-folder", "start-session", "list-subfolders", "subfolders", "session-started", "start-failed", "send-to-session", "stop-session", "ask-for-output", "answer-output", "other"];
 const message = maybe(
   fc.record(
     {
@@ -81,6 +82,14 @@ const message = maybe(
       folderName: maybe(name),
       machineName: maybe(name),
       newFolderName: maybe(shortText),
+      requestId: maybe(name),
+      place: maybe(fc.record({ folderName: maybe(name), folderPath: maybe(shortText), subfolderPath: maybe(fc.array(maybe(shortText), { maxLength: 3 })) }, opt)),
+      search: maybe(shortText),
+      after: maybe(shortText),
+      isAhead: maybe(fc.boolean()),
+      names: maybe(fc.array(maybe(shortText), { maxLength: 3 })),
+      hasMore: maybe(fc.boolean()),
+      problem: maybe(fc.constantFrom("slow", "unknown", "made-up")),
       id: maybe(name),
       kind: maybe(name),
       outputId: maybe(name),

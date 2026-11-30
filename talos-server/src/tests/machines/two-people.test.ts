@@ -28,7 +28,7 @@ const setUp = async () => {
   };
   const machine = await open(machineData(JOE_MACHINE, "joe"));
   send(machine, { type: "folders", folders: [{ folderName: "talos", path: "/home/joe/talos" }] });
-  send(machine, { type: "sessions", sessions: [{ sessionName: "fix", folderName: "talos", state: "idle" }] });
+  send(machine, { type: "sessions", sessions: [{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle" }] });
   const joePage = await open(pageData("joe"));
   const evePage = await open(pageData("eve"));
   return { connections, handlers, send, open, machine, joePage, evePage };
@@ -43,7 +43,6 @@ afterEach(() => setSystemTime());
 
 describe("another person's page", () => {
   test.each([
-    { type: "start-session", machineId: JOE_MACHINE, folderName: "talos" },
     { type: "stop-session", machineId: JOE_MACHINE, sessionName: "fix" },
     { type: "interrupt-session", machineId: JOE_MACHINE, sessionName: "fix" },
     { type: "send-to-session", machineId: JOE_MACHINE, sessionName: "fix", text: "hi" },
@@ -108,16 +107,6 @@ describe("another person's page", () => {
 });
 
 describe("commands from the owner", () => {
-  test("starting a session needs a folder the machine reported", async () => {
-    const { send, machine, joePage } = await setUp();
-    const sentBefore = machine.record.sent.length;
-    send(joePage, { type: "start-session", machineId: JOE_MACHINE, folderName: "elsewhere" });
-    expect(machine.record.sent.length).toBe(sentBefore);
-    expect(lastError(joePage)).toBe("That folder isn't on that machine");
-    send(joePage, { type: "start-session", machineId: JOE_MACHINE, folderName: "talos" });
-    expect(parsedMessages(machine.record.sent).at(-1)).toEqual({ type: "start-session", folderName: "talos", sessionName: "talos" });
-  });
-
   test("asking for an output needs a running session", async () => {
     const { send, machine, joePage } = await setUp();
     const sentBefore = machine.record.sent.length;
@@ -143,7 +132,7 @@ describe("machine bookkeeping", () => {
     const { send, open, machine } = await setUp();
     send(machine, entryFor("fix"));
     send(machine, { type: "sessions", sessions: [] });
-    send(machine, { type: "sessions", sessions: [{ sessionName: "fix", folderName: "talos", state: "idle" }] });
+    send(machine, { type: "sessions", sessions: [{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle" }] });
     const latePage = await open(pageData("joe"));
     expect(parsedMessages(latePage.record.sent).some((message) => message.type === "session-entries")).toBe(false);
   });
@@ -167,7 +156,7 @@ describe("machine bookkeeping", () => {
     expect(machine.record.closedWith).toBe(CLOSE_CODES.machineReplaced);
     handlers.close?.(machine);
     await Bun.sleep(0);
-    send(newer, { type: "sessions", sessions: [{ sessionName: "fix", folderName: "talos", state: "idle" }] });
+    send(newer, { type: "sessions", sessions: [{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle" }] });
     send(joePage, { type: "stop-session", machineId: JOE_MACHINE, sessionName: "fix" });
     expect(parsedMessages(newer.record.sent).at(-1)).toEqual({ type: "stop-session", sessionName: "fix" });
   });

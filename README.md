@@ -98,7 +98,9 @@ Bun's checksums), saves the server's address in
 `talos service install` pairs the machine (the code shows in the terminal),
 then runs talos in the background and at every login, and again if it stops: a
 launch agent on macOS, a systemd user service on Linux. Its log is
-`~/.talos/talos.log`. `talos status` says whether the machine is paired, the
+`~/.talos/talos.log`. On macOS, if you put a launcher first in the launch
+agent's `ProgramArguments` (like one with access to an external disk),
+`talos service install` and `talos update` keep it there. `talos status` says whether the machine is paired, the
 service running and talos connected. After a push to main, `talos update`
 brings the machine up to it and sets up the service again on the new code. It
 restarts the session runner, which ends its sessions, only when the runner's
@@ -135,11 +137,11 @@ Every command lives here. Names follow the glossary
 | `talos logs [--runner]` | Shows the end of talos's log (or the session runner's) and follows it. |
 | `talos open` | Prints the page's address for this machine's Machines page and opens it in the browser. |
 | `talos folders [--json]` | Lists the folders this machine allows sessions in. |
-| `talos folders add <path>` | Allows sessions in a folder on this machine. Prints its identifier. |
-| `talos folders remove <folder>` | Stops allowing a folder. |
+| `talos folders add <path> [--confirm-path <path>]` | Allows sessions anywhere inside a folder, after a warning and two questions; a broad folder (like your home, or one with another disk in it) also takes typing its full path. Without a terminal it saves nothing. A script can answer with `--confirm-path` and the folder's exact real path. Prints its identifier. |
+| `talos folders remove <folder\|path>` | Stops allowing a folder. Its name shows the path and asks first; its full saved path doesn't ask. Its running sessions (and their loops) keep going, and are listed with how to stop each one. |
 | `talos folders rename <folder> <new-name>` | Gives a folder a new name. Its path never changes. |
 | `talos sessions [--json]` | Lists this machine's Claude sessions. |
-| `talos sessions start [<folder>] [--name <name>] [--add]` | Starts a session in a folder, given by its name or its path (the current folder if none), named after it unless `--name` says otherwise. A folder that isn't added yet is added first, after asking (`--add` says yes without asking). Prints its identifier and page address. |
+| `talos sessions start [<folder>] [--name <name>] [--confirm-path <path>]` | Starts a session in a folder or any subfolder of one, given by the folder's name or a path (the current folder if none). It's named after the folder it starts in unless `--name` says otherwise. Anywhere else has to be allowed first, with the same warning and questions as `talos folders add`. Prints its identifier and its page. |
 | `talos sessions <session> send "<text>"` | Sends a session a message, as from the page; with no text, sends what's piped in. |
 | `talos sessions [<session>] attach` | Follows a session's conversation in your terminal (with no session named, the only one running, or one you choose from a list): type a message, `y`/`n` for a permission question, a number for a question's choice; Ctrl-C stops its turn, Ctrl-D leaves it running; Ctrl+P opens the command list, where Loop shows, starts, changes, restarts or stops the session's loop. |
 | `talos sessions <session> open` | Prints the session's page address and opens it in the browser. |
@@ -162,7 +164,15 @@ it couldn't, and `2` when a command was typed wrong. See
 Folders belong to the machine the command runs on. They're kept there (in
 `~/.talos/folders.json`), and a running `talos` tells the server straight
 away. The page lists them under Folders, where they (and machines) can be
-renamed too.
+renamed too. Click one to go through its subfolders and start a session in
+any of them; symlinks are left out. The page also lists one layer ahead, and
+remembers lists until it's closed or reloaded. Names pass through the server
+but aren't stored or logged there, except in session names.
+
+**A folder is where a session starts, not a limit on what it can reach.**
+Sessions run as you. Settings and `.mcp.json` files in a project, or in the
+folders above it, can run commands as soon as a session starts. Only allow
+folders whose contents you trust, now and later.
 
 Sessions run in the session runner, a background program `talos` starts on
 each machine. It holds the Claude Code sessions, so they keep running
@@ -190,6 +200,7 @@ In this repo, run any of them with `make talos <command>`, like
 | `make live-sessions`   | Checks the session runner with real Claude Code sessions in a throwaway folder (`LIVE_ONLY=<name>` runs one scenario); costs real Claude turns. |
 | `make sdk-check`       | Checks the headless stream against Anthropic's Agent SDK: the SDK drives the tests' fake Claude Code, and talos's input lines are compared with the SDK's. No model. |
 | `make screenshots`     | Retakes every screen of the page into `docs/screenshots/`, from a throwaway server with made-up data. |
+| `make page-tests`      | Clicks and moves through the page in a real browser, on the same throwaway server as the screenshots (don't run both at once), with a made-up machine and no Claude. Run it before a release. |
 | `make server-image`    | Builds the talos-server container that goes on AWS.                                                   |
 | `make security`        | Runs the security checks that GitHub and each publish run (see Publishing).                           |
 | `make test`            | Runs every folder's tests.                                                                            |

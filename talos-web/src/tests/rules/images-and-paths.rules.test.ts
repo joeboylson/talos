@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { buildLocationPath, readPageLocation } from "../../hooks/use-page-path";
+import { isSubfolderName } from "talos-shared";
+import { buildLocationPath, folderLocation, readPageLocation } from "../../hooks/use-page-path";
 import { fitWithin } from "../../images";
 
 test("fitWithin never grows an image, fits the longest side, and keeps its shape", () => {
@@ -26,5 +27,16 @@ test("a session's address reads back as the same session", () => {
       expect(readPageLocation(buildLocationPath(location))).toEqual(location);
     }),
     { seed: 20261126, numRuns: 3000 },
+  );
+});
+
+test("a folder's address reads back as the same folder, whatever its names hold", () => {
+  const name = fc.string({ minLength: 1, maxLength: 12, unit: "grapheme" }).filter(isSubfolderName);
+  fc.assert(
+    fc.property(name, name, fc.array(name, { maxLength: 5 }), (machineName, folderName, subfolderPath) => {
+      const location = folderLocation({ machineName, folderName, subfolderPath });
+      expect(readPageLocation(buildLocationPath(location))).toEqual(location);
+    }),
+    { seed: 20261129, numRuns: 3000 },
   );
 });

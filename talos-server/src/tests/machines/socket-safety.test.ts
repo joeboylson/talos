@@ -23,14 +23,14 @@ const setUp = async () => {
   await Bun.sleep(0);
   const send = (socket: typeof machine, message: unknown) => handlers.message?.(socket, JSON.stringify(message));
   send(machine, { type: "folders", folders: [{ folderName: "talos", path: "/tmp/talos" }] });
-  send(machine, { type: "sessions", sessions: [{ sessionName: "fix", folderName: "talos", state: "idle" }] });
+  send(machine, { type: "sessions", sessions: [{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle" }] });
   return { machine, page, send };
 };
 
 test("a session name that isn't text doesn't crash the server, and nothing reaches the machine", async () => {
   const { machine, page, send } = await setUp();
   const sentBefore = machine.sent.length;
-  expect(() => send(page, { type: "start-session", machineId: "m1", folderName: "talos", sessionName: 5 })).not.toThrow();
+  expect(() => send(page, { type: "start-session", machineId: "m1", place: { folderName: "talos", folderPath: "/tmp/talos", subfolderPath: [] }, requestId: "r1", sessionName: 5 })).not.toThrow();
   expect(machine.sent.length).toBe(sentBefore);
 });
 

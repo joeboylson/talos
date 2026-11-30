@@ -21,7 +21,7 @@ afterAll(async () => {
 // A runner that reports one session, then goes away after endAfterMs, or with
 // keepsRunning only cuts off the stream (as it does a reader that fell behind).
 const startRunner = (home: string, endAfterMs: number, keepsRunning = false) => {
-  const web = { sessionName: "web", folderName: "proj", state: "idle", asks: {}, openOutputs: [] };
+  const web = { sessionName: "web", folderName: "proj", path: "/work", state: "idle", asks: {}, openOutputs: [] };
   const runner = Bun.serve({
     unix: join(home, "runner.sock"),
     fetch(request) {

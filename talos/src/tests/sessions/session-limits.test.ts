@@ -27,13 +27,21 @@ describe("talos-sessions' copies of talos-shared's rules", () => {
     expect(readSessionEntries(entries) as unknown).toEqual(sharedReadSessionEntries(entries));
   });
 
-  const summaryOf = (fields: object) => ({ sessionName: "s", folderName: "f", asks: {}, openOutputs: [], ...fields });
+  const summaryOf = (fields: object) => ({ sessionName: "s", folderName: "f", path: "/f", asks: {}, openOutputs: [], ...fields });
   const sessionLists = [
     [...SESSION_STATES, "made-up"].map((state) => summaryOf({ state })),
     [summaryOf({ state: "idle", link: "linked" }), summaryOf({ state: "idle", link: "lost" }), summaryOf({ state: "idle", link: "made-up" })],
     [summaryOf({ state: "working", isSelfStarted: true }), summaryOf({ state: "working", isSelfStarted: "yes" }), summaryOf({ state: "idle", isTurnOver: false })],
   ];
   test.each(sessionLists.map((list) => [list]))("the session list check agrees on %#", (list) => {
-    expect(readSessionList(list) as unknown).toEqual(sharedReadSessionList(list));
+    const read = readSessionList(list);
+    // Two readers that both dropped everything would agree too.
+    expect(read?.length).toBeGreaterThan(0);
+    expect(read as unknown).toEqual(sharedReadSessionList(list));
+  });
+
+  test.each([[undefined], [5], [""], ["/".repeat(LIMITS.maxPathLength + 1)]])("a session with the path %p is left out by both", (path) => {
+    expect(readSessionList([summaryOf({ state: "idle", path })])).toEqual([]);
+    expect(sharedReadSessionList([summaryOf({ state: "idle", path })])).toEqual([]);
   });
 });

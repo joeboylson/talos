@@ -6,6 +6,7 @@ const machine = (machineName: string, sessions: MachineSummary["sessions"]): Mac
   machineId: `${machineName}-id`,
   machineName,
   isConnected: sessions !== null,
+  areFoldersReady: false,
   folders: [],
   sessions,
 });
@@ -15,14 +16,15 @@ const MACHINES = [
     {
       sessionName: "fix-login",
       folderName: "talos",
+      path: "/work",
       state: "working",
       asks: { status: { state: "answered", atMs: 1, latest: { state: "stuck", note: "blocked on the API" } } },
       openOutputs: [],
     },
   ]),
   machine("atlas", [
-    { sessionName: "web", folderName: "website", state: "idle", asks: {}, openOutputs: [] },
-    { sessionName: "api", folderName: "talos", state: "needs-you", asks: {}, openOutputs: [] },
+    { sessionName: "web", folderName: "website", path: "/work", state: "idle", asks: {}, openOutputs: [] },
+    { sessionName: "api", folderName: "talos", path: "/work", state: "needs-you", asks: {}, openOutputs: [] },
   ]),
   machine("laptop", null),
 ];
@@ -85,6 +87,6 @@ test("buildSessionRows carries a session's reported status", () => {
 test("buildSessionRows carries a session's open decision", () => {
   const decision = { id: "d1", question: "Which database?", choices: ["Postgres", "SQLite"], atMs: 2 };
   const openOutputs = [{ id: "d1", kind: "decision", fields: { question: decision.question, choices: decision.choices }, atMs: 2 }];
-  const machine = { ...MACHINES[0], sessions: [{ sessionName: "pick-db", folderName: "talos", state: "needs-you" as const, asks: {}, openOutputs }] };
+  const machine = { ...MACHINES[0], sessions: [{ sessionName: "pick-db", folderName: "talos", path: "/work", state: "needs-you" as const, asks: {}, openOutputs }] };
   expect(buildSessionRows([machine])[0]?.decision).toEqual(decision);
 });

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RECONNECT_DELAY_MS, SERVER_ROUTES, decode, encode, type PageToServer, type ServerToPage } from "talos-shared";
+import { RECONNECT_DELAY_MS, SERVER_ROUTES, WS_CLOSE_CODES, decode, encode, type PageToServer, type ServerToPage } from "talos-shared";
+import { fetchCurrentUser } from "@/api";
+import { LIST_WAIT_MS, START_ROW_WAIT_MS, START_WAIT_MS } from "@/constants";
+import { NO_FOLDER_LISTS, beginAsk, dropRequests, giveUpAsk, listKey, nextAhead, retryAsk, retryWaitMs, type ListAsk, type PlaceTarget } from "@/folder-lists";
 import type { PreparedImage } from "@/images";
+import { beginStart, failUnsent, forgetStart, giveUpStart, loseAnswers, watchStart } from "@/session-starts";
 import { EMPTY_PAGE_STATE, addWaitingPrompt, applyServerMessage, droppedPreviewUrls, forgetReturned, type PageState } from "@/page-state";
 
 // The page's live line to the server: the person's machines as they connect
@@ -37,14 +41,29 @@ export const useServerSocket = () => {
       socketRef.current = socket;
       // The server sends every kept entry again on each new connection; they
       // merge into what's shown, so a reconnect doesn't blank the conversation.
-      socket.onopen = () => setIsConnected(true);
+      let hasOpened = false;
+      socket.onopen = () => {
+        hasOpened = true;
+        setIsConnected(true);
+      };
       socket.onmessage = (event) => {
         const message = decode<ServerToPage>(event.data);
         if (message) setPageState((current) => applyServerMessage(current, message));
       };
-      socket.onclose = () => {
+      socket.onclose = ({ code }) => {
         setIsConnected(false);
-        if (!isStopped) reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
+        const isSignedOut = code === WS_CLOSE_CODES.signedOut || code === WS_CLOSE_CODES.sessionExpired;
+        setPageState((current) => ({
+          ...current,
+          folderLists: isSignedOut ? NO_FOLDER_LISTS : dropRequests(current.folderLists),
+          starts: loseAnswers(current.starts),
+        }));
+        if (isStopped) return;
+        reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS);
+        // Signed out while it wasn't connected (a phone asleep), so it never
+        // heard: start afresh, with nothing kept. Any other failure is only
+        // being offline, so it just tries again.
+        if (!hasOpened) fetchCurrentUser().then((user) => user === null && location.reload(), () => {});
       };
     };
 
@@ -61,7 +80,7 @@ export const useServerSocket = () => {
   // Each session command carries an id of its own, so a refusal comes back to
   // this page only, and names what it refused. False when it wasn't sent.
   const send = useCallback(
-    (message: PageToServer, requestId: string = crypto.randomUUID()): boolean => {
+    (message: Exclude<PageToServer, { type: "list-subfolders" | "start-session" }>, requestId: string = crypto.randomUUID()): boolean => {
       const isSent = sendIfOpen(socketRef.current, encode(message.type === "ping" ? message : { ...message, requestId }));
       setNotice(isSent ? null : NOT_CONNECTED);
       return isSent;
@@ -71,11 +90,75 @@ export const useServerSocket = () => {
 
   const ping = useCallback((machineId?: string) => send({ type: "ping", machineId }), [send]);
 
-  const startSession = useCallback(
-    (machineId: string, folderName: string, sessionName?: string) =>
-      send({ type: "start-session", machineId, folderName, sessionName }),
-    [send],
+  // Lists and starts show how they went where they were asked for, so they
+  // don't go through send, which clears the notice.
+  const sendList = useCallback(
+    ({ target, search, after, isAhead }: ListAsk, requestId: string) =>
+      sendIfOpen(
+        socketRef.current,
+        encode<PageToServer>({ type: "list-subfolders", ...target, ...(search && { search }), ...(after && { after }), ...(isAhead && { isAhead }), requestId }),
+      ),
+    [],
   );
+
+  const askForList = useCallback(
+    (ask: ListAsk) => {
+      const id = crypto.randomUUID();
+      const key = listKey(ask.target, ask.search);
+      const giveUp = () => setPageState((current) => ({ ...current, folderLists: giveUpAsk(current.folderLists, key, id) }));
+      setPageState((current) => ({ ...current, folderLists: beginAsk(current.folderLists, ask, id) }));
+      if (!sendList(ask, id)) return giveUp();
+      setTimeout(giveUp, LIST_WAIT_MS);
+    },
+    [sendList],
+  );
+
+  const { folderLists, machines } = pageState;
+  useEffect(() => {
+    const timers = Object.entries(folderLists.requests)
+      .filter(([, { retryFor }]) => retryFor !== null)
+      .map(([key, request]) =>
+        setTimeout(() => {
+          if (!sendList(request, request.requestId)) return;
+          setPageState((current) => ({ ...current, folderLists: retryAsk(current.folderLists, key, request.requestId) }));
+        }, retryWaitMs(request)),
+      );
+    return () => timers.forEach(clearTimeout);
+  }, [folderLists.requests, sendList]);
+
+  // The places on screen whose lists are loaded ahead, one layer and no further.
+  const [aheadTargets, setAheadTargets] = useState<readonly PlaceTarget[]>([]);
+  useEffect(() => {
+    if (!isConnected) return;
+    const reachable = aheadTargets.filter(({ machineId }) => machines?.some((machine) => machine.machineId === machineId && machine.isConnected && machine.areFoldersReady));
+    nextAhead(folderLists, reachable).forEach((target) => askForList({ target, search: "", isAhead: true }));
+  }, [aheadTargets, askForList, folderLists, isConnected, machines]);
+
+  // One press, one request. Its id comes back, to follow how it goes.
+  const startSession = useCallback((target: PlaceTarget, sessionName?: string): string => {
+    const requestId = crypto.randomUUID();
+    setPageState((current) => ({ ...current, starts: beginStart(current.starts, requestId, target) }));
+    const isSent = sendIfOpen(socketRef.current, encode<PageToServer>({ type: "start-session", ...target, ...(sessionName && { sessionName }), requestId }));
+    if (!isSent) setPageState((current) => ({ ...current, starts: failUnsent(current.starts, requestId) }));
+    else setTimeout(() => setPageState((current) => ({ ...current, starts: giveUpStart(current.starts, requestId, "starting") })), START_WAIT_MS);
+    return requestId;
+  }, []);
+
+  // Started, but its session hasn't shown up: it may have ended at once.
+  const startedIds = Object.values(pageState.starts).filter(({ phase }) => phase === "started").map(({ requestId }) => requestId).join();
+  useEffect(() => {
+    if (!startedIds) return;
+    const giveUp = () =>
+      setPageState((current) => ({ ...current, starts: startedIds.split(",").reduce((starts, requestId) => giveUpStart(starts, requestId, "started"), current.starts) }));
+    const timer = setTimeout(giveUp, START_ROW_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [startedIds]);
+
+  const watchSessionStart = useCallback(
+    (requestId: string, isWatched: boolean) => setPageState((current) => ({ ...current, starts: watchStart(current.starts, requestId, isWatched) })),
+    [],
+  );
+  const forgetSessionStart = useCallback((requestId: string) => setPageState((current) => ({ ...current, starts: forgetStart(current.starts, requestId) })), []);
 
   const sendToSession = useCallback(
     (machineId: string, sessionName: string, text: string, images: PreparedImage[]) => {
@@ -123,7 +206,11 @@ export const useServerSocket = () => {
     setNotice,
     isConnected,
     ping,
+    askForList,
+    setAheadTargets,
     startSession,
+    watchSessionStart,
+    forgetSessionStart,
     sendToSession,
     interruptSession,
     answerPermission,

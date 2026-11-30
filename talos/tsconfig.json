@@ -3,7 +3,8 @@
   "include": [
     "src",
     "../dev/sessions",
-    "../dev/screenshots"
+    "../dev/screenshots",
+    "../dev/page-tests"
   ],
   "exclude": [
     "../dev/sessions/sdk",

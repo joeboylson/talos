@@ -22,6 +22,8 @@ export type OpenOutput = { id: string; kind: string; fields: Record<string, unkn
 export type SessionSummary = {
   sessionName: string;
   folderName: string;
+  // The folder it started in: the named folder, or one inside it.
+  path: string;
   state: SessionState;
   asks: Record<string, Ask>;
   openOutputs: OpenOutput[];
@@ -125,6 +127,8 @@ const readPermissionAsks = (value: unknown): PermissionAskShown[] =>
     return isAsk ? [{ id, tool, summary }] : [];
   });
 
+const isPathText = (value: unknown): value is string => isTextUpTo(value, LIMITS.maxPathLength) && value.length > 0;
+
 export const readSessionList = (value: unknown): SessionSummary[] | null => {
   if (!Array.isArray(value) || value.length > LIMITS.maxSessions) return null;
   const isSession = (item: unknown): boolean =>
@@ -132,10 +136,11 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
     item !== null &&
     isIdentifierName(fieldOf(item, "sessionName")) &&
     isIdentifierName(fieldOf(item, "folderName")) &&
+    isPathText(fieldOf(item, "path")) &&
     isOneOf(SESSION_STATES, fieldOf(item, "state"));
   // Each session is checked on its own: a bad one is left out, not the whole list.
   return value.filter(isSession).map((item) => {
-    const { sessionName, folderName, state } = item as SessionSummary;
+    const { sessionName, folderName, path, state } = item as SessionSummary;
     const isTurnOver = fieldOf(item as object, "isTurnOver");
     const link = fieldOf(item as object, "link");
     const isSelfStarted = fieldOf(item as object, "isSelfStarted");
@@ -148,6 +153,7 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
     return {
       sessionName,
       folderName,
+      path,
       state,
       asks: readAsks(fieldOf(item as object, "asks")),
       openOutputs: readOpenOutputs(fieldOf(item as object, "openOutputs")),

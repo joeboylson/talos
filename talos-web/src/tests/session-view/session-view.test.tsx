@@ -4,7 +4,7 @@ import { SessionView } from "../../components/session-view";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import type { SessionRow } from "../../session-rows";
 
-const sessionRow = { machineId: "m1", machineName: "atlas", sessionName: "web", folderName: "proj", state: "idle", isMachineConnected: true, isPromptShowing: false } as SessionRow;
+const sessionRow = { machineId: "m1", machineName: "atlas", sessionName: "web", path: "/work", folderAddress: null, state: "idle", isMachineConnected: true, isPromptShowing: false } as SessionRow;
 
 test("what the person couldn't do in a session is shown in it", () => {
   const html = renderToStaticMarkup(

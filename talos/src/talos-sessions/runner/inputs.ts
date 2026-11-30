@@ -1,6 +1,7 @@
 // What talos passes in to runSessionRunner. Every runner file reads them from
 // here, so none makes its own logger or folder check when it loads.
 import { CLAUDE_COMMAND, homePaths, type HomePaths } from "../constants";
+import type { FolderRefusalCode } from "../client/runner-protocol";
 import type { Catalog, OutputKind, TurnShape } from "../kinds";
 import { SESSION_LIMITS } from "../limits";
 
@@ -9,14 +10,19 @@ export type SessionsLogger = {
   detail: (message: string) => void;
   warn: (message: string) => void;
 };
-// Whether a session may start in this folder. Asked on every start request.
-export type FolderCheck = (folderName: string, path: string) => Promise<boolean>;
+// Whether a session may start in this folder, and if not, why (the reason is
+// shown to the person). Asked on every start request. It must also make sure
+// the path is a folder that's there: the runner doesn't look, since a bad disk
+// would stop every session while it waited. It should answer within a time
+// limit of its own: a name stays taken until it does.
+export type FolderCheckResult = { isAllowed: true } | { isAllowed: false; code: FolderRefusalCode; reason: string };
+export type FolderCheck = (folderName: string, path: string) => Promise<FolderCheckResult>;
 
 export type RunnerInputs = {
   // The folder the module keeps its own files in.
   home: string;
   log: SessionsLogger;
-  isAllowedFolder: FolderCheck;
+  checkFolder: FolderCheck;
   // The kinds of structured output talos defines, and what a normal turn may send.
   kinds: readonly OutputKind[];
   proseTurn: TurnShape;
@@ -31,7 +37,7 @@ export type RunnerInputs = {
 const given: RunnerInputs = {
   home: "",
   log: { event: console.log, detail: () => {}, warn: console.warn },
-  isAllowedFolder: async () => false,
+  checkFolder: async () => ({ isAllowed: false, code: "folder-not-allowed", reason: "no folders are allowed" }),
   kinds: [],
   proseTurn: { output: "prose", optional: [] },
 };
@@ -46,7 +52,7 @@ export const log: SessionsLogger = {
   warn: (message) => given.log.warn(message),
 };
 
-export const isAllowedFolder: FolderCheck = (folderName, path) => given.isAllowedFolder(folderName, path);
+export const checkFolder: FolderCheck = (folderName, path) => given.checkFolder(folderName, path);
 
 export const paths = (): HomePaths => homePaths(given.home);
 

@@ -36,7 +36,7 @@ describe("loop commands", () => {
 describe("a loop from start to stop", () => {
   const home = mkdtempSync(join(tmpdir(), "talos-loops-"));
   const sentMessages: string[] = [];
-  const web = { sessionName: "web", folderName: "proj", state: "idle", asks: {}, openOutputs: [] };
+  const web = { sessionName: "web", folderName: "proj", path: "/work", state: "idle", asks: {}, openOutputs: [] };
   const running = { sessions: [web] };
   const runner = Bun.serve({
     unix: join(home, "runner.sock"),

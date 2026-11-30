@@ -1,4 +1,4 @@
-.PHONY: dev down logs desktop talos deploy-check screenshots live-sessions sdk-check example live-examples check-modules server-image security install typecheck test test-db
+.PHONY: dev down logs desktop talos deploy-check screenshots page-tests live-sessions sdk-check example live-examples check-modules server-image security install typecheck test test-db
 
 # AWS Graviton (arm64) is cheaper than x86 and matches Apple silicon.
 SERVER_PLATFORM ?= linux/arm64
@@ -77,10 +77,17 @@ check-modules: node_modules
 # Retakes every screen of the page into docs/screenshots/, under fixed names,
 # from a throwaway server with made-up data (its own ports; the real dev setup
 # is left alone). Needs Playwright's Chromium once: bunx playwright@1.62.0 install chromium
-screenshots: node_modules
+screenshots: PAGE_SCRIPT = dev/screenshots/take-screenshots.ts
+
+# Clicks and moves through the page in a real browser, on the same throwaway
+# server as the screenshots (so not while those run), with a made-up machine
+# and no Claude. Needs Docker and Playwright's Chromium, so it isn't part of test.
+page-tests: PAGE_SCRIPT = dev/page-tests/run.ts
+
+screenshots page-tests: node_modules
 	@trap 'docker compose -p talos-screenshots down -v >/dev/null 2>&1' EXIT; \
 	docker compose -p talos-screenshots -f docker-compose.yml -f dev/screenshots/compose.override.yml up --build --detach --wait >/dev/null && \
-	AWS_ENDPOINT_URL=https://localhost:9497 AWS_REGION=us-east-1 NODE_TLS_REJECT_UNAUTHORIZED=0 bun dev/screenshots/take-screenshots.ts
+	AWS_ENDPOINT_URL=https://localhost:9497 AWS_REGION=us-east-1 NODE_TLS_REJECT_UNAUTHORIZED=0 bun $(PAGE_SCRIPT)
 
 # The deploy's checks (deploy/buildspec.yml's pre-build), in Linux as root in
 # Docker, as the deploy runs them. Catches what only fails there before a push.

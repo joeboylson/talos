@@ -117,7 +117,7 @@ test(
 );
 
 test("a start in an allowed folder that's gone is refused", async () => {
-  expect(await calls.start("gone", "gone", join(home, "not-there"))).toMatchObject({ ok: false, code: "folder-not-allowed" });
+  expect(await calls.start("gone", "gone", join(home, "not-there"))).toMatchObject({ ok: false, code: "folder-missing" });
 });
 
 test(

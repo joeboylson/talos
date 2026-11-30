@@ -2,6 +2,7 @@
 // run/ folder as home, sessions allowed only in run/work, and the trust it gave
 // put back when it stops. Its watchdog stops it once the example is gone, even
 // if the example was killed outright and couldn't stop it itself.
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { runSessionRunner, type OutputKind, type TurnShape } from "../../index";
 
@@ -24,7 +25,8 @@ export const startExampleRunner = async ({ kinds, proseTurn }: { kinds: readonly
   await runSessionRunner({
     home,
     log: { event: console.log, detail: () => {}, warn: console.warn },
-    isAllowedFolder: async (_folderName, path) => path === work,
+    checkFolder: async (_folderName, path) =>
+      path === work && existsSync(work) ? { isAllowed: true } : { isAllowed: false, code: "folder-not-allowed", reason: "sessions run only in this example's work folder" },
     kinds,
     proseTurn,
     });

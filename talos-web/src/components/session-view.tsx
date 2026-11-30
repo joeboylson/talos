@@ -58,6 +58,8 @@ export const SessionView = (props: SessionViewProps) => {
   return (
     <div className="flex flex-1 flex-col gap-4 px-4 lg:px-6">
       <div className="flex items-center justify-end gap-2">
+        {/* Whole, so it's clear which session a request is being allowed for. */}
+        <bdi className="mr-auto min-w-0 font-mono text-xs break-all text-muted-foreground">{sessionRow.path}</bdi>
         {canInterrupt && <IconButton label="Interrupt" icon={<CircleStopIcon />} size="icon" className="size-7" onClick={onInterrupt} />}
         <SessionStateBadge state={sessionRow.state} isMachineConnected={isOnline} link={sessionRow.link} isSelfStarted={sessionRow.isSelfStarted} />
       </div>

@@ -2,12 +2,39 @@ import { describe, expect, test } from "bun:test";
 import { readMachineToServer, readPageToServer, readServerToMachine } from "../../message-readers";
 import { LIMITS } from "../../limits";
 
+const PLACE = { folderName: "talos", folderPath: "/home/joe/talos", subfolderPath: ["apps", "web"] };
+
+describe("answers about places", () => {
+  test.each([
+    [{ type: "subfolders", requestId: "r1", names: ["web", ".git"], hasMore: false }],
+    [{ type: "subfolders", requestId: "r1", problem: "slow" }],
+    [{ type: "session-started", requestId: "r1", sessionName: "web" }],
+    [{ type: "start-failed", requestId: "r1", problem: "unknown" }],
+  ])("keeps a good one %#", (answer) => {
+    expect(readMachineToServer(answer) as unknown).toEqual(answer);
+  });
+  test.each([
+    ["no id", { type: "subfolders", names: [], hasMore: false }],
+    ["names and a problem", { type: "subfolders", requestId: "r1", names: [], hasMore: false, problem: "slow" }],
+    ["too many names", { type: "subfolders", requestId: "r1", names: Array(LIMITS.maxSubfoldersListed + 1).fill("a"), hasMore: true }],
+    ["a name that isn't one", { type: "subfolders", requestId: "r1", names: ["a/b"], hasMore: false }],
+    ["its own problem text, which could hold a path", { type: "start-failed", requestId: "r1", problem: "ENOENT /Users/joe" }],
+    ["a problem only starts have", { type: "subfolders", requestId: "r1", problem: "unknown" }],
+  ])("drops one with %s", (_name, answer) => {
+    expect(readMachineToServer(answer)).toBeNull();
+  });
+});
+
 describe("readPageToServer", () => {
   test.each([
     [{ type: "ping" }],
     [{ type: "ping", machineId: "m1" }],
-    [{ type: "start-session", machineId: "m1", folderName: "talos" }],
-    [{ type: "start-session", machineId: "m1", folderName: "talos", sessionName: "Fix the Login" }],
+    [{ type: "start-session", machineId: "m1", place: PLACE, requestId: "r1" }],
+    [{ type: "list-subfolders", machineId: "m1", place: PLACE, requestId: "r1" }],
+    [{ type: "list-subfolders", machineId: "m1", place: PLACE, search: "we", after: "web", isAhead: true, requestId: "r1" }],
+    // A bad name is kept, so its handler can answer "invalid".
+    [{ type: "list-subfolders", machineId: "m1", place: { ...PLACE, subfolderPath: [".."] }, requestId: "r1" }],
+    [{ type: "start-session", machineId: "m1", place: PLACE, sessionName: "Fix the Login", requestId: "r1" }],
     [{ type: "send-to-session", machineId: "m1", sessionName: "fix", text: "hi", images: [] }],
     [{ type: "stop-session", machineId: "m1", sessionName: "fix" }],
     [{ type: "interrupt-session", machineId: "m1", sessionName: "fix" }],
@@ -28,9 +55,13 @@ describe("readPageToServer", () => {
   });
 
   test.each([
-    ["a number as the session name (it crashed the server)", { type: "start-session", machineId: "m1", folderName: "talos", sessionName: 5 }],
+    ["a number as the session name (it crashed the server)", { type: "start-session", machineId: "m1", place: PLACE, requestId: "r1", sessionName: 5 }],
     ["a path as the session name", { type: "stop-session", machineId: "m1", sessionName: "../.." }],
-    ["a path as the folder name", { type: "start-session", machineId: "m1", folderName: "../x" }],
+    ["an old start, with no place", { type: "start-session", machineId: "m1", folderName: "talos", requestId: "r1" }],
+    ["a start with no id", { type: "start-session", machineId: "m1", place: PLACE }],
+    ["a list with no id", { type: "list-subfolders", machineId: "m1", place: PLACE }],
+    ["a place whose subfolders aren't text", { type: "list-subfolders", machineId: "m1", place: { ...PLACE, subfolderPath: [1] }, requestId: "r1" }],
+    ["a search that's too long", { type: "list-subfolders", machineId: "m1", place: PLACE, search: "x".repeat(LIMITS.maxSubfolderSearchLength + 1), requestId: "r1" }],
     ["no machine", { type: "stop-session", sessionName: "fix" }],
     ["text that isn't text", { type: "send-to-session", machineId: "m1", sessionName: "fix", text: { a: 1 } }],
     ["text too long", { type: "send-to-session", machineId: "m1", sessionName: "fix", text: "x".repeat(LIMITS.maxSentTextLength + 1) }],
@@ -50,7 +81,8 @@ describe("readServerToMachine", () => {
     [{ type: "ping", id: "p1" }],
     [{ type: "machine-name", machineName: "atlas" }],
     [{ type: "rename-folder", folderName: "talos", newFolderName: "Talos Two" }],
-    [{ type: "start-session", folderName: "talos", sessionName: "fix" }],
+    [{ type: "start-session", place: PLACE, sessionName: "fix", requestId: "r1" }],
+    [{ type: "list-subfolders", place: PLACE, search: "we", requestId: "r1" }],
     [{ type: "send-to-session", sessionName: "fix", text: "hi", images: [] }],
     [{ type: "stop-session", sessionName: "fix" }],
     [{ type: "interrupt-session", sessionName: "fix", requestId: "r1" }],
@@ -61,7 +93,7 @@ describe("readServerToMachine", () => {
   });
 
   test.each([
-    ["a path as the session name (it could delete the home folder)", { type: "start-session", folderName: "talos", sessionName: "../.." }],
+    ["a path as the session name (it could delete the home folder)", { type: "start-session", place: PLACE, sessionName: "../..", requestId: "r1" }],
     ["a path as the folder name", { type: "rename-folder", folderName: "../..", newFolderName: "x" }],
     ["a machine name with odd characters", { type: "machine-name", machineName: "atlas/../x" }],
     ["an unknown type", { type: "run-command", command: "rm -rf ~" }],
@@ -76,7 +108,7 @@ describe("readMachineToServer", () => {
     expect(readMachineToServer(message) as unknown).toEqual(message);
   });
   test("leaves an oddly named session out of a session list", () => {
-    expect(readMachineToServer({ type: "sessions", sessions: [{ sessionName: "a b", folderName: "talos", state: "idle" }] }) as unknown).toEqual({ type: "sessions", sessions: [] });
+    expect(readMachineToServer({ type: "sessions", sessions: [{ sessionName: "a b", folderName: "talos", path: "/work", state: "idle" }] }) as unknown).toEqual({ type: "sessions", sessions: [] });
   });
   test("keeps a short error", () => {
     expect(readMachineToServer({ type: "error", message: "That question has closed" }) as unknown).toEqual({ type: "error", message: "That question has closed" });
@@ -98,7 +130,7 @@ describe("every reader turns down empty or out-of-range values", () => {
     ["page answer with an empty output id", readPageToServer, { type: "answer-output", machineId: "m1", sessionName: "fix", outputId: "", choice: 0 }],
     ["page answer picking choice -1", readPageToServer, { type: "answer-output", machineId: "m1", sessionName: "fix", outputId: "o1", choice: -1 }],
     ["page ask for an empty kind", readPageToServer, { type: "ask-for-output", machineId: "m1", sessionName: "fix", kind: "" }],
-    ["page new session named too long", readPageToServer, { type: "start-session", machineId: "m1", folderName: "talos", sessionName: "x".repeat(LIMITS.maxNameTextLength + 1) }],
+    ["page new session named too long", readPageToServer, { type: "start-session", machineId: "m1", place: PLACE, requestId: "r1", sessionName: "x".repeat(LIMITS.maxNameTextLength + 1) }],
     ["server ping with an empty id", readServerToMachine, { type: "ping", id: "" }],
     ["server rename to an empty name", readServerToMachine, { type: "rename-folder", folderName: "talos", newFolderName: "" }],
     ["server send with text that isn't text", readServerToMachine, { type: "send-to-session", sessionName: "fix", text: { a: 1 } }],
@@ -119,7 +151,7 @@ describe("every reader turns down empty or out-of-range values", () => {
   test.each([
     [{ type: "ping", machineId: "m".repeat(LIMITS.maxIdTextLength) }],
     [{ type: "send-to-session", machineId: "m1", sessionName: "fix", text: "x".repeat(LIMITS.maxSentTextLength), images: [] }],
-    [{ type: "start-session", machineId: "m1", folderName: "talos", sessionName: "x".repeat(LIMITS.maxNameTextLength) }],
+    [{ type: "start-session", machineId: "m1", place: PLACE, sessionName: "x".repeat(LIMITS.maxNameTextLength), requestId: "r1" }],
   ])("keeps a page message at exactly the limit %#", (message) => {
     expect(readPageToServer(message) as unknown).toEqual(message);
   });

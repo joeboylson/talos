@@ -11,7 +11,7 @@ import { log, paths } from "./inputs";
 import { sendToSession } from "./messages";
 import { answerOutput, answerPermission, askForOutput, interruptSession } from "./session-state";
 import { SESSION_LIMITS } from "../limits";
-import { eventListeners, heldSessions, listSessions, runnerState, startingSessions } from "./store";
+import { eventListeners, heldSessions, listSessions, runnerState } from "./store";
 
 const streamOf = <T>(
   onStart: (controller: ReadableStreamDefaultController<T>) => void,
@@ -57,14 +57,14 @@ const heldSessionOf = (request: BunRequest) => {
 };
 
 // Answers once every session has exited, then leaves: the answer has to go out
-// before the process does. No new session starts meanwhile, and one already
-// starting is waited for, so it's ended too.
+// before the process does. No new session starts meanwhile: one whose folder is
+// still being checked sees the stop before it spawns anything, so a check stuck
+// on a bad disk doesn't hold this up.
 let stopping: Promise<void> | null = null;
 export const stopRunner = async (): Promise<Response> => {
   runnerState.isStopping = true;
   stopping ??= (async () => {
     log.event("runner: stopping, with every session it holds");
-    await Promise.all([...startingSessions.keys()].map(waitForStart));
     await Promise.all([...heldSessions.values()].map(endSession));
     // The sockets and lock go only if they're still this runner's: a home
     // deleted and started again belongs to the new runner now.

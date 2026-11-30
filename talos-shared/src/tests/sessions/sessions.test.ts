@@ -18,8 +18,8 @@ import { LIMITS } from "../../limits";
 
 describe("readSessionList", () => {
   test("keeps a good list, dropping anything extra", () => {
-    expect(readSessionList([{ sessionName: "fix", folderName: "talos", state: "idle", extra: 1 }])).toEqual([
-      { sessionName: "fix", folderName: "talos", state: "idle", asks: {}, openOutputs: [] },
+    expect(readSessionList([{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle", extra: 1 }])).toEqual([
+      { sessionName: "fix", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [] },
     ]);
   });
 
@@ -28,10 +28,10 @@ describe("readSessionList", () => {
   });
 
   test.each([
-    [{ sessionName: "fix", folderName: "talos", state: "asleep" }],
-    [{ sessionName: 1, folderName: "talos", state: "idle" }],
+    [{ sessionName: "fix", folderName: "talos", path: "/work", state: "asleep" }],
+    [{ sessionName: 1, folderName: "talos", path: "/work", state: "idle" }],
   ])("leaves out a bad session, keeping the rest %#", (bad) => {
-    const good = { sessionName: "ok", folderName: "talos", state: "idle", asks: {}, openOutputs: [] };
+    const good = { sessionName: "ok", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [] };
     expect(readSessionList([bad, good]) as unknown).toEqual([good]);
   });
 });
@@ -54,7 +54,7 @@ describe("readSessionStatus / list status", () => {
     expect(readSessionStatus(value)).toBeNull();
   });
 
-  const withAsk = (ask: unknown): SessionSummary => readSessionList([{ sessionName: "fix", folderName: "talos", state: "idle", asks: { status: ask } }])![0]!;
+  const withAsk = (ask: unknown): SessionSummary => readSessionList([{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle", asks: { status: ask } }])![0]!;
   test("statusOf reads the status ask: pending while asking, then the answer", () => {
     expect(statusOf(withAsk({ state: "asking", atMs: 3 }))).toEqual({ state: "pending", note: "", atMs: 3 });
     expect(statusOf(withAsk({ state: "no-response", atMs: 4 }))).toEqual({ state: "no-response", note: "", atMs: 4 });
@@ -85,7 +85,7 @@ describe("readSessionDecision / list decision", () => {
     expect(readSessionDecision(value)).toBeNull();
   });
   const withOutputs = (openOutputs: unknown): SessionSummary =>
-    readSessionList([{ sessionName: "fix", folderName: "talos", state: "needs-you", openOutputs }])![0]!;
+    readSessionList([{ sessionName: "fix", folderName: "talos", path: "/work", state: "needs-you", openOutputs }])![0]!;
   test("openDecisionOf reads the first open decision, with its id", () => {
     const { id, atMs, ...fields } = ok;
     expect(openDecisionOf(withOutputs([{ id: "s1", kind: "note", fields: {}, atMs: 1 }, { id, kind: "decision", fields, atMs }]))).toEqual(ok);
@@ -227,7 +227,7 @@ describe("limits: exactly at the limit is kept, one past is turned down", () => 
   });
 
   test("a session list holds at most maxSessions", () => {
-    const sessionsOf = (count: number) => Array.from({ length: count }, (_unused, index) => ({ sessionName: `s${index}`, folderName: "talos", state: "idle" }));
+    const sessionsOf = (count: number) => Array.from({ length: count }, (_unused, index) => ({ sessionName: `s${index}`, folderName: "talos", path: "/work", state: "idle" }));
     expect(readSessionList(sessionsOf(LIMITS.maxSessions))?.length).toBe(LIMITS.maxSessions);
     expect(readSessionList(sessionsOf(LIMITS.maxSessions + 1))).toBeNull();
   });
@@ -239,7 +239,7 @@ describe("limits: exactly at the limit is kept, one past is turned down", () => 
 });
 
 describe("bad parts of a session are left out", () => {
-  const sessionWith = (extra: object): SessionSummary => readSessionList([{ sessionName: "fix", folderName: "talos", state: "idle", ...extra }])![0]!;
+  const sessionWith = (extra: object): SessionSummary => readSessionList([{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle", ...extra }])![0]!;
 
   test("a decision with an empty id isn't one", () => {
     expect(readSessionDecision({ id: "", question: "?", choices: ["a", "b"], atMs: 1 })).toBeNull();
@@ -364,7 +364,7 @@ test.each(["", "!!!!", "A", "data:image/png;base64,AAAA", "-_-_"])("image data t
 });
 
 test("whether a session's turn is over is kept when sent, and left out when not", () => {
-  const session = { sessionName: "s", folderName: "f", state: "needs-you", asks: {}, openOutputs: [] };
+  const session = { sessionName: "s", folderName: "f", path: "/work", state: "needs-you", asks: {}, openOutputs: [] };
   expect(readSessionList([{ ...session, isTurnOver: false }])?.[0]?.isTurnOver).toBe(false);
   expect(readSessionList([session])?.[0]).not.toHaveProperty("isTurnOver");
 });

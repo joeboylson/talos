@@ -1,4 +1,6 @@
 import { LIMITS, mergeSessionEntries, type MachineSummary, type SentImage, type ServerToPage, type SessionEntry } from "talos-shared";
+import { NO_FOLDER_LISTS, applyListAnswer, pruneLists, type FolderLists } from "@/folder-lists";
+import { applyStartAnswer, matchStartedRows, type SessionStarts } from "@/session-starts";
 import { removeAnsweredPrompt, sessionKey, type WaitingPrompt } from "@/session-rows";
 
 export type ReturnedMessage = { text: string; images: SentImage[] };
@@ -12,6 +14,8 @@ export type PageState = {
   // back for the session's message box: their text, and the images this page
   // sent with them.
   returnedBySession: Record<string, ReturnedMessage>;
+  folderLists: FolderLists;
+  starts: SessionStarts;
   notice: string | null;
 };
 
@@ -21,6 +25,8 @@ export const EMPTY_PAGE_STATE: PageState = {
   entriesBySession: {},
   waitingPromptsBySession: {},
   returnedBySession: {},
+  folderLists: NO_FOLDER_LISTS,
+  starts: {},
   notice: null,
 };
 
@@ -64,7 +70,13 @@ export const applyServerMessage = (state: PageState, message: ServerToPage): Pag
       machines,
       entriesBySession: keptWhere(state.entriesBySession, isKept),
       waitingPromptsBySession: keptWhere(state.waitingPromptsBySession, isKept),
+      folderLists: pruneLists(state.folderLists, machines),
+      starts: matchStartedRows(state.starts, machines),
     };
+  }
+  if (message.type === "subfolders") return { ...state, folderLists: applyListAnswer(state.folderLists, message) };
+  if (message.type === "session-started" || message.type === "start-failed") {
+    return { ...state, starts: applyStartAnswer(state.starts, message, state.machines) };
   }
   if (message.type === "error") return { ...withoutRefusedPrompt(state, message.requestId), notice: message.message };
   if (message.type === "message-returned") {

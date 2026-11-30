@@ -45,7 +45,7 @@ describe("receipts' kinds", () => {
 describe("the view", () => {
   const session = (extra: Partial<SessionSummary>): Input => ({
     type: "event",
-    event: { type: "sessions", sessions: [{ sessionName: "example", folderName: "work", state: "idle", asks: {}, openOutputs: [], ...extra }] },
+    event: { type: "sessions", sessions: [{ sessionName: "example", folderName: "work", path: "/work", state: "idle", asks: {}, openOutputs: [], ...extra }] },
   });
   const expenseEntry: Input = { type: "event", event: { type: "session-entries", sessionName: "example", entries: [{ kind: "output", position: 1, entryId: "e1", outputKind: "expense", fields: expense }] } };
   const question = { id: "q1", kind: "question", fields: { file: "07-dinner.txt", question: "Business expense?", choices: ["Business", "Personal"] }, atMs: 0 };
@@ -114,7 +114,7 @@ describe("the view", () => {
 });
 
 test("in a narrow window, every amount still shows", () => {
-  const totals: Input = { type: "event", event: { type: "sessions", sessions: [{ sessionName: "example", folderName: "work", state: "idle", asks: { tally: { state: "answered", atMs: 0, latest: { totals: [{ category: "travel", currency: "GBP", amount: 1234.5 }, { category: "meals", currency: "GBP", amount: 12 }] } } }, openOutputs: [] }] } };
+  const totals: Input = { type: "event", event: { type: "sessions", sessions: [{ sessionName: "example", folderName: "work", path: "/work", state: "idle", asks: { tally: { state: "answered", atMs: 0, latest: { totals: [{ category: "travel", currency: "GBP", amount: 1234.5 }, { category: "meals", currency: "GBP", amount: 12 }] } } }, openOutputs: [] }] } };
   const expenseRow: Input = { type: "event", event: { type: "session-entries", sessionName: "example", entries: [{ kind: "output", position: 1, entryId: "e1", outputKind: "expense", fields: expense }] } };
   const state = [expenseRow, totals].reduce((current, input) => receiptsView.step(current, input).state, receiptsView.initial as ReceiptsState);
   const screen = plain(fitScreen(receiptsView.render(state, 40), 40, 100)).join("\n");
@@ -127,7 +127,7 @@ test("in a narrow window, a long question and every one of its choices can be re
   const long = (word: string) => Array.from({ length: 12 }, () => word).join(" ");
   const choices = [long("alpha"), long("bravo"), long("charlie"), long("delta")];
   const question = { id: "q1", kind: "question", fields: { file: "07-dinner.txt", question: long("question"), choices }, atMs: 0 };
-  const open: Input = { type: "event", event: { type: "sessions", sessions: [{ sessionName: "example", folderName: "work", state: "needs-you", asks: {}, openOutputs: [question] }] } };
+  const open: Input = { type: "event", event: { type: "sessions", sessions: [{ sessionName: "example", folderName: "work", path: "/work", state: "needs-you", asks: {}, openOutputs: [question] }] } };
   const screen = plain(fitScreen(receiptsView.render(receiptsView.step(receiptsView.initial, open).state, 40), 40, 100)).join(" ");
   const words = screen.replace(/\s+/g, " ");
   expect(screen).not.toContain("…");

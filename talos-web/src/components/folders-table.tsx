@@ -1,17 +1,39 @@
 import { PencilIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import type { MachineSummary } from "talos-shared";
 import { renameFolder } from "@/api";
 import { IconButton } from "@/components/icon-button";
+import { PageLink } from "@/components/page-link";
 import { RenameDialog } from "@/components/rename-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { PlaceTarget } from "@/folder-lists";
 import { buildFolderRows, type FolderRow } from "@/folder-rows";
+import { buildLocationPath, folderLocation, type PageLocation } from "@/hooks/use-page-path";
 
-// Folders are added on each machine with `talos folders add`. Here they can
-// only be renamed; a folder's path never changes.
-export const FoldersTable = ({ machines }: { machines: MachineSummary[] }) => {
+type FoldersTableProps = {
+  machines: MachineSummary[];
+  onOpenPage: (location: PageLocation) => void;
+  onLoadAhead: (targets: readonly PlaceTarget[]) => void;
+};
+
+// Dragging across a path to copy it ends in a click too.
+const isSelectingIn = ({ currentTarget }: MouseEvent): boolean => {
+  const selection = getSelection();
+  return selection !== null && !selection.isCollapsed && selection.containsNode(currentTarget as Element, true);
+};
+
+// Folders are added on each machine with `talos folders add`. Here they're
+// opened and renamed; a folder's path never changes.
+export const FoldersTable = ({ machines, onOpenPage, onLoadAhead }: FoldersTableProps) => {
   const folderRows = buildFolderRows(machines);
   const [folderBeingRenamed, setFolderBeingRenamed] = useState<FolderRow | null>(null);
+
+  // Set again only when the folders themselves change, not on every report.
+  const targetsText = JSON.stringify(folderRows.map(({ target }) => target));
+  useEffect(() => {
+    onLoadAhead(JSON.parse(targetsText) as PlaceTarget[]);
+    return () => onLoadAhead([]);
+  }, [targetsText, onLoadAhead]);
 
   return (
     <div className="px-4 lg:px-6">
@@ -20,8 +42,8 @@ export const FoldersTable = ({ machines }: { machines: MachineSummary[] }) => {
           <TableHeader className="bg-muted">
             <TableRow>
               <TableHead>Folder</TableHead>
-              <TableHead>Machine</TableHead>
-              <TableHead>Path</TableHead>
+              <TableHead className="hidden md:table-cell">Machine</TableHead>
+              <TableHead className="hidden md:table-cell">Path</TableHead>
               <TableHead className="w-0" />
             </TableRow>
           </TableHeader>
@@ -33,22 +55,34 @@ export const FoldersTable = ({ machines }: { machines: MachineSummary[] }) => {
                 </TableCell>
               </TableRow>
             )}
-            {folderRows.map((folderRow) => (
-              <TableRow key={`${folderRow.machineId}:${folderRow.folderName}`}>
-                <TableCell className="font-medium">{folderRow.folderName}</TableCell>
-                <TableCell>{folderRow.machineName}</TableCell>
-                <TableCell className="font-mono text-sm text-muted-foreground">{folderRow.path}</TableCell>
-                <TableCell>
-                  <div className="flex justify-end">
-                    <IconButton
-                      label={`Rename ${folderRow.folderName}`}
-                      icon={<PencilIcon />}
-                      onClick={() => setFolderBeingRenamed(folderRow)}
-                    />
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
+            {folderRows.map((folderRow) => {
+              const { machineId, machineName, folderName, path } = folderRow;
+              const location = folderLocation({ machineName, folderName, subfolderPath: [] });
+              return (
+                <TableRow key={`${machineId}:${folderName}`} className="h-11 cursor-pointer" onClick={(event) => !isSelectingIn(event) && onOpenPage(location)}>
+                  <TableCell className="font-medium">
+                    <PageLink href={buildLocationPath(location)} onOpen={() => onOpenPage(location)} className="hover:underline">
+                      {folderName}
+                    </PageLink>
+                    <div className="text-sm font-normal text-muted-foreground md:hidden">{machineName}</div>
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">{machineName}</TableCell>
+                  <TableCell className="hidden font-mono text-sm text-muted-foreground md:table-cell">
+                    <bdi>{path}</bdi>
+                  </TableCell>
+                  <TableCell onClick={(event) => event.stopPropagation()}>
+                    <div className="flex justify-end">
+                      <IconButton
+                        label={`Rename ${folderName}`}
+                        icon={<PencilIcon />}
+                        className="size-11 md:size-9"
+                        onClick={() => setFolderBeingRenamed(folderRow)}
+                      />
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </div>

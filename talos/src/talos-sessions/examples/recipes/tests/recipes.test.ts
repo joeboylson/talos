@@ -34,7 +34,7 @@ describe("recipes", () => {
     expect(state.draft).toBe("scale it");
   });
   test("a session that has ended shows as ended", () => {
-    const sessions = (list: { sessionName: string; state: "working" }[]) => ({ type: "event" as const, event: { type: "sessions" as const, sessions: list.map((one) => ({ ...one, folderName: "work", asks: {}, openOutputs: [] })) } });
+    const sessions = (list: { sessionName: string; state: "working" }[]) => ({ type: "event" as const, event: { type: "sessions" as const, sessions: list.map((one) => ({ ...one, folderName: "work", path: "/work", asks: {}, openOutputs: [] })) } });
     const working = recipesView.step(recipesView.initial, sessions([{ sessionName: "example", state: "working" }])).state;
     const ended = recipesView.step(working, sessions([])).state;
     expect(plain(recipesView.render(ended, 80))[0]).toContain("ended");

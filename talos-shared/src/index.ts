@@ -1,6 +1,7 @@
 export * from "./constants";
 export * from "./entry-batches";
 export * from "./env";
+export * from "./folder-place";
 export * from "./folders";
 export * from "./identifiers";
 export * from "./json";

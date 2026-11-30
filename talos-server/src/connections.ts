@@ -4,6 +4,8 @@ import {
   LIMITS,
   batchEntriesBySize,
   encode,
+  isIdentifierName,
+  isSubfolderPath,
   mergeSessionEntries,
   parseJsonOrNull,
   pickUniqueName,
@@ -11,9 +13,11 @@ import {
   readPageToServer,
   toIdentifierName,
   type Folder,
+  type ListingProblem,
   type Logger,
   type MachineSummary,
   type PageToServer,
+  type PlaceAnswer,
   type ServerToMachine,
   type ServerToPage,
   type SessionEntry,
@@ -42,7 +46,14 @@ type MachineData = Extract<SocketData, { role: "machine" }>;
 // What a machine last told the server about itself. It's kept while the
 // machine is offline, so its sessions stay on the page, marked disconnected,
 // instead of vanishing every time its connection drops.
-export type MachineReport = { folders: Folder[]; sessions: SessionSummary[] };
+// Each is null until it's reported: an empty list would look like a machine
+// whose folders were all removed.
+export type MachineReport = { folders: Folder[] | null; sessions: SessionSummary[] | null };
+const NOTHING_REPORTED: MachineReport = { folders: null, sessions: null };
+
+// What a page is waiting to hear back about. An answer has to come from the
+// machine it went to, and be for what was asked.
+type PendingRequest = { requestId: string; machineId: string; asked: "list" | "start" | "other"; sessionName?: string; nameHeldAtMs?: number };
 
 // A person only ever sees their own machines.
 export const buildMachineSummaries = (
@@ -50,6 +61,8 @@ export const buildMachineSummaries = (
   reportsByMachineId: Map<string, MachineReport>,
   connectedMachineIds: ReadonlySet<string>,
   personId: string,
+  // The machines that have reported their folders on the connection they have now.
+  readyMachineIds: ReadonlySet<string> = new Set(),
 ): MachineSummary[] =>
   machines
     .filter((machine) => machine.ownerPersonId === personId)
@@ -59,6 +72,7 @@ export const buildMachineSummaries = (
         machineId,
         machineName,
         isConnected: connectedMachineIds.has(machineId),
+        areFoldersReady: readyMachineIds.has(machineId),
         folders: report?.folders ?? null,
         sessions: report?.sessions ?? null,
       };
@@ -149,23 +163,25 @@ export const createConnections = (
   // server's id for them, so what didn't happen goes back to that page. Each
   // page forgets its oldest past the cap, so one person's flood can't push out
   // another's; a request that went fine never hears back.
-  const pendingRequestsByPage = new Map<Socket, Map<string, string>>();
-  const rememberRequest = (pageSocket: Socket, requestId: string): string => {
+  const pendingRequestsByPage = new Map<Socket, Map<string, PendingRequest>>();
+  const rememberRequest = (pageSocket: Socket, request: PendingRequest): string => {
     const id = crypto.randomUUID();
-    const pending = pendingRequestsByPage.get(pageSocket) ?? new Map<string, string>();
+    const pending = pendingRequestsByPage.get(pageSocket) ?? new Map<string, PendingRequest>();
     pendingRequestsByPage.set(pageSocket, pending);
-    pending.set(id, requestId);
+    pending.set(id, request);
     const oldest = pending.keys().next().value;
     if (pending.size > SERVER_LIMITS.maxPendingRequestsPerPage && oldest) pending.delete(oldest);
     return id;
   };
   // Looked for only among the owner's open pages, so a machine can't reach another's.
-  const takeRequest = (ownerPersonId: string, id: string): { pageSocket: Socket; requestId: string } | null => {
-    const pageSocket = findOwnedSockets(pageSockets, ownerPersonId).find((page) => pendingRequestsByPage.get(page)?.has(id));
-    const requestId = pageSocket && pendingRequestsByPage.get(pageSocket)?.get(id);
-    if (!pageSocket || requestId === undefined) return null;
+  // One that doesn't match what was asked is left for the real answer.
+  const takeRequest = (machine: MachineData, id: string, asked: PendingRequest["asked"], sessionName?: string): (PendingRequest & { pageSocket: Socket }) | null => {
+    const pageSocket = findOwnedSockets(pageSockets, machine.ownerPersonId).find((page) => pendingRequestsByPage.get(page)?.has(id));
+    const request = pageSocket && pendingRequestsByPage.get(pageSocket)?.get(id);
+    if (!pageSocket || !request || request.machineId !== machine.machineId || request.asked !== asked) return null;
+    if (sessionName !== undefined && request.sessionName !== sessionName) return null;
     pendingRequestsByPage.get(pageSocket)?.delete(id);
-    return { pageSocket, requestId };
+    return { pageSocket, ...request };
   };
 
   const sendToOwnerPages = (personId: string, message: ServerToPage) => {
@@ -175,7 +191,8 @@ export const createConnections = (
 
   const sendMachineList = (pageSocket: Socket, machines: MachineRecord[]) => {
     if (pageSocket.data.role !== "page") return;
-    const machineSummaries = buildMachineSummaries(machines, shownReportsByMachineId, new Set(machineSockets.keys()), pageSocket.data.personId);
+    const readyMachineIds = new Set([...reportsByMachineId].flatMap(([machineId, { folders }]) => (folders ? [machineId] : [])));
+    const machineSummaries = buildMachineSummaries(machines, shownReportsByMachineId, new Set(machineSockets.keys()), pageSocket.data.personId, readyMachineIds);
     sendToPage(pageSocket, encode<ServerToPage>({ type: "machines", machines: machineSummaries }));
   };
 
@@ -242,7 +259,7 @@ export const createConnections = (
     const connectedIds = findOwnedSockets(machineSockets.values(), personId).flatMap((socket) => (socket.data.role === "machine" ? [socket.data.machineId] : []));
     const machineIds = machinesByOwner.get(personId)?.map(({ machineId }) => machineId) ?? connectedIds;
     machineIds.forEach((machineId) => {
-      shownReportsByMachineId.get(machineId)?.sessions.forEach(({ sessionName }) => {
+      shownReportsByMachineId.get(machineId)?.sessions?.forEach(({ sessionName }) => {
         // In batches: a session's whole kept history can be tens of MB, and one
         // message that big can be dropped, hiding the session from the page.
         const entries = entriesByMachine.get(machineId)?.get(sessionName) ?? [];
@@ -348,37 +365,77 @@ export const createConnections = (
     });
   };
 
+  // Lists and starts: the folder has to be one the machine has reported, at the
+  // path the page saw. Only the machine decides about the path itself. Every
+  // problem is answered with a fixed code, and no subfolder is ever logged.
+  const handlePlaceRequest = (
+    pageSocket: Socket,
+    personId: string,
+    displayName: string,
+    message: Extract<PageToServer, { type: "list-subfolders" | "start-session" }>,
+  ): void => {
+    const { machineId, place, requestId } = message;
+    const isStart = message.type === "start-session";
+    const refuse = (problem: ListingProblem) =>
+      sendToPage(pageSocket, encode<ServerToPage>(isStart ? { type: "start-failed", requestId, problem } : { type: "subfolders", requestId, problem }));
+    const machineSocket = machineSockets.get(machineId);
+    if (machineSocket?.data.role !== "machine" || machineSocket.data.ownerPersonId !== personId) return refuse("offline");
+    if (!isIdentifierName(place.folderName) || !isSubfolderPath(place.subfolderPath)) return refuse("invalid");
+    const report = reportsByMachineId.get(machineId);
+    if (!report?.folders || (isStart && !report.sessions)) return refuse("not-ready");
+    if (!report.folders.some(({ folderName, path }) => folderName === place.folderName && path === place.folderPath)) return refuse("not-allowed");
+
+    if (!isStart) {
+      const { search, after, isAhead } = message;
+      const id = rememberRequest(pageSocket, { requestId, machineId, asked: "list" });
+      machineSocket.send(
+        encode<ServerToMachine>({ type: "list-subfolders", place, ...(search && { search }), ...(after && { after }), ...(isAhead && { isAhead }), requestId: id }),
+      );
+      return;
+    }
+
+    const nowMs = steadyNow();
+    const started = waitingStartedNames(machineId, nowMs);
+    if (started.size >= SERVER_LIMITS.maxStartingSessions) return refuse("busy");
+    const takenNames = [...(report.sessions ?? []).map((session) => session.sessionName), ...started.keys()];
+    const sessionName = chooseSessionName(message.sessionName, place.subfolderPath.at(-1) ?? place.folderName, takenNames);
+    startedNamesByMachine.set(machineId, new Map([...started, [sessionName, nowMs]]));
+    log.event(`${displayName} started session "${sessionName}" in "${place.folderName}" on "${machineSocket.data.machineName}"`);
+    const id = rememberRequest(pageSocket, { requestId, machineId, asked: "start", sessionName, nameHeldAtMs: nowMs });
+    machineSocket.send(encode<ServerToMachine>({ type: "start-session", place, sessionName, requestId: id }));
+  };
+
+  // Answers go only to the page that asked; one nobody is waiting for is dropped.
+  const handlePlaceAnswer = (machine: MachineData, answer: PlaceAnswer) => {
+    const asked = answer.type === "subfolders" ? "list" : "start";
+    const request = takeRequest(machine, answer.requestId, asked, answer.type === "session-started" ? answer.sessionName : undefined);
+    if (!request) return;
+    // The name is free again only if it surely didn't start, and only this start's hold on it.
+    const held = startedNamesByMachine.get(machine.machineId);
+    const isRefused = answer.type === "start-failed" && answer.problem !== "unknown";
+    if (isRefused && request.sessionName && held?.get(request.sessionName) === request.nameHeldAtMs) held?.delete(request.sessionName);
+    sendToPage(request.pageSocket, encode<ServerToPage>({ ...answer, requestId: request.requestId }));
+  };
+
   // Session commands go only to the person's own, connected machine, and
   // only for folders and sessions that machine reported.
   const handleSessionCommand = (
     pageSocket: Socket,
     personId: string,
     displayName: string,
-    message: Exclude<PageToServer, { type: "ping" }>,
+    message: Exclude<PageToServer, { type: "ping" | "list-subfolders" | "start-session" }>,
   ) => {
     const pageRequest = message.requestId ? { requestId: message.requestId } : {};
     const sendProblem = (problem: string) => sendToPage(pageSocket, encode<ServerToPage>({ type: "error", message: problem, ...pageRequest }));
     const machineSocket = machineSockets.get(message.machineId);
     // The machine gets an id of the server's own, so a page can't name another's
     // request. Made only as it's sent, so a request turned down here takes no room.
-    const forwarded = () => (message.requestId ? { requestId: rememberRequest(pageSocket, message.requestId) } : {});
+    const forwarded = () => (message.requestId ? { requestId: rememberRequest(pageSocket, { requestId: message.requestId, machineId: message.machineId, asked: "other" }) } : {});
     const isOwnMachine = machineSocket?.data.role === "machine" && machineSocket.data.ownerPersonId === personId;
     const report = reportsByMachineId.get(message.machineId);
     if (!machineSocket || !isOwnMachine || !report) return sendProblem("That machine isn't connected");
     const machineName = machineSocket.data.role === "machine" ? machineSocket.data.machineName : "";
-    const sessionNames = report.sessions.map((session) => session.sessionName);
-
-    if (message.type === "start-session") {
-      const hasFolder = report.folders.some((folder) => folder.folderName === message.folderName);
-      if (!hasFolder) return sendProblem("That folder isn't on that machine");
-      const nowMs = steadyNow();
-      const started = waitingStartedNames(message.machineId, nowMs);
-      if (started.size >= SERVER_LIMITS.maxStartingSessions) return sendProblem("Too many sessions are starting on that machine; wait a moment");
-      const sessionName = chooseSessionName(message.sessionName, message.folderName, [...sessionNames, ...started.keys()]);
-      startedNamesByMachine.set(message.machineId, new Map([...started, [sessionName, nowMs]]));
-      log.event(`${displayName} started session "${sessionName}" in "${message.folderName}" on "${machineName}"`);
-      return machineSocket.send(encode<ServerToMachine>({ type: "start-session", folderName: message.folderName, sessionName, ...forwarded() }));
-    }
+    const sessionNames = (report.sessions ?? []).map((session) => session.sessionName);
 
     if (!sessionNames.includes(message.sessionName)) return sendProblem("That session isn't running");
 
@@ -428,13 +485,14 @@ export const createConnections = (
       return log.warn(`${displayName}'s page sent a message the server can't read`);
     }
     if (message.type === "ping") return handlePing(pageSocket, personId, displayName, message.machineId);
+    if (message.type === "list-subfolders" || message.type === "start-session") return handlePlaceRequest(pageSocket, personId, displayName, message);
     handleSessionCommand(pageSocket, personId, displayName, message);
   };
 
   const updateReport = (machine: MachineData, change: Partial<MachineReport>) => {
-    const currentReport = reportsByMachineId.get(machine.machineId) ?? { folders: [], sessions: [] };
+    const currentReport = reportsByMachineId.get(machine.machineId) ?? NOTHING_REPORTED;
     reportsByMachineId.set(machine.machineId, { ...currentReport, ...change });
-    const shownReport = shownReportsByMachineId.get(machine.machineId) ?? { folders: [], sessions: [] };
+    const shownReport = shownReportsByMachineId.get(machine.machineId) ?? NOTHING_REPORTED;
     shownReportsByMachineId.set(machine.machineId, { ...shownReport, ...change });
     scheduleMachineListRelay(machine.ownerPersonId);
   };
@@ -453,7 +511,7 @@ export const createConnections = (
   // Only for a session the machine says it has, so a machine can't fill the
   // server's memory with entries for made-up sessions.
   const handleSessionEntries = (machine: MachineData, sessionName: string, entries: SessionEntry[]) => {
-    const hasSession = reportsByMachineId.get(machine.machineId)?.sessions.some((session) => session.sessionName === sessionName);
+    const hasSession = reportsByMachineId.get(machine.machineId)?.sessions?.some((session) => session.sessionName === sessionName);
     if (!hasSession) return log.warn(`"${machine.machineName}" sent entries for a session it doesn't have`);
     const keptByName = entriesByMachine.get(machine.machineId) ?? new Map<string, SessionEntry[]>();
     entriesByMachine.set(machine.machineId, keptByName);
@@ -483,7 +541,7 @@ export const createConnections = (
       // to go by, to all the owner's pages.
       const { sessionName, text } = message;
       const returned = { type: "message-returned" as const, machineId: machine.machineId, sessionName, text };
-      const request = message.requestId ? takeRequest(machine.ownerPersonId, message.requestId) : null;
+      const request = message.requestId ? takeRequest(machine, message.requestId, "other") : null;
       if (!request) return sendToOwnerPages(machine.ownerPersonId, returned);
       return sendToPage(request.pageSocket, encode<ServerToPage>({ ...returned, requestId: request.requestId }));
     }
@@ -491,10 +549,11 @@ export const createConnections = (
       const problem = `${machine.machineName}: ${message.message}`;
       // Shown on the page whose request it was, if the machine names one;
       // otherwise on all the owner's pages.
-      const request = message.requestId ? takeRequest(machine.ownerPersonId, message.requestId) : null;
+      const request = message.requestId ? takeRequest(machine, message.requestId, "other") : null;
       if (!request) return sendToOwnerPages(machine.ownerPersonId, { type: "error", message: problem });
       return sendToPage(request.pageSocket, encode<ServerToPage>({ type: "error", message: problem, requestId: request.requestId }));
     }
+    if (message.type !== "folders") return handlePlaceAnswer(machine, message);
     log.detail(`"${machine.machineName}" has ${message.folders.length} folder(s)`);
     updateReport(machine, { folders: message.folders });
   };
@@ -527,7 +586,7 @@ export const createConnections = (
     if (checkedAtMs <= (removedAtMsByMachine.get(machineId) ?? -Infinity)) return socket.close(CLOSE_CODES.machineRemoved, "removed from the page");
     machineSockets.get(machineId)?.close(CLOSE_CODES.machineReplaced, "replaced by a newer connection");
     machineSockets.set(machineId, socket);
-    reportsByMachineId.set(machineId, { folders: [], sessions: [] });
+    reportsByMachineId.set(machineId, NOTHING_REPORTED);
     log.event(`machine connected: "${machineName}"`);
     await sendMachineListToPages(ownerPersonId);
   };

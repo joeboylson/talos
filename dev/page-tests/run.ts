@@ -1,0 +1,725 @@
+// Clicks and moves through the page in a real browser, with a made-up machine
+// (no real talos, no Claude). Run with `make page-tests`, which starts and
+// stops the throwaway server. Each check gets a page of its own.
+import { chromium, type Page } from "playwright-core";
+import { LIMITS } from "../../talos-shared/src";
+import { DESKTOP, PHONE, SERVER, adminSession, connectMachine, pairMachine, type MadeUpAnswer, type MadeUpRequest } from "../screenshots/made-up";
+
+type ListRequest = Extract<MadeUpRequest, { type: "list-subfolders" }>;
+type StartRequest = Extract<MadeUpRequest, { type: "start-session" }>;
+
+const WAIT_MS = 5000;
+
+const CODE_PATH = "/Users/joe/code";
+const LAB = { folderName: "lab", path: "/Users/joe/lab" };
+const LONG_FOLDER = "a-folder-with-a-very-long-name-that-cannot-fit-on-one-line-of-a-phone";
+const FOLDERS = [{ folderName: "code", path: CODE_PATH }];
+const LONG_NAMES = Array.from({ length: 1200 }, (_, index) => `item-${String(index + 1).padStart(4, "0")}`);
+const TREE: Record<string, string[]> = {
+  "": ["apps", "empty", "long", "src", ...Array.from({ length: 40 }, (_, index) => `x-${index + 10}`)],
+  apps: ["a b%?#", "web"],
+  "apps/web": ["components"],
+  src: ["src"],
+  long: LONG_NAMES,
+  "x-40": Array.from({ length: 60 }, (_, index) => `y-${index + 10}`),
+};
+
+// What the machine was asked, and how it answers: each check changes these.
+let lists: ListRequest[] = [];
+let started: StartRequest[] = [];
+type AnswerStart = (request: StartRequest) => object | null | Promise<object | null>;
+let answerStart: AnswerStart = () => null;
+// When set, every list someone asks for is busy until a moment after the first. A count
+// wouldn't do: in development the page asks twice, and ignores the first answer.
+const BUSY_FOR_MS = 400;
+let busyAtFirst: { untilMs?: number } | null = null;
+let listDelayMs = 0;
+let missing: string[] = [];
+const keyOf = ({ place }: ListRequest) => place.subfolderPath.join("/");
+const listsOf = (key: string) => lists.filter((request) => keyOf(request) === key);
+const starts = () => started;
+
+const answer: MadeUpAnswer = async (request) => {
+  if (request.type === "start-session") {
+    started = [...started, request];
+    return answerStart(request);
+  }
+  lists = [...lists, request];
+  const key = keyOf(request);
+  if (!request.isAhead) await Bun.sleep(listDelayMs);
+  if (busyAtFirst && !request.isAhead) {
+    busyAtFirst.untilMs ??= Date.now() + BUSY_FOR_MS;
+    if (Date.now() < busyAtFirst.untilMs) return { type: "subfolders", problem: "busy" };
+  }
+  if (missing.includes(key)) return { type: "subfolders", problem: "missing" };
+  const { search = "", after = "" } = request;
+  const names = (TREE[key] ?? []).filter((name) => name.includes(search) && name > after);
+  return { type: "subfolders", names: names.slice(0, LIMITS.maxSubfoldersListed), hasMore: names.length > LIMITS.maxSubfoldersListed };
+};
+
+// Paired, but never connected, so the server doesn't know its folders.
+await pairMachine("sleeping");
+const atlasKey = await pairMachine("atlas");
+const connectAtlas = () => connectMachine(atlasKey, FOLDERS, [], [], answer);
+let machine = await connectAtlas();
+const reportSessions = (...sessionNames: string[]) =>
+  machine.send(
+    JSON.stringify({
+      type: "sessions",
+      sessions: sessionNames.map((sessionName) => ({ sessionName, folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] })),
+    }),
+  );
+const reportFolders = (folders: object[]) => machine.send(JSON.stringify({ type: "folders", folders }));
+
+const browser = await chromium.launch();
+const waitUntil = async (isDone: () => boolean | Promise<boolean>, what: string) => {
+  const giveUpAt = Date.now() + WAIT_MS;
+  while (!(await isDone())) {
+    if (Date.now() > giveUpAt) throw new Error(`timed out waiting for ${what}`);
+    await Bun.sleep(25);
+  }
+};
+const expectEqual = (actual: unknown, expected: unknown, what: string) => {
+  if (!Bun.deepEquals(actual, expected)) throw new Error(`${what}: got ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`);
+};
+const pathOf = (page: Page) => new URL(page.url()).pathname;
+const atPath = (page: Page, path: string) => waitUntil(() => pathOf(page) === path, `the address ${path}, not ${pathOf(page)}`);
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const row = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
+const see = (page: Page, text: string) => page.getByText(text, { exact: true }).first().waitFor({ timeout: WAIT_MS });
+const focusedLabel = (page: Page) => page.evaluate("document.activeElement?.getAttribute('aria-label')");
+
+type Check = { name: string; path: string; isPhone?: boolean; run: (page: Page) => Promise<void> };
+const CHECKS: Check[] = [
+  {
+    name: "clicking down, then back, forward, up and the breadcrumbs, with the focus following",
+    path: "/folders",
+    run: async (page) => {
+      // Anywhere on the row opens it, not only its name.
+      await page.getByRole("cell", { name: CODE_PATH }).click();
+      await atPath(page, "/folders/atlas/code");
+      await row(page, "apps").click();
+      await waitUntil(async () => (await focusedLabel(page)) === "apps", "the focus on the open folder");
+      await row(page, "web").click();
+      await row(page, "components").waitFor();
+      await page.goBack();
+      await atPath(page, "/folders/atlas/code/apps");
+      await row(page, "web").waitFor();
+      await page.goForward();
+      await atPath(page, "/folders/atlas/code/apps/web");
+      await button(page, "Up").click();
+      await atPath(page, "/folders/atlas/code/apps");
+      await button(page, "atlas / code").click();
+      await atPath(page, "/folders/atlas/code");
+      await button(page, "Up").click();
+      await atPath(page, "/folders");
+      await waitUntil(async () => (await focusedLabel(page)) === "Folders", "the focus on Folders");
+    },
+  },
+  {
+    name: "a double-click opens one folder, from the table and from a list",
+    path: "/folders",
+    run: async (page) => {
+      await waitUntil(() => listsOf("").length > 0, "the list, ahead");
+      await Bun.sleep(300);
+      await row(page, "code").dblclick();
+      await row(page, "apps").waitFor();
+      await waitUntil(() => listsOf("apps").length > 0, "the next layer, ahead");
+      await Bun.sleep(300);
+      expectEqual(pathOf(page), "/folders/atlas/code", "after the table");
+      await row(page, "apps").dblclick();
+      await row(page, "web").waitFor();
+      await Bun.sleep(300);
+      expectEqual(pathOf(page), "/folders/atlas/code/apps", "after the list");
+    },
+  },
+  {
+    name: "a path in the table can be selected without opening its folder",
+    path: "/folders",
+    run: async (page) => {
+      const box = (await page.getByText(CODE_PATH, { exact: true }).boundingBox())!;
+      await page.mouse.move(box.x + 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 5 });
+      await page.mouse.up();
+      await Bun.sleep(300);
+      expectEqual(pathOf(page), "/folders", "the address");
+      expectEqual(((await page.evaluate("getSelection().toString()")) as string).length > 5, true, "text selected");
+    },
+  },
+  {
+    name: "a new folder opens at its top",
+    path: "/folders/atlas/code",
+    isPhone: true,
+    run: async (page) => {
+      await waitUntil(() => listsOf("x-40").length > 0, "the list, ahead");
+      await Bun.sleep(300);
+      await row(page, "x-40").scrollIntoViewIfNeeded();
+      expectEqual(((await page.evaluate("scrollY")) as number) > 500, true, "scrolled down first");
+      await row(page, "x-40").click();
+      await row(page, "y-10").waitFor();
+      expectEqual(await page.evaluate("scrollY"), 0, "scrolled in the new folder");
+    },
+  },
+  {
+    name: "a busy list is asked for again, even while sessions keep reporting",
+    path: "/machines",
+    run: async (page) => {
+      const reports = setInterval(() => reportSessions(), 200);
+      try {
+        busyAtFirst = {};
+        await page.goto(`${SERVER}/folders/atlas/code/apps`);
+        await row(page, "web").waitFor({ timeout: 4000 });
+      } finally {
+        clearInterval(reports);
+      }
+    },
+  },
+  {
+    name: "a machine that's off and hasn't said what its folders are is offline, not loading",
+    path: "/folders/sleeping/code",
+    run: async (page) => {
+      await see(page, "Offline");
+      expectEqual(await button(page, "Refresh").isDisabled(), true, "refresh is there, and off");
+    },
+  },
+  {
+    name: "a removed folder's page takes the focus it had, and so does a step chosen in the phone's menu",
+    path: "/folders/atlas/code/apps",
+    isPhone: true,
+    run: async (page) => {
+      await row(page, "web").focus();
+      reportFolders([]);
+      await see(page, "No such folder");
+      await waitUntil(async () => (await focusedLabel(page)) === "apps", "the focus after it's removed");
+      reportFolders(FOLDERS);
+      await row(page, "web").waitFor();
+      await button(page, "Folders above").focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitem", { name: "Folders" }).waitFor();
+      await page.keyboard.press("Escape");
+      await waitUntil(async () => (await focusedLabel(page)) === "Folders above", "the focus back on the menu's button");
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitem", { name: "Folders" }).focus();
+      await page.keyboard.press("Enter");
+      await atPath(page, "/folders");
+      await waitUntil(async () => (await focusedLabel(page)) === "Folders", "the focus on Folders");
+    },
+  },
+  {
+    name: "refresh, Show more and closing the dialog keep the focus",
+    path: "/folders/atlas/code/long",
+    run: async (page) => {
+      await row(page, "item-0500").waitFor();
+      await waitUntil(() => button(page, "Refresh").isEnabled(), "refresh to be on");
+      listDelayMs = 400;
+      await button(page, "Refresh").focus();
+      await page.keyboard.press("Enter");
+      await waitUntil(() => button(page, "Refresh").isDisabled(), "refresh to be off while it loads");
+      const asked = listsOf("long").length;
+      await page.keyboard.press("Enter");
+      await waitUntil(() => button(page, "Refresh").isEnabled(), "refresh to be on again");
+      expectEqual(listsOf("long").length, asked, "presses while it loads");
+      expectEqual(await focusedLabel(page), "Refresh", "the focus after a refresh");
+
+      await button(page, "Show more").focus();
+      await page.keyboard.press("Enter");
+      await row(page, "item-1000").waitFor();
+      expectEqual(await page.evaluate("document.activeElement.textContent"), "Show more", "the focus after Show more");
+      await page.keyboard.press("Enter");
+      await row(page, "item-1200").waitFor();
+      await waitUntil(async () => (await focusedLabel(page)) === "long", "the focus once Show more has gone");
+
+      await button(page, "Start a session").focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("dialog").waitFor();
+      await page.keyboard.press("Escape");
+      await waitUntil(async () => (await focusedLabel(page)) === "Start a session", "the focus after the dialog");
+    },
+  },
+  {
+    name: "the focus is never lost when what had it goes or turns off",
+    path: "/folders/atlas/code/apps",
+    run: async (page) => {
+      const onArea = (what: string) => waitUntil(async () => (await focusedLabel(page)) === "apps", `the focus after ${what}`);
+      const refresh = button(page, "Refresh");
+      await row(page, "web").waitFor();
+      await waitUntil(() => refresh.isEnabled(), "refresh to be on");
+
+      // Sends the click straight to Refresh: a real one would take the focus off
+      // the row before the update removes it.
+      const apps = TREE.apps!;
+      try {
+        await row(page, "web").focus();
+        TREE.apps = apps.filter((name) => name !== "web");
+        await refresh.dispatchEvent("click");
+        await onArea("its row went");
+      } finally {
+        TREE.apps = apps;
+      }
+
+      await waitUntil(() => refresh.isEnabled(), "refresh to be on again");
+      await refresh.focus();
+      machine.close();
+      await see(page, "Offline");
+      await onArea("refresh turned off");
+
+      // The dialog, closed once + is off.
+      machine = await connectAtlas();
+      await waitUntil(() => button(page, "Start a session").isEnabled(), "+ to be on");
+      await button(page, "Start a session").click();
+      await page.getByRole("dialog").waitFor();
+      machine.close();
+      await waitUntil(async () => (await page.getByText("Offline", { exact: true }).count()) > 0, "the machine to be offline");
+      await page.keyboard.press("Escape");
+      await onArea("the dialog closed with + off");
+      machine = await connectAtlas();
+
+      // Start, pressed from the keyboard: it keeps the focus, so Enter tries again.
+      answerStart = async () => {
+        await Bun.sleep(300);
+        return { type: "start-failed", problem: "slow" };
+      };
+      await waitUntil(() => button(page, "Start a session").isEnabled(), "+ to be on again");
+      await button(page, "Start a session").click();
+      await button(page, "Start").focus();
+      await page.keyboard.press("Enter");
+      await button(page, "Starting").waitFor();
+      await page.keyboard.press("Enter");
+      await see(page, "Disk not answering");
+      expectEqual([starts().length, await focusedLabel(page)], [1, "Start"], "starts sent, and the focus after it failed");
+      await page.keyboard.press("Enter");
+      await waitUntil(() => starts().length === 2, "the second try");
+      await see(page, "Disk not answering");
+
+      // Dismiss, which goes with its error.
+      await page.keyboard.press("Enter");
+      await button(page, "Starting").waitFor();
+      await page.keyboard.press("Escape");
+      await button(page, "Dismiss").focus();
+      await page.keyboard.press("Enter");
+      await onArea("Dismiss");
+    },
+  },
+  {
+    name: "a machine that reconnects during Show more has its list asked for again",
+    path: "/folders/atlas/code/long",
+    run: async (page) => {
+      await row(page, "item-0500").waitFor();
+      await waitUntil(() => button(page, "Show more").isEnabled(), "Show more to be on");
+      listDelayMs = 3000;
+      await button(page, "Show more").click();
+      await waitUntil(() => listsOf("long").some(({ after }) => after !== undefined), "Show more to be asked for");
+      machine.close();
+      await see(page, "Offline");
+      listDelayMs = 0;
+      machine = await connectAtlas();
+      await waitUntil(() => button(page, "Show more").isEnabled(), "Show more to be on again");
+      await button(page, "Show more").click();
+      await row(page, "item-1000").waitFor();
+    },
+  },
+  {
+    name: "signing out while the page is disconnected clears it, but being offline doesn't",
+    path: "/folders/atlas/code/apps",
+    run: async (page) => {
+      await row(page, "web").waitFor();
+      // Close the socket before going offline: afterwards, the close could wait
+      // for an answer that can't come. The page tries again 2 seconds later.
+      await page.evaluate("window.pageSockets.forEach((socket) => socket.close())");
+      await see(page, "Reconnecting");
+      await page.context().setOffline(true);
+      await Bun.sleep(3000);
+      expectEqual(await row(page, "web").count(), 1, "rows while it's only offline");
+      await page.context().clearCookies();
+      await page.context().setOffline(false);
+      await page.getByRole("link", { name: /GitHub/ }).or(page.getByRole("button", { name: /GitHub/ })).waitFor({ timeout: 10_000 });
+      expectEqual(await row(page, "web").count(), 0, "rows after signing out");
+    },
+  },
+  {
+    name: "loading, results and problems are each announced",
+    path: "/folders/atlas/code/apps",
+    run: async (page) => {
+      const inArea = page.getByRole("region", { name: "apps" });
+      await waitUntil(async () => (await inArea.getByRole("status").first().textContent()) === "2 folders", "the count");
+      expectEqual(await page.locator("[aria-busy=true]").count(), 0, "busy areas");
+      missing = ["apps"];
+      await button(page, "Refresh").click();
+      await inArea.getByRole("alert").filter({ hasText: "No such folder" }).waitFor();
+    },
+  },
+  {
+    name: "a reload or a link opens a deep folder without taking the focus, and odd names work",
+    path: "/folders/atlas/code/apps",
+    run: async (page) => {
+      await row(page, "a b%?#").waitFor();
+      expectEqual(await focusedLabel(page), null, "the focus on the first page");
+      await row(page, "a b%?#").click();
+      await atPath(page, "/folders/atlas/code/apps/a%20b%25%3F%23");
+      await page.reload();
+      await see(page, "No subfolders");
+      expectEqual(listsOf("apps/a b%?#").length > 0, true, "asked for by its real name");
+      expectEqual((await page.goto(`${SERVER}/folders/atlas/code/%ff`))?.status(), 200, "a badly encoded address's status");
+      await see(page, "No such folder");
+    },
+  },
+  {
+    name: "two steps with one name are both there",
+    path: "/folders/atlas/code/src/src",
+    run: async (page) => {
+      await see(page, "No subfolders");
+      const trail = page.getByRole("navigation", { name: "breadcrumb" });
+      expectEqual(await trail.getByText("src", { exact: true }).count(), 2, "steps called src");
+      await trail.getByRole("button", { name: "src" }).click();
+      await atPath(page, "/folders/atlas/code/src");
+    },
+  },
+  {
+    name: "on a phone, the folders above are in a menu, and choosing in the sidebar closes it",
+    path: "/folders/atlas/code/apps/web",
+    isPhone: true,
+    run: async (page) => {
+      await row(page, "components").waitFor();
+      await button(page, "Folders above").click();
+      await page.getByRole("menuitem", { name: "apps" }).click();
+      await atPath(page, "/folders/atlas/code/apps");
+      await button(page, "Toggle Sidebar").click();
+      await button(page, "Sessions").click();
+      await atPath(page, "/sessions");
+      await page.getByRole("dialog").waitFor({ state: "hidden", timeout: WAIT_MS });
+    },
+  },
+  {
+    name: "one layer is loaded ahead and no further, and what's loaded shows at once",
+    path: "/folders",
+    run: async (page) => {
+      await waitUntil(() => listsOf("").length === 1, "the folder's list, ahead");
+      await Bun.sleep(500);
+      expectEqual(lists.map((request) => [keyOf(request), request.isAhead]), [["", true]], "asked for from the table");
+      listDelayMs = 3000;
+      await row(page, "code").click();
+      await row(page, "apps").waitFor({ timeout: 1000 });
+      expectEqual(await button(page, "Refresh").isDisabled(), true, "refresh while the list is updated");
+      await waitUntil(() => listsOf("src").length === 1, "the next layer, ahead");
+      await Bun.sleep(500);
+      expectEqual(listsOf("apps/web").length, 0, "lists two layers ahead");
+    },
+  },
+  {
+    name: "refresh asks again, and a folder that's gone forgets its old list",
+    path: "/folders/atlas/code/apps",
+    run: async (page) => {
+      await row(page, "web").waitFor();
+      await waitUntil(() => button(page, "Refresh").isEnabled(), "refresh to be on");
+      missing = ["apps"];
+      const before = listsOf("apps").length;
+      await button(page, "Refresh").click();
+      await see(page, "No such folder");
+      expectEqual(listsOf("apps").length, before + 1, "asked again");
+      expectEqual(await row(page, "web").count(), 0, "old rows");
+      expectEqual(await button(page, "Start a session").isDisabled(), true, "+ for a missing folder");
+      expectEqual(await button(page, "Refresh").isEnabled(), true, "refresh for a missing folder");
+    },
+  },
+  {
+    name: "a long list has a search box and Show more, for its searches too",
+    path: "/folders/atlas/code/long",
+    run: async (page) => {
+      const count = () => page.getByRole("list", { name: "Folders" }).getByRole("listitem").count();
+      await row(page, "item-0500").waitFor();
+      expectEqual(await count(), 500, "names at first");
+      await button(page, "Show more").click();
+      await waitUntil(async () => (await count()) === 1000, "the next 500");
+      await button(page, "Show more").click();
+      await waitUntil(async () => (await count()) === 1200, "the rest");
+      expectEqual(await button(page, "Show more").count(), 0, "Show more at the end");
+      const search = page.getByRole("searchbox", { name: "Search" });
+      await search.fill("item-11");
+      await waitUntil(async () => (await count()) === 100, "the names found");
+      await search.fill("item-0");
+      await waitUntil(async () => (await count()) === 500, "the first names found");
+      await button(page, "Show more").click();
+      await waitUntil(async () => (await count()) === 999, "the rest of the names found");
+      await search.fill("nothing-like-it");
+      await see(page, "No matches");
+      expectEqual(await search.isVisible(), true, "the search box with no matches");
+      expectEqual(pathOf(page), "/folders/atlas/code/long", "the address after a search");
+    },
+  },
+  {
+    name: "going back, clearing a search and reconnecting keep what Show more added; refresh starts again",
+    path: "/folders/atlas/code/long",
+    run: async (page) => {
+      const count = () => page.getByRole("list", { name: "Folders" }).getByRole("listitem").count();
+      const settled = (asks: number) => waitUntil(() => listsOf("long").filter(({ isAhead, search }) => !isAhead && !search).length > asks, "the update");
+      const asked = () => listsOf("long").filter(({ isAhead, search }) => !isAhead && !search).length;
+      await row(page, "item-0500").waitFor();
+      await button(page, "Show more").click();
+      await waitUntil(async () => (await count()) === 1000, "the next 500");
+      const beforeBack = asked();
+      await row(page, "item-0001").click();
+      await see(page, "No subfolders");
+      await page.goBack();
+      await settled(beforeBack);
+      await Bun.sleep(500);
+      expectEqual(await count(), 1000, "names after Back");
+      const beforeReconnect = asked();
+      await page.evaluate("window.pageSockets.forEach((socket) => socket.close())");
+      await settled(beforeReconnect);
+      await Bun.sleep(500);
+      expectEqual(await count(), 1000, "names after reconnecting");
+      const search = page.getByRole("searchbox", { name: "Search" });
+      await search.fill("item-11");
+      await waitUntil(async () => (await count()) === 100, "the names found");
+      const beforeClear = asked();
+      await search.fill("");
+      await settled(beforeClear);
+      await Bun.sleep(500);
+      expectEqual(await count(), 1000, "names after clearing the search");
+      await waitUntil(() => button(page, "Refresh").isEnabled(), "refresh to be on");
+      await button(page, "Refresh").click();
+      await waitUntil(async () => (await count()) === 500, "the first 500 again");
+    },
+  },
+  {
+    name: "the search box stays, with the focus, after enough searches to push the whole list out of memory",
+    path: "/folders/atlas/code/long",
+    run: async (page) => {
+      const search = page.getByRole("searchbox", { name: "Search" });
+      await search.waitFor();
+      listDelayMs = 200;
+      // Each search's names are loaded ahead too, up to 40 of them. Not "00":
+      // those may have been already, from the whole list.
+      for (const text of ["10", "01", "02", "03", "04", "05", "06", "07", "08", "09"]) {
+        await search.fill(`item-${text}`);
+        const loadedBefore = lists.length;
+        await waitUntil(() => lists.length > loadedBefore + 30, `loading ahead for ${text}`);
+        await Bun.sleep(400);
+      }
+      await search.focus();
+      await search.fill("");
+      await Bun.sleep(400);
+      expectEqual(await focusedLabel(page), "Search", "the focus");
+    },
+  },
+  {
+    name: "a double tap starts once; the dialog stays, then its button goes to the session",
+    path: "/folders/atlas/code/apps",
+    run: async (page) => {
+      answerStart = async ({ sessionName }) => {
+        await Bun.sleep(600);
+        setTimeout(() => reportSessions(sessionName), 600);
+        return { type: "session-started", sessionName };
+      };
+      await button(page, "Start a session").click();
+      expectEqual((await page.getByTestId("start-place").textContent())?.trim(), "atlas / code / apps", "the place shown");
+      await page.getByLabel("Session name").press("Enter");
+      await page.getByLabel("Session name").press("Enter").catch(() => {});
+      await button(page, "Starting").click({ force: true, clickCount: 2 });
+      await button(page, "apps").last().waitFor({ timeout: WAIT_MS });
+      expectEqual(starts().length, 1, "starts sent");
+      expectEqual(pathOf(page), "/folders/atlas/code/apps", "the page doesn't open the session itself");
+      await page.getByRole("dialog").getByRole("button", { name: "apps" }).click();
+      await atPath(page, "/sessions/atlas/apps");
+      await see(page, `${CODE_PATH}/apps`);
+      reportSessions();
+    },
+  },
+  {
+    name: "a start that fails keeps the name that was typed, and can be tried again",
+    path: "/folders/atlas/code/apps",
+    run: async (page) => {
+      answerStart = () => ({ type: "start-failed", problem: "slow" });
+      await button(page, "Start a session").click();
+      await page.getByLabel("Session name").fill("my fix");
+      await button(page, "Start").click();
+      await see(page, "Disk not answering");
+      expectEqual(await page.getByLabel("Session name").inputValue(), "my fix", "the typed name");
+      // From the keyboard, the focus stays in the name box.
+      await page.getByLabel("Session name").press("Enter");
+      await waitUntil(() => starts().length === 2, "the second try");
+      await see(page, "Disk not answering");
+      expectEqual(await focusedLabel(page), "Session name", "the focus after it failed");
+    },
+  },
+  {
+    name: "a long name never hides what went wrong",
+    path: `/folders/atlas/code/${LONG_FOLDER}`,
+    isPhone: true,
+    run: async (page) => {
+      answerStart = async () => {
+        await Bun.sleep(500);
+        return { type: "start-failed", problem: "slow" };
+      };
+      await button(page, "Start a session").click();
+      await button(page, "Start").click();
+      await button(page, "Starting").waitFor();
+      await page.keyboard.press("Escape");
+      const reason = page.getByRole("alert").getByText("Disk not answering", { exact: true });
+      await reason.waitFor();
+      const box = (await reason.boundingBox())!;
+      expectEqual(box.width > 50 && box.x >= 0 && box.x + box.width <= PHONE.width, true, "the whole reason on screen");
+    },
+  },
+  {
+    name: "the folder picker follows a rename, turns off for a removed folder, and forgets an error that was seen",
+    path: "/sessions",
+    run: async (page) => {
+      const pick = async (folderName: string) => {
+        await page.getByRole("combobox", { name: "Folder" }).click();
+        await page.getByRole("option", { name: folderName }).click();
+      };
+      answerStart = () => ({ type: "start-failed", problem: "slow" });
+      reportFolders([...FOLDERS, LAB]);
+      await waitUntil(() => button(page, "Start a session").isEnabled(), "+ to be on");
+      await button(page, "Start a session").click();
+      await pick("lab");
+      reportFolders([...FOLDERS, { ...LAB, folderName: "lab2" }]);
+      await page.getByRole("combobox", { name: "Folder" }).filter({ hasText: "lab2" }).waitFor();
+      await button(page, "Start").click();
+      await see(page, "Disk not answering");
+      expectEqual(starts().map(({ place }) => place.folderName), ["lab2"], "the name sent");
+      await pick("code");
+      await page.getByText("Disk not answering").waitFor({ state: "hidden" });
+      await pick("lab2");
+      reportFolders(FOLDERS);
+      await waitUntil(() => button(page, "Start").isDisabled(), "Start to be off for a removed folder");
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      expectEqual(await page.getByRole("alert").count(), 0, "errors shown again");
+      // Already on Sessions, so it needs no link to itself.
+      answerStart = () => ({ type: "start-failed", problem: "unknown" });
+      await button(page, "Start a session").click();
+      await pick("code");
+      await button(page, "Start").click();
+      await page.getByRole("alert").filter({ hasText: "May have started" }).waitFor();
+      expectEqual(await page.getByRole("dialog").getByRole("link").count(), 0, "links in the picker");
+    },
+  },
+  {
+    name: "an unclear start says so and is never sent again, and has to be dismissed first",
+    path: "/folders/atlas/code/apps",
+    run: async (page) => {
+      answerStart = () => ({ type: "start-failed", problem: "unknown" });
+      await button(page, "Start a session").click();
+      await button(page, "Start").click();
+      await page.getByRole("alert").filter({ hasText: "May have started" }).waitFor();
+      expectEqual(await button(page, "Start").count(), 0, "a Start button beside it");
+      await page.getByRole("dialog").getByRole("link", { name: "Sessions" }).click();
+      await atPath(page, "/sessions");
+      expectEqual(starts().length, 1, "starts sent");
+      // Going there from the dialog dismissed it.
+      expectEqual(await page.getByRole("alert").count(), 0, "alerts left");
+    },
+  },
+  {
+    name: "closing the dialog mid-start doesn't cancel it: opening it again follows it, and trouble shows on the page",
+    path: "/folders/atlas/code/apps",
+    run: async (page) => {
+      answerStart = async () => {
+        await Bun.sleep(1500);
+        return { type: "start-failed", problem: "slow" };
+      };
+      await button(page, "Start a session").click();
+      await button(page, "Start").click();
+      await button(page, "Starting").waitFor();
+      await page.keyboard.press("Escape");
+      await button(page, "Start a session").click();
+      await button(page, "Starting").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("alert").filter({ hasText: "Disk not answering" }).waitFor({ timeout: WAIT_MS });
+      expectEqual(starts().length, 1, "starts sent");
+      await button(page, "Dismiss").click();
+      await page.getByRole("alert").filter({ hasText: "Disk not answering" }).waitFor({ state: "hidden" });
+    },
+  },
+  {
+    name: "going back mid-start closes the dialog, and the session never opens itself",
+    path: "/folders/atlas/code",
+    run: async (page) => {
+      answerStart = async ({ sessionName }) => {
+        await Bun.sleep(800);
+        reportSessions(sessionName);
+        return { type: "session-started", sessionName };
+      };
+      await row(page, "apps").click();
+      await row(page, "web").waitFor();
+      await button(page, "Start a session").click();
+      await button(page, "Start").click();
+      await button(page, "Starting").waitFor();
+      await page.goBack();
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      await Bun.sleep(1200);
+      expectEqual(pathOf(page), "/folders/atlas/code", "the page after it started");
+      expectEqual(starts().map(({ place }) => place.subfolderPath), [["apps"]], "where it started");
+      reportSessions();
+    },
+  },
+  {
+    name: "a name that moves to another folder while its dialog is open closes it, and an emptied folder list says so",
+    path: "/folders/atlas/code/apps",
+    run: async (page) => {
+      await row(page, "web").waitFor();
+      await button(page, "Start a session").click();
+      await page.getByRole("dialog").waitFor();
+      reportFolders([{ folderName: "old", path: CODE_PATH }, { folderName: "code", path: "/Users/joe/lab" }]);
+      await page.getByRole("dialog").waitFor({ state: "hidden", timeout: WAIT_MS });
+      await waitUntil(() => listsOf("apps").some(({ place }) => place.folderPath === LAB.path), "a list of the new place");
+      // Again, from a row this time.
+      await row(page, "web").focus();
+      reportFolders(FOLDERS);
+      await waitUntil(async () => (await focusedLabel(page)) === "apps", "the focus after the name moved");
+      expectEqual(starts().length, 0, "starts sent");
+      reportFolders([]);
+      await see(page, "No such folder");
+      reportFolders(FOLDERS);
+      await row(page, "web").waitFor();
+    },
+  },
+];
+
+const runCheck = async ({ name, path, isPhone = false, run }: Check): Promise<boolean> => {
+  [lists, started, answerStart, listDelayMs, missing, busyAtFirst] = [[], [], () => null, 0, [], null];
+  // A check that failed partway may have left it disconnected.
+  if (machine.readyState !== WebSocket.OPEN) machine = await connectAtlas();
+  reportFolders(FOLDERS);
+  reportSessions();
+  const context = await browser.newContext({ viewport: isPhone ? PHONE : DESKTOP, hasTouch: isPhone });
+  context.setDefaultTimeout(WAIT_MS);
+  await context.addCookies([{ name: "talos_session", value: adminSession, url: SERVER }]);
+  // So a check can drop the page's connection.
+  await context.addInitScript(`
+    window.pageSockets = [];
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        // Not the development server's own, which reloads the page when it drops.
+        if (String(args[0]).includes("/api/sockets/")) window.pageSockets.push(this);
+      }
+    };
+  `);
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => void errors.push(error.message));
+  try {
+    await page.goto(SERVER + path);
+    await run(page);
+    expectEqual(errors, [], "errors on the page");
+    console.log(`PASS  ${name}`);
+    return true;
+  } catch (error) {
+    console.log(`FAIL  ${name}\n      ${error instanceof Error ? error.message : error}`);
+    return false;
+  } finally {
+    await context.close();
+  }
+};
+
+// One after another: they share the machine.
+const results = await CHECKS.reduce<Promise<boolean[]>>(async (done, check) => [...(await done), await runCheck(check)], Promise.resolve([]));
+machine.close();
+await browser.close();
+const passedCount = results.filter(Boolean).length;
+console.log(`\n${passedCount}/${results.length} passed`);
+process.exit(passedCount === results.length ? 0 : 1);

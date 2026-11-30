@@ -21,6 +21,11 @@ export const REFUSAL_CODES = [
   "already-running",
   "too-many-sessions",
   "folder-not-allowed",
+  "folder-missing",
+  "folder-unreadable",
+  "folder-slow",
+  "folder-busy",
+  "folder-failed",
   "already-asking",
   "closed",
   "not-a-choice",
@@ -31,6 +36,7 @@ export const REFUSAL_CODES = [
   "not-running",
 ] as const;
 export type RefusalCode = (typeof REFUSAL_CODES)[number];
+export type FolderRefusalCode = Extract<RefusalCode, `folder-${string}`>;
 export type Refusal = { code: RefusalCode; reason: string };
 
 export const readRefusal = (value: unknown): Refusal | null => {

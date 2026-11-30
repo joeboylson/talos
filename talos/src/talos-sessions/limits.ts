@@ -15,6 +15,7 @@ export const COPIED_LIMITS = {
   maxImagesPerMessage: 4,
   maxImageBase64Length: 3_000_000,
   maxIdentifierLength: 40,
+  maxPathLength: 4096,
   maxSocketMessageBytes: 16 * 1024 * 1024,
   // Outputs waiting for an answer per session; past it, the oldest closes. Each
   // output's fields are capped too, so the session list stays small.

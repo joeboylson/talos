@@ -10,6 +10,14 @@ export const CREDENTIALS_FOLDER = TALOS_FOLDER;
 export const CREDENTIALS_FOLDER_MODE = 0o700;
 export const CREDENTIALS_FILE = join(CREDENTIALS_FOLDER, "credentials.json");
 export const FOLDERS_FILE = join(CREDENTIALS_FOLDER, "folders.json");
+// Held during each change to the folder list. Not the old lock's name
+// (folders.json.lock), whose leftover file holds text SQLite can't open. A
+// change waits this long for another, then gives up.
+export const FOLDERS_LOCK_FILE = join(CREDENTIALS_FOLDER, "folders.lock");
+export const FOLDERS_LOCK_WAIT_MS = 3000;
+export const FOLDERS_LOCK_TRY_EVERY_MS = 20;
+// How long removing a folder waits for the session runner's list.
+export const SESSIONS_LEFT_WAIT_MS = 3000;
 // A pairing code waiting to be entered, so a talos started again shows it
 // rather than asking the server for another.
 export const WAITING_PAIRING_FILE = join(CREDENTIALS_FOLDER, "pairing.json");

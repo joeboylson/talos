@@ -1,7 +1,9 @@
 // The fake-runner tests' session runner: a made-up note kind (sent on its own,
 // doesn't wait), question kind (waits, with choices) and status kind (asked
 // for), and the fake Claude.
-import { basename } from "node:path";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { runSessionRunner, type OutputKind } from "../../index";
 
 const home = process.argv[2];
@@ -64,9 +66,13 @@ await runSessionRunner({
   home,
   log: { event: () => {}, detail: () => {}, warn: console.warn },
   // A folder named slow… takes a moment to check, so a start can be caught mid-way.
-  isAllowedFolder: async (_folderName, path) => {
+  // One named stuck… never finishes, like a check on a bad disk; one named
+  // thread holds a real thread too.
+  checkFolder: async (_folderName, path) => {
+    if (basename(path).startsWith("stuck")) await new Promise(() => {});
+    if (basename(path) === "thread") await readFile(join(path, "pipe"));
     if (basename(path).startsWith("slow")) await Bun.sleep(500);
-    return true;
+    return existsSync(path) ? { isAllowed: true } : { isAllowed: false, code: "folder-missing", reason: "That folder isn't there any more" };
   },
   kinds: [NOTE, QUESTION, STATUS],
   proseTurn: { output: "prose", optional: ["note", "question"] },

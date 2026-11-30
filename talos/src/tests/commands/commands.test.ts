@@ -18,7 +18,7 @@ test("help shows the list, or one group of it", () => {
 test("folder commands", () => {
   expect(parseCommand(["folders"])).toEqual({ name: "folders-list" });
   expect(parseCommand(["folders", "add", "~/code/talos"])).toEqual({ name: "folders-add", path: "~/code/talos" });
-  expect(parseCommand(["folders", "remove", "talos"])).toEqual({ name: "folders-remove", folderName: "talos" });
+  expect(parseCommand(["folders", "remove", "talos"])).toEqual({ name: "folders-remove", nameOrPath: "talos" });
   expect(parseCommand(["folders", "rename", "talos", "main"])).toEqual({ name: "folders-rename", folderName: "talos", newName: "main" });
 });
 
@@ -78,7 +78,7 @@ test("help lists every command", () => {
     "  talos help",
     "  talos folders [--json]",
     "talos folders add <path>",
-    "talos folders remove <folder>",
+    "talos folders remove <folder|path>",
     "talos sessions [<session>] attach",
     "talos runner stop",
     "talos service install",

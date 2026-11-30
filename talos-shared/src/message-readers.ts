@@ -1,6 +1,7 @@
+import { LISTING_PROBLEMS, START_PROBLEMS, isSubfolderName, readFolderPlace } from "./folder-place";
 import { readFolderList } from "./folders";
 import { isIdentifierName } from "./identifiers";
-import type { MachineToServer, PageToServer, ServerToMachine } from "./messages";
+import type { MachineToServer, PageToServer, PlaceAnswer, ServerToMachine } from "./messages";
 import { readSentImages, readSessionEntries, readSessionList } from "./sessions";
 import { LIMITS } from "./limits";
 
@@ -31,6 +32,45 @@ const readPermissionAnswer = (message: object): { toolUseId: string; isAllowed: 
   return isShortText(toolUseId, LIMITS.maxIdTextLength) && typeof isAllowed === "boolean" ? { toolUseId, isAllowed } : null;
 };
 
+const readRequestId = (message: object): string | null => {
+  const requestId = fieldOf(message, "requestId");
+  return isShortText(requestId, LIMITS.maxIdTextLength) ? requestId : null;
+};
+
+// Only shapes and sizes: whoever handles it checks the place's names, so a
+// bad one gets "invalid" back rather than no answer.
+const readSubfoldersQuery = (message: object) => {
+  const place = readFolderPlace(fieldOf(message, "place"));
+  const requestId = readRequestId(message);
+  const [search, after, isAhead] = ["search", "after", "isAhead"].map((field) => fieldOf(message, field));
+  const isTextOrMissing = (value: unknown, maxLength: number): value is string | undefined => value === undefined || (typeof value === "string" && value.length <= maxLength);
+  if (!place || !requestId || !isTextOrMissing(search, LIMITS.maxSubfolderSearchLength) || !isTextOrMissing(after, LIMITS.maxSubfolderNameLength)) return null;
+  return { place, requestId, ...(search && { search }), ...(after && { after }), ...(isAhead === true && { isAhead: true as const }) };
+};
+
+const readPlaceAnswer = (message: object, type: unknown): PlaceAnswer | null => {
+  const requestId = readRequestId(message);
+  if (!requestId) return null;
+  const problem = fieldOf(message, "problem");
+  if (type === "subfolders") {
+    const [names, hasMore] = ["names", "hasMore"].map((field) => fieldOf(message, field));
+    // Names or a problem, never both.
+    if (problem !== undefined) {
+      const known = LISTING_PROBLEMS.find((candidate) => candidate === problem);
+      return known && names === undefined ? { type, requestId, problem: known } : null;
+    }
+    const areNames = Array.isArray(names) && names.length <= LIMITS.maxSubfoldersListed && names.every((name) => typeof name === "string" && isSubfolderName(name));
+    return areNames && typeof hasMore === "boolean" ? { type, requestId, names, hasMore } : null;
+  }
+  if (type === "session-started") {
+    const sessionName = fieldOf(message, "sessionName");
+    return isIdentifierName(sessionName) ? { type, requestId, sessionName } : null;
+  }
+  if (type !== "start-failed") return null;
+  const known = START_PROBLEMS.find((candidate) => candidate === problem);
+  return known ? { type, requestId, problem: known } : null;
+};
+
 const typeOf = (value: unknown): { message: object; type: unknown } | null =>
   typeof value === "object" && value !== null ? { message: value, type: fieldOf(value, "type") } : null;
 
@@ -45,13 +85,18 @@ const readPageCommand = (value: unknown): PageToServer | null => {
   }
   if (!isShortText(machineId, LIMITS.maxIdTextLength)) return null;
 
+  if (type === "list-subfolders") {
+    const query = readSubfoldersQuery(message);
+    return query && { type, machineId, ...query };
+  }
   if (type === "start-session") {
-    const folderName = fieldOf(message, "folderName");
+    const place = readFolderPlace(fieldOf(message, "place"));
+    const requestId = readRequestId(message);
     const sessionName = fieldOf(message, "sessionName");
-    if (!isIdentifierName(folderName)) return null;
-    if (sessionName === undefined) return { type, machineId, folderName };
+    if (!place || !requestId) return null;
+    if (sessionName === undefined) return { type, machineId, place, requestId };
     return typeof sessionName === "string" && sessionName.length <= LIMITS.maxNameTextLength
-      ? { type, machineId, folderName, sessionName }
+      ? { type, machineId, place, sessionName, requestId }
       : null;
   }
 
@@ -95,6 +140,10 @@ const readMachineCommand = (value: unknown): ServerToMachine | null => {
     const isRename = isIdentifierName(folderName) && isShortText(newFolderName, LIMITS.maxNameTextLength);
     return isRename ? { type, folderName, newFolderName } : null;
   }
+  if (type === "list-subfolders") {
+    const query = readSubfoldersQuery(message);
+    return query && { type, ...query };
+  }
 
   const sessionName = fieldOf(message, "sessionName");
   if (!isIdentifierName(sessionName)) return null;
@@ -112,8 +161,9 @@ const readMachineCommand = (value: unknown): ServerToMachine | null => {
     return answer ? { type, sessionName, ...answer } : null;
   }
   if (type === "start-session") {
-    const folderName = fieldOf(message, "folderName");
-    return isIdentifierName(folderName) ? { type, folderName, sessionName } : null;
+    const place = readFolderPlace(fieldOf(message, "place"));
+    const requestId = readRequestId(message);
+    return place && requestId ? { type, place, sessionName, requestId } : null;
   }
   if (type !== "send-to-session") return null;
   const text = readText(fieldOf(message, "text"));
@@ -123,11 +173,11 @@ const readMachineCommand = (value: unknown): ServerToMachine | null => {
 
 // A request's id goes along when it's a short text; anything else is left off.
 const withRequestId = <T extends object>(message: object, read: T): T => {
-  const requestId = fieldOf(message, "requestId");
-  return isShortText(requestId, LIMITS.maxIdTextLength) ? { ...read, requestId } : read;
+  const requestId = readRequestId(message);
+  return requestId ? { ...read, requestId } : read;
 };
 const isSessionCommand = (read: { type: string }) =>
-  ["start-session", "send-to-session", "ask-for-output", "answer-output", "answer-permission", "interrupt-session", "stop-session"].includes(read.type);
+  ["send-to-session", "ask-for-output", "answer-output", "answer-permission", "interrupt-session", "stop-session"].includes(read.type);
 
 export const readPageToServer = (value: unknown): PageToServer | null => {
   const read = readPageCommand(value);
@@ -166,7 +216,7 @@ export const readMachineToServer = (value: unknown): MachineToServer | null => {
     const sessions = readSessionList(fieldOf(message, "sessions"));
     return sessions ? { type, sessions } : null;
   }
-  if (type !== "session-entries") return null;
+  if (type !== "session-entries") return readPlaceAnswer(message, type);
   const sessionName = fieldOf(message, "sessionName");
   const entries = readSessionEntries(fieldOf(message, "entries"));
   return isIdentifierName(sessionName) && entries ? { type, sessionName, entries } : null;

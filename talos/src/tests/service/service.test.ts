@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { buildLaunchAgentPlist, buildSystemdUnit, formatStatus } from "../../service";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { buildLaunchAgentPlist, buildSystemdUnit, formatStatus, launcherIn, oldConnectIds, processIdIn, readProgramArguments, reloadLaunchAgent, serviceArguments, UNLOAD_CHECKS } from "../../service";
 
 const specOf = (programArguments: string[], environment: Record<string, string> = {}) => ({ programArguments, environment, logFile: "/Users/joe/.talos/talos.log" });
 const TALOS = ["/bin/bun", "--env-file=/Users/joe/.talos/talos.env", "/Users/joe/.talos/app/talos/src/index.ts"];
@@ -60,4 +63,100 @@ test("status says what to run when something isn't set up or running", () => {
   expect(lines).toContain("talos isn't running");
   expect(lines).toContain("session runner not running");
   expect(formatStatus({ ...facts, service: "stopped", connection: { machineName: "atlas", isConnected: false } })).toContain("trying to connect");
+});
+
+const LAUNCHER = "/Users/joe/bin/fda-launcher";
+test("a launcher put first stays first, however often the file is written", () => {
+  expect(launcherIn([LAUNCHER, ...TALOS, "connect"])).toEqual([LAUNCHER]);
+  expect(launcherIn([...launcherIn([LAUNCHER, ...TALOS]), ...TALOS])).toEqual([LAUNCHER]);
+  expect(launcherIn([...TALOS, "connect"])).toEqual([]);
+  expect(launcherIn([])).toEqual([]);
+});
+
+test.skipIf(!Bun.which("plutil"))("the launcher is read from the file itself, and a file that can't be read stops the install", () => {
+  const folder = mkdtempSync(join(tmpdir(), "talos-plist-"));
+  const file = join(folder, "talos.plist");
+  expect(readProgramArguments(file)).toEqual([]);
+  writeFileSync(file, buildLaunchAgentPlist(specOf([LAUNCHER, ...TALOS])));
+  expect(readProgramArguments(file)).toEqual([LAUNCHER, ...TALOS]);
+  writeFileSync(file, "nonsense");
+  expect(() => readProgramArguments(file)).toThrow("can't be read");
+  rmSync(folder, { recursive: true, force: true });
+});
+
+// A made-up launchctl: the job leaves after one number of checks, its process after another.
+const fakeLaunchd = (jobGoneAfter: number, processGoneAfter: number, doesLoad = true) => {
+  let waits = 0;
+  let isUnloading = false;
+  const did: string[] = [];
+  const steps = {
+    processIds: () => (isUnloading ? [] : [42, 43]),
+    unload: () => void ((isUnloading = true), did.push("unload")),
+    isLoaded: () => !isUnloading || waits < jobGoneAfter,
+    // The launcher (42) goes at once; its talos connect (43) can take longer.
+    isAlive: (processId: number) => processId === 43 && waits < processGoneAfter,
+    load: () => (did.push(`load after ${waits}`), doesLoad),
+    wait: async () => void (waits += 1),
+  };
+  return { steps, did };
+};
+
+test("the new file loads only once the old job and its process are both gone", async () => {
+  const slowJob = fakeLaunchd(3, 1);
+  expect(await reloadLaunchAgent(slowJob.steps)).toBeNull();
+  expect(slowJob.did).toEqual(["unload", "load after 3"]);
+  const slowProcess = fakeLaunchd(0, 5);
+  expect(await reloadLaunchAgent(slowProcess.steps)).toBeNull();
+  expect(slowProcess.did).toEqual(["unload", "load after 5"]);
+});
+
+test("nothing loads over a job or process that won't go, and each problem says what it is", async () => {
+  const stuck = fakeLaunchd(UNLOAD_CHECKS + 1, 0);
+  expect((await reloadLaunchAgent(stuck.steps))?.problem).toContain("still loaded");
+  expect(stuck.did).toEqual(["unload"]);
+  const stuckProcess = fakeLaunchd(0, UNLOAD_CHECKS + 1);
+  expect(await reloadLaunchAgent(stuckProcess.steps)).toEqual({ problem: "the old talos is still running (process 43), so the new one wasn't started", fix: "ps -p 43" });
+  expect(stuckProcess.did).toEqual(["unload"]);
+  expect((await reloadLaunchAgent(fakeLaunchd(0, 0, false).steps))?.problem).toContain("wouldn't start");
+});
+
+test("the job's process is read from launchctl's answer", () => {
+  expect(processIdIn("gui/501/local.talos = {\n\tstate = running\n\tpid = 812\n}")).toBe(812);
+  expect(processIdIn("gui/501/local.talos = {\n\tstate = not running\n}")).toBeNull();
+});
+
+test("behind a launcher, talos connect is waited for too, and the session runner never is", () => {
+  const script = "/app/src/index.ts";
+  const list = ["  812     1 /Users/joe/bin/fda-launcher /bin/bun --env-file=/x /app/src/index.ts connect", "  813   812 /bin/bun --env-file=/x /app/src/index.ts connect", "  900   813 /bin/bun /app/src/session-runner.ts /home"].join("\n");
+  expect(oldConnectIds(812, list, script)).toContain(813);
+  expect(oldConnectIds(812, list, script)).not.toContain(900);
+});
+
+test("a talos connect left over from an earlier try still counts, but another copy's or a terminal's doesn't", () => {
+  const list = ["  813     1 /bin/bun --env-file=/x /app/src/index.ts connect", "  820     1 /bin/bun /other/src/index.ts connect", "  830   700 /bin/bun /app/src/index.ts connect", "  900     1 /bin/bun /app/src/session-runner.ts /home"].join("\n");
+  expect(oldConnectIds(null, list, "/app/src/index.ts")).toEqual([813]);
+});
+
+test("trying again still waits for a talos connect that outlived the job", async () => {
+  let isLoaded = true;
+  const loads: string[] = [];
+  const steps = {
+    unload: () => void (isLoaded = false),
+    isLoaded: () => isLoaded,
+    processIds: () => oldConnectIds(null, "  813     1 /bin/bun /app/src/index.ts connect", "/app/src/index.ts"),
+    isAlive: (processId: number) => processId === 813,
+    load: () => loads.push("loaded") > 0,
+    wait: async () => {},
+  };
+  const stillRunning = expect.objectContaining({ fix: "ps -p 813" });
+  expect([await reloadLaunchAgent(steps), await reloadLaunchAgent(steps), loads]).toEqual([stillRunning, stillRunning, []]);
+});
+
+test("what the service runs starts with the old file's launcher, then talos connect", () => {
+  const [launcher, ...talos] = serviceArguments([LAUNCHER, ...TALOS, "connect"]);
+  expect(launcher).toBe(LAUNCHER);
+  expect(talos).toEqual([process.execPath, expect.stringMatching(/^--env-file=/), expect.stringMatching(/\/index\.ts$/), "connect"]);
+  expect(serviceArguments([])).toEqual(talos);
+  // Its own arguments read back the same way, so the next install keeps it too.
+  expect(serviceArguments(serviceArguments([LAUNCHER, ...TALOS]))[0]).toBe(LAUNCHER);
 });

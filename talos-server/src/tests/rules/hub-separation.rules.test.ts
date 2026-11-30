@@ -13,7 +13,22 @@ const PEOPLE = ["p0", "p1", "p2"];
 const MACHINE_COUNT = 5;
 const FOLDERS = ["f0", "f1"];
 const SESSIONS = ["s0", "s1", "s2"];
-const COMMAND_TYPES = ["start-session", "stop-session", "interrupt-session", "send-to-session", "ask-for-output", "answer-output"] as const;
+const COMMAND_TYPES = ["list-subfolders", "start-session", "stop-session", "interrupt-session", "send-to-session", "ask-for-output", "answer-output"] as const;
+
+const placeOf = (folderName: string) => ({ folderName, folderPath: `/x/${folderName}`, subfolderPath: ["web"] });
+// The commands that reached a machine, so the rule can't pass because none did.
+const forwarded = new Set<string>();
+
+// From nothing, so few commands ever find their own connected machine that this
+// rule barely tested them; half its scenarios start from here instead.
+const indexesUpTo = (count: number) => Array.from({ length: count }, (_, index) => index);
+const EVERYTHING_OPEN = [
+  ...indexesUpTo(MACHINE_COUNT).flatMap((machine) => [
+    { kind: "open-machine" as const, machine },
+    { kind: "report" as const, machine, folders: FOLDERS, sessions: SESSIONS },
+  ]),
+  ...indexesUpTo(PEOPLE.length).map((person) => ({ kind: "open-page" as const, person })),
+];
 
 // No coalescing wait, so each step settles in one tick.
 const RELAY_COALESCE_MS = 0;
@@ -138,7 +153,7 @@ const runScenario = async (owners: number[], actions: Action[]) => {
 
       if (step.kind === "report" && liveMachine && machineId) {
         sendRaw(liveMachine, { type: "folders", folders: step.folders.map((folderName) => ({ folderName, path: `/x/${folderName}` })) });
-        sendRaw(liveMachine, { type: "sessions", sessions: step.sessions.map((sessionName) => ({ sessionName, folderName: "f0", state: "idle" })) });
+        sendRaw(liveMachine, { type: "sessions", sessions: step.sessions.map((sessionName) => ({ sessionName, folderName: "f0", path: "/work", state: "idle" })) });
         reported.set(machineId, { folders: step.folders, sessions: step.sessions });
       } else if (step.kind === "entries" && liveMachine) {
         sendRaw(liveMachine, { type: "session-entries", sessionName: step.session, entries: [{ kind: "text", position: 0, entryId: "e1", text: "secret" }] });
@@ -158,7 +173,8 @@ const runScenario = async (owners: number[], actions: Action[]) => {
             const target = machineId ?? "nobody";
             const base = { type: step.type, machineId: target };
             const byType = {
-              "start-session": { ...base, folderName: step.folder },
+              "list-subfolders": { ...base, place: placeOf(step.folder), requestId: "r1" },
+              "start-session": { ...base, place: placeOf(step.folder), requestId: "r1" },
               "stop-session": { ...base, sessionName: step.session },
               "interrupt-session": { ...base, sessionName: step.session },
               "send-to-session": { ...base, sessionName: step.session, text: "hello" },
@@ -186,7 +202,8 @@ const runScenario = async (owners: number[], actions: Action[]) => {
         if (message.type === "ping") continue;
         expect(commandTo).toBe(socket.data.machineId);
         const report = reported.get(socket.data.machineId);
-        if (message.type === "start-session") expect(report?.folders).toContain(message.folderName);
+        forwarded.add(message.type);
+        if (message.type === "start-session" || message.type === "list-subfolders") expect(report?.folders).toContain(message.place.folderName);
         else expect(report?.sessions).toContain(message.sessionName);
       }
     }
@@ -214,9 +231,10 @@ test("rule: a person only sees their own machines' data, and only commands their
   await fc.assert(
     fc.asyncProperty(
       fc.array(pick(PEOPLE.length), { minLength: MACHINE_COUNT, maxLength: MACHINE_COUNT }),
-      fc.array(action, { minLength: 10, maxLength: 40, size: "max" }),
+      fc.tuple(fc.boolean(), fc.array(action, { minLength: 10, maxLength: 40, size: "max" })).map(([isAllOpen, actions]) => (isAllOpen ? [...EVERYTHING_OPEN, ...actions] : actions)),
       runScenario,
     ),
     { seed: 20261120, numRuns: 500 },
   );
+  expect([...forwarded].sort()).toEqual([...COMMAND_TYPES].sort());
 }, 60_000);

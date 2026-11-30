@@ -28,7 +28,7 @@ const setUp = async () => {
   handlers.open?.(machine);
   handlers.open?.(page);
   await Bun.sleep(50);
-  handlers.message?.(machine, JSON.stringify({ type: "sessions", sessions: [{ sessionName: "s", folderName: "f", state: "idle" }] }));
+  handlers.message?.(machine, JSON.stringify({ type: "sessions", sessions: [{ sessionName: "s", folderName: "f", path: "/work", state: "idle" }] }));
   await Bun.sleep(150);
   const sendEntries = (entries: { entryId: string; text: string }[]) =>
     handlers.message?.(machine, JSON.stringify({ type: "session-entries", sessionName: "s", entries: entries.map((entry, position) => ({ kind: "text", position, ...entry })) }));
@@ -76,7 +76,7 @@ test("a page closed while it opens is sent nothing after, so nothing waits for i
   const machine = scriptedSocket({ role: "machine", machineId: "m1", machineName: "atlas", ownerPersonId: "joe", checkedAtMs: 0 });
   handlers.open?.(machine);
   await Bun.sleep(50);
-  handlers.message?.(machine, JSON.stringify({ type: "sessions", sessions: [{ sessionName: "s", folderName: "f", state: "idle" }] }));
+  handlers.message?.(machine, JSON.stringify({ type: "sessions", sessions: [{ sessionName: "s", folderName: "f", path: "/work", state: "idle" }] }));
   handlers.message?.(machine, JSON.stringify({ type: "session-entries", sessionName: "s", entries: [{ kind: "text", entryId: "e1", position: 0, text: "kept" }] }));
   await Bun.sleep(150);
   // With no machine list kept, this page reads the table.

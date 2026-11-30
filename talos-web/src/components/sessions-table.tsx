@@ -3,28 +3,44 @@ import type { MachineSummary } from "talos-shared";
 import { IconButton } from "@/components/icon-button";
 import { SessionStateBadge } from "@/components/session-state-badge";
 import { SessionStatusBadge } from "@/components/session-status-badge";
-import { StartSessionDialog } from "@/components/start-session-dialog";
+import { PageLink } from "@/components/page-link";
+import { StartSessionDialog, type StartControls } from "@/components/start-session-dialog";
+import { StartTroubles } from "@/components/start-troubles";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { buildLocationPath, folderLocation } from "@/hooks/use-page-path";
+import { unseenTrouble } from "@/session-starts";
 import { buildSessionRows, type SessionRow } from "@/session-rows";
 
 // machines: null until the first list arrives, so "No sessions" never flashes.
-type SessionsTableProps = {
+type SessionsTableProps = StartControls & {
   machines: MachineSummary[] | null;
   notice: string | null;
-  onStart: (machineId: string, folderName: string, sessionName?: string) => void;
   onOpen: (sessionRow: SessionRow) => void;
   onStop: (sessionRow: SessionRow) => void;
   onAskUpdate: (sessionRow: SessionRow) => void;
 };
 
-export const SessionsTable = ({ machines, notice, onStart, onOpen, onStop, onAskUpdate }: SessionsTableProps) => {
+// Where it started, as short as it can be: from its folder down, linked to
+// that place. Just the path if no folder holds it any more.
+const SessionFolder = ({ sessionRow: { folderAddress, path }, onOpenPage }: { sessionRow: SessionRow } & Pick<StartControls, "onOpenPage">) => {
+  if (!folderAddress) return <bdi title={path}>{path}</bdi>;
+  const location = folderLocation(folderAddress);
+  return (
+    <PageLink href={buildLocationPath(location)} onOpen={() => onOpenPage(location)} title={path} className="hover:underline">
+      <bdi>{[folderAddress.folderName, ...folderAddress.subfolderPath].join(" / ")}</bdi>
+    </PageLink>
+  );
+};
+
+export const SessionsTable = ({ machines, notice, onOpen, onStop, onAskUpdate, ...startControls }: SessionsTableProps) => {
   const sessionRows = buildSessionRows(machines ?? []);
 
   return (
     <div className="flex flex-col gap-4 px-4 lg:px-6">
+      <StartTroubles starts={unseenTrouble(startControls.starts)} onDismiss={startControls.onForget} />
       <div className="flex items-center justify-end gap-2">
         {notice && <p className="mr-auto text-sm text-destructive">{notice}</p>}
-        <StartSessionDialog machines={machines ?? []} onStart={onStart} />
+        <StartSessionDialog machines={machines ?? []} {...startControls} />
       </div>
       <div className="overflow-hidden rounded-lg border">
         <Table>
@@ -54,7 +70,9 @@ export const SessionsTable = ({ machines, notice, onStart, onOpen, onStop, onAsk
                   </button>
                 </TableCell>
                 <TableCell>{sessionRow.machineName}</TableCell>
-                <TableCell>{sessionRow.folderName}</TableCell>
+                <TableCell className="max-w-48 truncate">
+                  <SessionFolder sessionRow={sessionRow} onOpenPage={startControls.onOpenPage} />
+                </TableCell>
                 <TableCell>
                   <SessionStateBadge
                     state={sessionRow.state}

@@ -22,3 +22,24 @@ test("buildLocationPath is readPageLocation's opposite", () => {
   expect(buildLocationPath({ pageKind: "folders", machineName: null, sessionName: null })).toBe("/folders");
   expect(buildLocationPath({ pageKind: "sessions", machineName: "atlas", sessionName: null })).toBe("/sessions");
 });
+
+test.each([
+  ["/folders/atlas/code", ["atlas", "code"]],
+  ["/folders/atlas/code/apps/web/", ["atlas", "code", "apps", "web"]],
+  ["/folders/atlas/code/src/src", ["atlas", "code", "src", "src"]],
+  ["/folders/atlas/code/a%20b%25%3F%23%5C", ["atlas", "code", "a b%?#\\"]],
+  ["/folders/atlas/code/cafe%CC%81", ["atlas", "code", "cafe\u0301"]],
+])("%s is a folder", (pathname, [machineName, folderName, ...subfolderPath]) => {
+  expect(readPageLocation(pathname)).toEqual({ pageKind: "folders", machineName: null, sessionName: null, folder: { machineName: machineName!, folderName: folderName!, subfolderPath } });
+});
+
+test.each(["/folders/atlas", "/folders/atlas/code/%", "/folders/atlas/code/%ff", "/folders/atlas/code/%2e%2e", "/folders/atlas/code/a%2Fb", "/folders/atlas/code/a%00b"])(
+  "%s can't be a folder, and doesn't throw",
+  (pathname) => {
+    expect(readPageLocation(pathname)).toEqual({ pageKind: "folders", machineName: null, sessionName: null, folder: null });
+  },
+);
+
+test("a badly encoded address elsewhere doesn't throw either", () => {
+  expect(readPageLocation("/sessions/%/x").pageKind).toBe("sessions");
+});

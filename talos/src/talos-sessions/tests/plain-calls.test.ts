@@ -14,7 +14,7 @@ const fake = Bun.serve({
   unix: homePaths(home).runnerSocket,
   routes: {
     [RUNNER_ROUTES.health]: new Response("ok"),
-    [RUNNER_ROUTES.sessions]: { GET: () => Response.json([{ sessionName: "fix", folderName: "talos", state: "idle", asks: {}, openOutputs: [] }]) },
+    [RUNNER_ROUTES.sessions]: { GET: () => Response.json([{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [] }]) },
     [sessionRoute("fix", "send")]: { POST: () => new Response(null, { status: 204 }) },
     [sessionRoute("fix", "answer")]: { POST: () => refused("closed", "That question has closed") },
     [sessionRoute("ghost", "stop")]: { POST: () => refused("no-such-session", "no session ghost", 404) },

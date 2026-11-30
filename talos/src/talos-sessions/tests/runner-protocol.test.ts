@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { encodeRunnerEvent, parseRunnerEvent, type RunnerEvent } from "../client/runner-protocol";
 
 describe("the runner's event stream", () => {
-  const sessions = [{ sessionName: "fix", folderName: "talos", state: "idle", asks: {}, openOutputs: [] }] as const;
+  const sessions = [{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [] }] as const;
   test.each([
     ["the session list", { type: "sessions", sessions }],
     ["a session's entries", { type: "session-entries", sessionName: "fix", entries: [{ kind: "text", position: 0, entryId: "a", text: "hi" }] }],

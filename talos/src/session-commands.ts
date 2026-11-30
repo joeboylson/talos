@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
-import { ENV_KEYS, buildIdentifier, pickUniqueName, requireEnv, toIdentifierName, type Folder } from "talos-shared";
+import { basename } from "node:path";
+import { ENV_KEYS, buildIdentifier, deepestFolderFor, pickUniqueName, requireEnv, toIdentifierName, type Folder } from "talos-shared";
 import { cliError, formatTable, type Flags } from "./cli";
 import { isLoopCommand, type SessionCommand } from "./commands";
 import { removeLoop, runLoopCommand } from "./loops";
@@ -7,9 +8,10 @@ import { RUNNER_SCRIPT, TALOS_FOLDER } from "./constants";
 import { readCredentials } from "./credentials";
 import { readFolders } from "./folders";
 import { attachToSession } from "./attach";
-import { askChoice, askYesNo } from "./ask";
+import { askChoice } from "./ask";
 import { addFolderAt, realFolderPath, resolveFolderPath } from "./folder-commands";
 import { openPage, pageAddress } from "./machine-commands";
+import { quoteForShell, showPath } from "./show-path";
 import { connectToSessions, type Result, type SessionSummary } from "./talos-sessions";
 
 const sessions = connectToSessions({ home: TALOS_FOLDER, runnerScript: RUNNER_SCRIPT });
@@ -32,45 +34,45 @@ const listSessions = async (flags: Flags): Promise<void> => {
   const list = await runningSessions();
   if (flags.json) return console.log(JSON.stringify(list, null, 2));
   if (list.length === 0) return console.error("talos: no sessions (talos sessions start <folder>)");
-  const rows = list.map(({ sessionName, folderName, state }) => [sessionName, folderName, state === "idle" ? "ready" : state]);
-  console.log(formatTable(["session", "folder", "state"], rows, process.stdout.isTTY === true));
+  // Escaped when piped too: a path is the last column, and a tab or line break in one would split its row.
+  const rows = list.map(({ sessionName, folderName, state, path }) => [sessionName, folderName, state === "idle" ? "ready" : state, showPath(path)]);
+  console.log(formatTable(["session", "folder", "state", "path"], rows, process.stdout.isTTY === true));
 };
 
-// The folder a start names: one of this machine's, by its name or its path
-// (realPath: what was typed, as a real folder on disk, if it is one). A folder
-// on disk that isn't one of them yet comes back to be added.
-export const chooseStartFolder = (typed: string, folders: readonly Folder[], realPath: string | null): { folder: Folder } | { pathToAdd: string } => {
-  const folder = folders.find((known) => known.folderName === typed) ?? folders.find((known) => known.path === realPath);
-  if (folder) return { folder };
-  if (realPath) return { pathToAdd: realPath };
-  throw cliError(`this machine has no folder called ${typed}`, "talos folders");
+// Where a start goes: a folder by its name, or the deepest of this machine's
+// folders that holds what was typed (realPath: it as a real folder on disk, if
+// it is one). A folder on disk outside all of them comes back to be allowed.
+type StartPlace = { folder: Folder; path: string };
+export const chooseStartPlace = (typed: string, folders: readonly Folder[], realPath: string | null): StartPlace | { pathToAdd: string } => {
+  const named = folders.find(({ folderName }) => folderName === typed);
+  if (named) return { folder: named, path: named.path };
+  if (!realPath) throw cliError(`this machine has no folder called ${showPath(typed)}`, "talos folders");
+  const covering = deepestFolderFor(folders, realPath);
+  return covering ? { folder: covering, path: realPath } : { pathToAdd: realPath };
 };
 
-// A new session's name: the folder's unless --name says otherwise, made a name
-// like an identifier, and unique among the sessions running.
-export const sessionNameFor = (folder: Folder, wantedName: string | undefined, takenNames: readonly string[]): string =>
-  pickUniqueName(toIdentifierName(wantedName ?? folder.folderName), [...takenNames]);
+// A new session's name: the folder it starts in, unless --name says
+// otherwise, made a name like an identifier, and unique among the sessions running.
+export const sessionNameFor = ({ folder, path }: StartPlace, wantedName: string | undefined, takenNames: readonly string[]): string =>
+  pickUniqueName(toIdentifierName(wantedName ?? (path === folder.path ? folder.folderName : basename(path))), [...takenNames]);
 
-// A folder isn't added without a yes: from --add, or asked in a terminal.
-const addForStart = async (path: string, typed: string, flags: Flags): Promise<Folder> => {
-  if (!flags.add) {
-    if (!process.stdin.isTTY) throw cliError(`${path} isn't one of this machine's folders`, `talos sessions start ${typed} --add`);
-    const shown = path.startsWith(`${homedir()}/`) ? `~${path.slice(homedir().length)}` : path;
-    if (!(await askYesNo(`${shown} isn't one of this machine's folders. Add it and start there?`, true))) throw cliError("nothing started");
-  }
-  return addFolderAt(path);
+const ALLOWS_LATER_STARTS = "talos: allowing this folder also lets the Talos page start sessions in it later, even if this start fails\n";
+const allowForStart = async (path: string, flags: Flags): Promise<StartPlace> => {
+  const folder = await addFolderAt(path, flags, ALLOWS_LATER_STARTS);
+  console.error(`talos: to stop allowing it: talos folders remove ${quoteForShell(path)}`);
+  return { folder, path };
 };
 
 const startSession = async (typed: string, flags: Flags): Promise<void> => {
   const folders = await readFolders();
   const machineName = await machineNameOrFail();
   const realPath = await realFolderPath(resolveFolderPath(typed, process.cwd(), homedir()));
-  const chosen = chooseStartFolder(typed, folders, realPath);
-  const folder = "folder" in chosen ? chosen.folder : await addForStart(chosen.pathToAdd, typed, flags);
+  const chosen = chooseStartPlace(typed, folders, realPath);
+  const place = "folder" in chosen ? chosen : await allowForStart(chosen.pathToAdd, flags);
   await sessions.ensureRunning();
   const takenNames = (await sessions.sessions()).map(({ sessionName }) => sessionName);
-  const sessionName = sessionNameFor(folder, flags.name, takenNames);
-  succeedOrFail(await sessions.start(sessionName, folder.folderName, folder.path));
+  const sessionName = sessionNameFor(place, flags.name, takenNames);
+  succeedOrFail(await sessions.start(sessionName, place.folder.folderName, place.path));
   console.log(`started ${buildIdentifier(["machines", machineName, "sessions", sessionName])}`);
   console.log(pageAddress(["sessions", machineName, sessionName]));
 };
@@ -97,7 +99,7 @@ const chooseSession = async (): Promise<string> => {
   if (running.length === 0) throw cliError("no sessions are running", "talos sessions start <folder>");
   if (running.length === 1) return running[0]!.sessionName;
   if (!process.stdin.isTTY) throw cliError("there's more than one session; name one", "talos sessions <session> attach", 2);
-  const choices = running.map(({ sessionName, folderName, state }) => ({ value: sessionName, label: sessionName, hint: `${folderName}, ${state === "idle" ? "ready" : state}` }));
+  const choices = running.map(({ sessionName, path, state }) => ({ value: sessionName, label: sessionName, hint: `${showPath(path)}, ${state === "idle" ? "ready" : state}` }));
   const chosen = await askChoice("Attach to which session?", choices);
   if (!chosen) throw cliError("nothing attached");
   return chosen;

@@ -1,12 +1,11 @@
 // Starting a session, holding it, and ending it.
-import { existsSync } from "node:fs";
 import { LINK_ENV_KEYS } from "../link/link-protocol";
 import type { StartSessionRequest } from "../client/runner-protocol";
 import { buildSessionEnv, withOpenFileLimit } from "../claude/session-env";
 import { buildSessionSettings } from "../claude/session-settings";
 import { NO_LANE } from "../lanes/lane";
 import { NO_OUTPUTS, NO_PLACING } from "../lanes/outputs";
-import { claudeCommand, isAllowedFolder, log, paths, startLongestWaitMs } from "./inputs";
+import { checkFolder, claudeCommand, log, paths, startLongestWaitMs } from "./inputs";
 import { refuse } from "./refuse";
 
 const SESSION_EXIT_WAIT_MS = 5000;
@@ -64,11 +63,14 @@ export const waitForStart = async (sessionName: string): Promise<void> => {
 };
 
 const startHeldSession = async ({ sessionName, folderName, path }: StartSessionRequest): Promise<Response> => {
-  // The session runner checks the folder list itself, so nothing that reaches its
-  // socket can start Claude in any other folder.
-  if (!(await isAllowedFolder(folderName, path))) return refuse("folder-not-allowed", `${path} isn't one of the allowed folders`, 403);
-  // An allowed folder can be gone since it was added.
-  if (!existsSync(path)) return refuse("folder-not-allowed", `${folderName} isn't there any more`, 403);
+  // The session runner checks the folder itself, so nothing that reaches its
+  // socket can start Claude anywhere else.
+  const folder = await checkFolder(folderName, path);
+  if (!folder.isAllowed) return refuse(folder.code, folder.reason, 403);
+  // Nothing from here until the session is held waits for anything, so a stop
+  // either finds it held or is seen here. It never has to wait for the check.
+  // Known gap: if the disk goes bad right now, the spawn below can hang, and
+  // every session with it.
   if (runnerState.isStopping) return STOPPING();
 
   const heldId = crypto.randomUUID();
@@ -123,8 +125,7 @@ const startHeldSession = async ({ sessionName, folderName, path }: StartSessionR
   );
 
   heldSessions.set(sessionName, {
-    summary: { sessionName, folderName, state: "starting", asks: {}, openOutputs: [] },
-    path,
+    summary: { sessionName, folderName, path, state: "starting", asks: {}, openOutputs: [] },
     child,
     queuedMessages: [],
     entries: [],

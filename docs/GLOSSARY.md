@@ -17,8 +17,19 @@ docs. Use these and no others.
   owner enters it on the page.
 - **machine key**: the secret a machine gets when it's paired and uses every
   time it connects.
-- **folder**: a folder on a machine that its owner allows sessions in. Only
-  `talos` on that machine can add or remove one; the page just shows them.
+- **folder**: a folder on a machine that its owner allows sessions in, and in
+  every subfolder. It's only where sessions start, not a limit on what they
+  can reach. Only `talos` on that machine can add or remove one; the page can
+  open and rename it. Every folder on the list is a **confirmed folder**: its
+  owner allowed it after a warning, or it was listed before there was one.
+- **broad folder**: a folder likely to hold personal files, downloaded
+  projects or other disks, like a home folder or a disk. Allowing one takes
+  an extra step. The list of them can't catch everything.
+- **subfolder**: any real folder inside a folder, however deep (never a
+  symlink). It has no identifier, because its name can be anything.
+- **place**: where to list or start: a folder and the subfolders down to it.
+- **loading ahead**: the page listing one layer more than it shows, so the
+  next click shows at once.
 - **session**: a Claude Code conversation that `talos` runs in a folder,
   headless. Its state, as its stream says, is **starting**, **ready** (`idle`
   in code), **working**, or **needs you** (a permission question to answer,
@@ -165,7 +176,8 @@ something.
 - **request id**: the id a page gives each thing it asks a session to do, so a
   refusal is shown on that page only (and a refused message's waiting copy
   goes). The server gives the machine an id of its own in its place.
-- **folder check**: the program's rule for which folders a session may start in.
+- **folder check**: the program's rule for which folders a session may start
+  in. It also makes sure the folder is there, and gives a reason if not.
 - **kind** and **asked-for turn** belong to the module: any program passes its
   own kinds in, not only talos.
 - **check script**: the one script inside a module that typechecks it and runs
@@ -222,6 +234,8 @@ Only the separator changes.
 | `talos:machines:work-mac` + ping          | the row's ping button       | `talos machines work-mac ping` (page only, for now) |
 | `talos:folders`                           | `/folders`                  | `talos folders`                              |
 | `talos:machines:atlas:sessions:fix-login` | `/sessions/atlas/fix-login` | `talos sessions fix-login attach` (on atlas) |
+| `talos:machines:atlas:folders:code`       | `/folders/atlas/code`       | `talos folders` (on atlas)                   |
+| none: subfolders have no identifier       | `/folders/atlas/code/apps/web` | `talos sessions start ~/code/apps/web` (on atlas) |
 | `talos:settings`                          | `/settings`                 | `talos settings` (page only, for now)        |
 
 Actions (`ping`, `add`, `remove`, `rename`, `attach`) come after the thing they act on.

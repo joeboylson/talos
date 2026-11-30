@@ -15,6 +15,13 @@
 // - "long": a turn that works for 3 s, unless talos interrupts it.
 // - "wake-later": a turn, then at once one Claude Code starts on its own (like
 //   a background task's notice), which runs for a second.
+// - "fill 90000": says its conversation now holds that many tokens, of 100,000.
+//   "fill-long 90000": says so as it starts, then works for 8 s, a line of text
+//   every half second, unless talos interrupts it.
+// - "/clear": clears the conversation, back to 10,000 tokens. In a folder
+//   named unclearing… it doesn't.
+// - the handoff request: gives its note. In a folder named failing… that turn
+//   ends on an error instead, and in one named slow-note… it takes 2 s.
 // - "go-compact": a question, then Claude Code compacting the conversation.
 // Anything else is a message it answers by ending its turn.
 // A message that arrives while a turn runs joins it, as in Claude Code: it's
@@ -33,6 +40,10 @@ import { callTalosTool, linkLikeTheMod, mayCallTool } from "./fake-mod";
 
 // fake-runner.ts gives the status kind this request.
 const STATUS_REQUEST = "please send status";
+const HANDOFF_REQUEST = "please write your handoff";
+const FRESH_TOKENS = 10_000;
+const MAX_TOKENS = 100_000;
+let tokens = FRESH_TOKENS;
 const folderName = basename(process.cwd());
 const isFolder = (prefix: string) => folderName.startsWith(prefix);
 const transcriptFile = join(process.cwd(), "transcript.jsonl");
@@ -100,6 +111,26 @@ const runTurnSteps = async (text: string): Promise<boolean> => {
   if (text === "go-prompt") await callTool("mcp__talos__ask_question", { question: "Which one?", choices: ["A", "B"] });
   if (text === "slow-prompt") await Bun.sleep(300);
   if (text === "prompt" || text === "go-prompt" || text === "slow-prompt") saveText((await askPermission(`perm-${++toolCount}`)) ? "APPROVED" : "REFUSED");
+  const filled = /^fill(-long)? (\d+)$/.exec(text);
+  if (filled) tokens = Number(filled[2]);
+  if (text === HANDOFF_REQUEST) {
+    if (isFolder("slow-note")) await Bun.sleep(2000);
+    if (isFolder("failing")) return true;
+    await callTool("mcp__talos__save_handoff", { text: `# Note at ${tokens}` });
+  }
+  if (filled?.[1]) {
+    const interrupted = new Promise<boolean>((resolve) => (interruptTurn = () => resolve(true)));
+    const steps = async () => {
+      for (let step = 0; step < 16; step += 1) {
+        saveText(`step ${step}`);
+        await Bun.sleep(500);
+      }
+      return false;
+    };
+    const isInterrupted = await Promise.race([steps(), interrupted]);
+    interruptTurn = null;
+    if (isInterrupted) return true;
+  }
   if (text === "deaf") await Bun.sleep(1000);
   if (text === "long") {
     const isInterrupted = await Promise.race([Bun.sleep(3000).then(() => false), new Promise<boolean>((resolve) => (interruptTurn = () => resolve(true)))]);
@@ -121,6 +152,16 @@ let messagesNotStarted = 0;
 const runTurn = async (text: string, content: unknown) => {
   messagesNotStarted -= 1;
   isTurnRunning = true;
+  // Claude Code runs it itself: no message comes back, and no model runs.
+  if (text === "/clear") {
+    if (!isFolder("unclearing")) {
+      tokens = FRESH_TOKENS;
+      emit({ type: "conversation_reset", new_conversation_id: crypto.randomUUID(), trigger: "clear" });
+    }
+    endTurn();
+    isTurnRunning = false;
+    return;
+  }
   emit({ type: "user", isReplay: true, parent_tool_use_id: null, message: { role: "user", content } });
   const isError = await runTurnSteps(text);
   if (!isError) saveText("done");
@@ -155,6 +196,10 @@ let takeStartAnswer: (answer: () => void) => void = () => {};
 const startAnswer = new Promise<() => void>((resolve) => (takeStartAnswer = resolve));
 const onControlRequest = (requestId: string, request: Record<string, unknown>) => {
   const answer = () => process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: requestId, response: {} } })}\n`);
+  if (request.subtype === "get_context_usage") {
+    const response = { totalTokens: tokens, rawMaxTokens: MAX_TOKENS };
+    return void process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: requestId, response } })}\n`);
+  }
   if (request.subtype === "initialize") return takeStartAnswer(answer);
   if (request.subtype === "interrupt") interruptTurn?.();
   answer();

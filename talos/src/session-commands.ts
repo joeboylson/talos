@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
-import { ENV_KEYS, buildIdentifier, deepestFolderFor, pickUniqueName, requireEnv, toIdentifierName, type Folder } from "talos-shared";
+import { ENV_KEYS, buildIdentifier, contextPercent, deepestFolderFor, pickUniqueName, requireEnv, toIdentifierName, type Folder } from "talos-shared";
 import { cliError, formatTable, type Flags } from "./cli";
 import { isLoopCommand, type SessionCommand } from "./commands";
 import { removeLoop, runLoopCommand } from "./loops";
@@ -9,6 +9,7 @@ import { readCredentials } from "./credentials";
 import { readFolders } from "./folders";
 import { askChoice } from "./ask";
 import { addFolderAt, realFolderPath, resolveFolderPath } from "./folder-commands";
+import { runHandoffSettings } from "./handoff-commands";
 import { openPage, pageAddress } from "./machine-commands";
 import { quoteForShell, showPath } from "./show-path";
 import { connectToSessions, type Result, type SessionSummary } from "./talos-sessions";
@@ -34,8 +35,14 @@ const listSessions = async (flags: Flags): Promise<void> => {
   if (flags.json) return console.log(JSON.stringify(list, null, 2));
   if (list.length === 0) return console.error("talos: no sessions (talos sessions start <folder>)");
   // Escaped when piped too: a path is the last column, and a tab or line break in one would split its row.
-  const rows = list.map(({ sessionName, folderName, state, path }) => [sessionName, folderName, state === "idle" ? "ready" : state, showPath(path)]);
-  console.log(formatTable(["session", "folder", "state", "path"], rows, process.stdout.isTTY === true));
+  const rows = list.map(({ sessionName, folderName, state, context, path }) => [
+    sessionName,
+    folderName,
+    state === "idle" ? "ready" : state,
+    context ? `${contextPercent(context)}%` : "-",
+    showPath(path),
+  ]);
+  console.log(formatTable(["session", "folder", "state", "context", "path"], rows, process.stdout.isTTY === true));
 };
 
 // Where a start goes: a folder by its name, or the deepest of this machine's
@@ -128,6 +135,7 @@ export const runSessionCommand = async (command: SessionCommand, flags: Flags): 
     return runLoopCommand(command, flags, isSessionRunning);
   }
   if (command.name === "sessions-list") return listSessions(flags);
+  if (command.name === "sessions-handoff-settings") return runHandoffSettings(sessions, flags);
   if (command.name === "sessions-start") return startSession(command.folder, flags);
   if (command.name === "sessions-send") return sendMessage(command.sessionName, command.text);
   if (command.name === "sessions-attach") return attach(command.sessionName);
@@ -135,6 +143,10 @@ export const runSessionCommand = async (command: SessionCommand, flags: Flags): 
   if (!(await sessions.isRunning())) {
     if (command.name === "runner-stop") return console.error("talos: the session runner isn't running");
     throw cliError(`there's no session ${command.sessionName}`, "talos sessions");
+  }
+  if (command.name === "sessions-handoff") {
+    succeedOrFail(await sessions.handOff(command.sessionName), "talos sessions");
+    return console.log(`${command.sessionName} will hand off`);
   }
   if (command.name === "sessions-stop") {
     succeedOrFail(await sessions.stop(command.sessionName), "talos sessions");

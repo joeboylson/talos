@@ -262,6 +262,9 @@ export const runConnect = async (): Promise<void> => {
     if (message.type === "list-subfolders") return sendSubfolders(message);
     if (message.type === "start-session") return startSession(message);
     if (message.type === "interrupt-session") return reportRefusal(await sessions.interrupt(message.sessionName), message.requestId);
+    if (message.type === "hand-off-session") return reportRefusal(await sessions.handOff(message.sessionName), message.requestId);
+    if (message.type === "set-handoff-settings") return reportRefusal(await sessions.setHandoffSettings(message.settings), message.requestId);
+    if (message.type === "send-waiting-now") return reportRefusal(await sessions.sendNow(message.sessionName, message.messageId), message.requestId);
     if (message.type === "answer-permission") {
       const { sessionName, toolUseId, isAllowed, requestId } = message;
       return reportRefusal(await sessions.answerPermission(sessionName, toolUseId, isAllowed), requestId);

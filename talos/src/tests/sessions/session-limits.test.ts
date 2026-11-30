@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { LIMITS, SESSION_STATES, isIdentifierName as sharedIsIdentifierName, readSessionEntries as sharedReadSessionEntries, readSessionList as sharedReadSessionList } from "talos-shared";
-import { COPIED_LIMITS, isIdentifierName, readSessionEntries, readSessionList } from "../../talos-sessions";
+import { LIMITS, SESSION_STATES, isIdentifierName as sharedIsIdentifierName, readHandoffSettings as sharedReadHandoffSettings, readSessionEntries as sharedReadSessionEntries, readSessionList as sharedReadSessionList } from "talos-shared";
+import { COPIED_LIMITS, isIdentifierName, readHandoffSettings, readSessionEntries, readSessionList } from "../../talos-sessions";
 
 // talos-sessions can't import talos-shared, so it keeps copies of what both
 // check. These fail if a copy drifts from talos-shared's.
@@ -27,12 +27,29 @@ describe("talos-sessions' copies of talos-shared's rules", () => {
     expect(readSessionEntries(entries) as unknown).toEqual(sharedReadSessionEntries(entries));
   });
 
+  const settings = { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" };
+  const HANDOFF_SETTINGS = [
+    settings,
+    { ...settings, extra: 1 },
+    { ...settings, isAuto: "yes" },
+    { ...settings, timing: "now" },
+    ...[0, 1, 1.5, 80, 81, 95, 96].flatMap((warnPercent) => [{ ...settings, warnPercent }, { ...settings, warnPercent, isAuto: false }]),
+    ...[19, 20, 59, 95, 96].map((autoPercent) => ({ ...settings, autoPercent })),
+    null,
+  ];
   const summaryOf = (fields: object) => ({ sessionName: "s", folderName: "f", path: "/f", asks: {}, openOutputs: [], ...fields });
   const sessionLists = [
     [...SESSION_STATES, "made-up"].map((state) => summaryOf({ state })),
     [summaryOf({ state: "idle", link: "linked" }), summaryOf({ state: "idle", link: "lost" }), summaryOf({ state: "idle", link: "made-up" })],
     [summaryOf({ state: "working", isSelfStarted: true }), summaryOf({ state: "working", isSelfStarted: "yes" }), summaryOf({ state: "idle", isTurnOver: false })],
+    [{ usedTokens: 5, maxTokens: 10 }, { usedTokens: -1, maxTokens: 10 }, { usedTokens: 1, maxTokens: 0 }, { usedTokens: 1.5, maxTokens: 10 }, "5", null].map((context) => summaryOf({ state: "idle", context })),
+    ["wanted", "writing", "clearing", "made-up", 5].map((handoff) => summaryOf({ state: "idle", handoff })),
+    HANDOFF_SETTINGS.map((handoffSettings) => summaryOf({ state: "idle", handoffSettings })),
+    [[{ id: "w", text: "hi", extra: 1 }], ["old"], [{ id: "w" }]].map((waitingMessages) => summaryOf({ state: "idle", waitingMessages })),
   ];
+  test.each(HANDOFF_SETTINGS.map((settings) => [settings]))("the handoff settings check agrees on %p", (settings) => {
+    expect(readHandoffSettings(settings)).toEqual(sharedReadHandoffSettings(settings));
+  });
   test.each(sessionLists.map((list) => [list]))("the session list check agrees on %#", (list) => {
     const read = readSessionList(list);
     // Two readers that both dropped everything would agree too.

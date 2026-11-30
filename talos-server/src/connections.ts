@@ -435,6 +435,12 @@ export const createConnections = (
     const report = reportsByMachineId.get(message.machineId);
     if (!machineSocket || !isOwnMachine || !report) return sendProblem("That machine isn't connected");
     const machineName = machineSocket.data.role === "machine" ? machineSocket.data.machineName : "";
+    // The whole machine's, so it names no session.
+    if (message.type === "set-handoff-settings") {
+      log.event(`${displayName} changed when sessions hand off on "${machineName}"`);
+      return machineSocket.send(encode<ServerToMachine>({ type: "set-handoff-settings", settings: message.settings, ...forwarded() }));
+    }
+
     const sessionNames = (report.sessions ?? []).map((session) => session.sessionName);
 
     if (!sessionNames.includes(message.sessionName)) return sendProblem("That session isn't running");
@@ -453,6 +459,17 @@ export const createConnections = (
     if (message.type === "interrupt-session") {
       log.event(`${displayName} interrupted session "${message.sessionName}" on "${machineName}"`);
       return machineSocket.send(encode<ServerToMachine>({ type: "interrupt-session", sessionName: message.sessionName, ...forwarded() }));
+    }
+
+    if (message.type === "hand-off-session") {
+      log.event(`${displayName} handed off session "${message.sessionName}" on "${machineName}"`);
+      return machineSocket.send(encode<ServerToMachine>({ type: "hand-off-session", sessionName: message.sessionName, ...forwarded() }));
+    }
+
+    if (message.type === "send-waiting-now") {
+      const { sessionName, messageId } = message;
+      log.event(`${displayName} sent a waiting message now in session "${sessionName}" on "${machineName}"`);
+      return machineSocket.send(encode<ServerToMachine>({ type: "send-waiting-now", sessionName, messageId, ...forwarded() }));
     }
 
     if (message.type === "ask-for-output") {

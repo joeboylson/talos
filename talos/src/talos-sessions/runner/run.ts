@@ -21,6 +21,7 @@ import { pinClaudeCode } from "../claude/pinned-claude";
 import { checkLinkSilence, linkServeOptions } from "./link-server";
 import { snapshotMod } from "./mod-snapshot";
 import { controlServeOptions, stopRunner } from "./control-server";
+import { checkHandoffs, loadHandoffSettings } from "./handoff";
 import { log, paths, useRunnerInputs, type RunnerInputs } from "./inputs";
 import { applyLaneEvent } from "./session-state";
 import { heldSessions, runnerState } from "./store";
@@ -137,6 +138,9 @@ const pinClaudeCodeOrRefuse = (pinnedFolder: string): readonly string[] => {
 
 export const runSessionRunner = async (inputs: RunnerInputs): Promise<void> => {
   checkCatalog({ kinds: inputs.kinds, proseTurn: inputs.proseTurn });
+  if (inputs.handoff && !inputs.kinds.some(({ kind, requestText }) => kind === inputs.handoff?.kind && requestText)) {
+    throw new Error(`handoff's kind, ${inputs.handoff.kind}, isn't one that's asked for`);
+  }
   useRunnerInputs(inputs);
   const { home, runnerSocket, linkSocket, runnerLock, modSnapshots, pinnedClaudeCode } = paths();
   await claimHome(home);
@@ -144,6 +148,7 @@ export const runSessionRunner = async (inputs: RunnerInputs): Promise<void> => {
     log.event("runner: another session runner holds this home; leaving it be");
     process.exit(0);
   }
+  loadHandoffSettings();
   await endLeftSessionGroups(paths().sessionGroups);
   // Tests pass their own Claude Code (a stand-in), which isn't pinned.
   if (!inputs.claudeCommand) useRunnerInputs({ ...inputs, claudeCommand: pinClaudeCodeOrRefuse(pinnedClaudeCode) });
@@ -159,6 +164,7 @@ export const runSessionRunner = async (inputs: RunnerInputs): Promise<void> => {
   setInterval(() => {
     if (!holdsLock(runnerLock)) return void stopRunner();
     [...heldSessions.keys()].forEach((sessionName) => applyLaneEvent(sessionName, { type: "tick" }));
+    checkHandoffs();
   }, ASK_CHECK_MS);
   log.event(`runner: listening on ${runnerSocket}`);
 };

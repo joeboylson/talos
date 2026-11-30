@@ -6,7 +6,8 @@ import { stepLane, type LaneEvent, type LaneReply, type LaneStep } from "../lane
 import { placeOutputs, stepOutputs, type CallPlace, type Outputs, type OutputsEvent, type TakenOutput } from "../lanes/outputs";
 import { SESSION_LIMITS } from "../limits";
 import { keptHeld, nextToSend, readAnswer, type HeldAnswer } from "../lanes/held";
-import { catalog, log } from "./inputs";
+import { cancelHandoff, stepHandoff, takeNote } from "./handoff";
+import { catalog, handoffInput, log } from "./inputs";
 import { noSuchSession, refuse } from "./refuse";
 import { broadcast, broadcastSessions, heldSessions, updateHeldSession, type HeldSession, type WaitingMessage } from "./store";
 import { giveBackWaitingMessages, refuseLinkLost, setWaitingMessages } from "./messages";
@@ -15,8 +16,9 @@ import { writeLine, writeMessage } from "./submit";
 import { showPermissionAsks } from "./stream";
 
 // The summary shows each ask's state and latest answer, and the open outputs.
+// A handoff's note stays out of it: it's the session's own, and can be long.
 const withAsk = (summary: SessionSummary, change: LaneStep["askChange"]): SessionSummary => {
-  if (!change) return summary;
+  if (!change || change.kind === handoffInput()?.kind) return summary;
   const { kind, state, atMs, latest } = change;
   const kept = summary.asks[kind]?.latest;
   const ask = { state, atMs, ...((latest ?? kept) && { latest: latest ?? kept }) };
@@ -60,10 +62,10 @@ const saveSession = (sessionName: string, session: HeldSession, changes: Partial
 // else goes in until that turn's result. isPerson: the person's own words,
 // whose turn counts toward a question's one turn; talos's own (a request, an
 // answer) don't. False once Claude Code has closed its input.
-const writeTurn = (sessionName: string, session: HeldSession, text: string, images: WaitingMessage["images"], isPerson: boolean): boolean => {
+export const writeTurn = (sessionName: string, session: HeldSession, text: string, images: WaitingMessage["images"], isPerson: boolean): boolean => {
   const current = heldSessions.get(sessionName);
   if (current?.heldId !== session.heldId || !writeMessage(current, text, images)) return false;
-  updateHeldSession(sessionName, session.heldId, { isTurnOver: false });
+  updateHeldSession(sessionName, session.heldId, { isTurnOver: false, hasConversation: true, ...(isPerson && { isAutoHandoffPaused: false }) });
   applyOutputsEvent(sessionName, { type: "turn-started", isPersonTurn: isPerson });
   setSessionState(sessionName, "working", false);
   return true;
@@ -78,6 +80,8 @@ const notify = (sessionName: string, dropped: readonly HeldAnswer[]): void => {
 // says (an output taken, an ask's change, a request to send) and return the
 // mod's answer.
 export const applyLaneEvent = (sessionName: string, event: LaneEvent): LaneReply => {
+  // Before the session is read below, so it isn't saved over.
+  if (event.type === "taken" && event.output.kind === handoffInput()?.kind) takeNote(sessionName, event.output.fields);
   const session = heldSessions.get(sessionName);
   if (!session) return null;
   const nowMs = steadyNow();
@@ -127,7 +131,7 @@ export const setSessionState = (sessionName: string, state: SessionState, isTurn
 // Messages sent while it started wait for the start.
 const hasWaitingMessages = (session: HeldSession): boolean => session.queuedMessages.length > 0 && session.summary.state !== "starting";
 const isWaitingToSettle = (session: HeldSession | undefined): boolean =>
-  session !== undefined && (session.lane.stage === "queued" || session.lane.stage === "answered" || session.heldAnswers.length > 0 || hasWaitingMessages(session));
+  session !== undefined && (session.handoff !== null || session.lane.stage === "queued" || session.lane.stage === "answered" || session.heldAnswers.length > 0 || hasWaitingMessages(session));
 
 // The person's oldest waiting message goes in first, in their own words: it
 // ends any ask, and the session works on it.
@@ -140,12 +144,13 @@ const submitWaitingMessage = (sessionName: string, session: HeldSession): void =
   applyLaneEvent(sessionName, { type: "person-sent" });
 };
 
-// Once the turn is over: a waiting message, else a finished asked-for turn
-// ends, then the oldest of a queued ask and the held answers goes in. One per
-// turn: what goes in starts a turn, and the next goes in once that one is over.
+// Once the turn is over, a handoff under way moves on. Otherwise a waiting
+// message goes in. With none, a finished asked-for turn ends, then the oldest
+// of a queued ask and the held answers goes in. One per turn: what goes in
+// starts a turn, and the next goes in once that one is over.
 const sendNextWhenSettled = (sessionName: string): void => {
   const session = heldSessions.get(sessionName);
-  if (!session) return;
+  if (!session || stepHandoff(sessionName, session)) return;
   if (hasWaitingMessages(session)) return submitWaitingMessage(sessionName, session);
   if (session.lane.stage === "answered") applyLaneEvent(sessionName, { type: "settled" });
   const current = heldSessions.get(sessionName);
@@ -180,7 +185,7 @@ export const sendWhenSettled = (sessionName: string): void => {
 export const askForOutput = (sessionName: string, kind: unknown): Response => {
   // A malformed request is turned down before anything is looked up, so it
   // always throws for the caller, whatever session it names.
-  if (typeof kind !== "string" || !findKind(catalog(), kind)?.requestText) return new Response("expected a kind that can be asked for", { status: 400 });
+  if (typeof kind !== "string" || !findKind(catalog(), kind)?.requestText || kind === handoffInput()?.kind) return new Response("expected a kind that can be asked for", { status: 400 });
   const session = heldSessions.get(sessionName);
   if (!session) return noSuchSession(sessionName);
   if (session.lane.stage !== "none") return refuse("already-asking", "It's already being asked for something");
@@ -208,7 +213,28 @@ export const interruptSession = (sessionName: string): Response => {
   if (session.isTurnOver) return refuse("not-running", "It isn't working on anything");
   if (!writeLine(session, interruptLine(crypto.randomUUID()))) return noSuchSession(sessionName);
   updateHeldSession(sessionName, session.heldId, { isInterrupting: true });
+  cancelHandoff(sessionName);
   giveBackWaitingMessages(sessionName);
+  return new Response(null, { status: 204 });
+};
+
+// Stops the running turn so this waiting message goes in next. The others
+// still wait, after it. Checked by its id first: if it already went in, the
+// turn running now may be its own, so nothing is stopped.
+export const sendWaitingNow = (sessionName: string, messageId: unknown): Response => {
+  if (typeof messageId !== "string") return new Response("expected a messageId", { status: 400 });
+  const session = heldSessions.get(sessionName);
+  if (!session) return noSuchSession(sessionName);
+  const chosen = session.queuedMessages.find(({ id }) => id === messageId);
+  if (!chosen) return refuse("closed", "That message isn't waiting any more");
+  // One starting has no turn to stop, one interrupt is enough for a turn, and a
+  // handoff's own turns have to finish: the message goes in after.
+  const isHandingOff = session.handoff !== null && session.handoff.stage !== "wanted";
+  const shouldInterrupt = !isHandingOff && !session.isTurnOver && !session.isInterrupting && session.summary.state !== "starting";
+  if (shouldInterrupt && !writeLine(session, interruptLine(crypto.randomUUID()))) return noSuchSession(sessionName);
+  setWaitingMessages(sessionName, session, [chosen, ...session.queuedMessages.filter((message) => message !== chosen)]);
+  if (shouldInterrupt) updateHeldSession(sessionName, session.heldId, { isInterrupting: true });
+  sendWhenSettled(sessionName);
   return new Response(null, { status: 204 });
 };
 

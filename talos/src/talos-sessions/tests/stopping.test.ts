@@ -287,7 +287,7 @@ test(
     expect((await stateOf())?.isTurnOver).toBe(false);
     // What's sent waits: nothing goes in before Claude Code says it's ready.
     expect(await calls.send("mute", "and again")).toEqual({ ok: true });
-    expect((await stateOf())?.waitingMessages).toEqual(["sent while starting", "and again"]);
+    expect((await stateOf())?.waitingMessages?.map(({ text }) => text)).toEqual(["sent while starting", "and again"]);
     await calls.stopRunner();
   },
   20_000,

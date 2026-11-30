@@ -58,12 +58,16 @@ Each block below is listed as what goes in → what comes out.
   - In, when the session runner starts: its home (the folder it keeps its own
     files in), a folder check (it must make sure the folder is there, since
     the runner never looks, and answer within a time limit of its own), a logger, the kinds of output the program
-    defines, and what a prose turn may send. Tests can also set the command it
+    defines, what a prose turn may send, and (if sessions hand off) which
+    kind is the handoff note, the note to save from it, and the message that
+    has a cleared session pick up, which mustn't hold any of the note. Tests can also set the command it
     runs as Claude; otherwise it runs the pinned Claude Code, headless (no
     terminal: JSON lines on its input and output).
   - In, through its plain calls (`connectToSessions({ home, runnerScript })`):
     start a session in a folder, send it a message with any images (one per
-    turn, waiting while a turn runs), interrupt its turn, answer a
+    turn, waiting while a turn runs), send a waiting one now by its id (it
+    stops the turn and goes in next), hand it off, read and set when
+    sessions hand off, interrupt its turn, answer a
     permission question it waits on (allow or deny), stop it, ask it for a
     kind of output, answer an open output by its id, list the sessions,
     follow events, and start, check or stop the session runner itself.
@@ -72,7 +76,8 @@ Each block below is listed as what goes in → what comes out.
     turn was started by Claude Code on its own, its asks
     (state and latest answer per kind), its open outputs, its conversation as
     entries in conversation order (outputs and dropped markers included),
-    its waiting messages, the permission questions it waits on (each with
+    how full its conversation is and how far a handoff has got, the handoff
+    settings, its waiting messages (each with its id), the permission questions it waits on (each with
     its tool and what it would do), notices like a dropped answer, and each
     waiting message given back (with the request id it was sent with) when
     an interrupt means it won't go in.
@@ -80,19 +85,20 @@ Each block below is listed as what goes in → what comes out.
     `folder-not-allowed`, `folder-missing`, `folder-unreadable`,
     `folder-slow`, `folder-busy` and `folder-failed` (the folder check's own
     reasons), `already-asking`,
-    `closed` (that question has closed), `not-a-choice`, `not-sendable` (a
+    `closed` (that question has closed, or that message isn't waiting any more), `not-a-choice`, `not-sendable` (a
     choice that would act as a command), `too-many-waiting` (it already has
     as many messages waiting for their turn as it takes), `link-lost` (its
     mod is gone, so asks can't work) and `no-claude-code` (the machine hasn't the
     one Claude Code version talos runs) and `not-running` (an interrupt with
-    no turn running). A malformed
+    no turn running) and `not-now` (it can't hand off yet). A malformed
     request, or a session runner that can't be reached, throws instead.
   - Its home holds: `runner.sock` (the plain calls) and `runner-link.sock`
     (the sessions' mods),
     `mod/<hash>/` (the mod's snapshot), `claude-code/<version>/claude` (the
     pinned Claude Code, a hard link to the installer's copy), `runner.lock` (the one runner holding the home),
     `runner.log` (moved to `runner.log.1` past 10 MB when a runner starts),
-    `quarantine.log` (dropped items' data) and `session-groups.json` (what a runner that dies outright leaves to end).
+    `quarantine.log` (dropped items' data), `handoff.json` (the handoff
+    settings), `handoffs/<session>/` (each session's newest 50 notes) and `session-groups.json` (what a runner that dies outright leaves to end).
   - Holds: the session runner, the mod (`mod/`, run inside every session's
     Claude Code, with its own tests under Claude Code's kit; it gives the
     session talos's tools, asks the runner about each tool call and Stop,

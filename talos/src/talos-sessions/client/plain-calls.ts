@@ -2,6 +2,7 @@
 // runner. Each call that can be turned down gives back a result; a malformed
 // request, or a session runner that can't be reached or answers nonsense,
 // throws, so neither is ever mistaken for a refusal.
+import { readHandoffSettings, type HandoffSettings } from "../handoff-settings";
 import type { SentImage, SessionSummary } from "../shapes";
 import { readSessionList } from "../shapes";
 import { parseJsonOrNull } from "../json";
@@ -43,6 +44,13 @@ export const connectToSessions = ({ home, runnerScript }: { home: string; runner
     return list;
   };
 
+  const handoffSettings = async (): Promise<HandoffSettings> => {
+    const response = await runnerFetch(home, RUNNER_ROUTES.handoffSettings, {});
+    const settings = response.ok ? readHandoffSettings(await response.json()) : null;
+    if (!settings) throw new Error(`the session runner sent unreadable handoff settings (${response.status})`);
+    return settings;
+  };
+
   return {
     isRunning: () => isRunnerRunning(home),
     ensureRunning: () => ensureRunnerRunning(home, runnerScript),
@@ -50,6 +58,13 @@ export const connectToSessions = ({ home, runnerScript }: { home: string; runner
     // requestId: given back with the message if it's returned (message-returned).
     send: (sessionName: string, text: string, images: SentImage[] = [], requestId?: string) =>
       post(sessionRoute(sessionName, "send"), { text, images, ...(requestId && { requestId }) }),
+    // Stops the running turn and sends this waiting message next (its id from
+    // the session's waitingMessages). The others still wait.
+    sendNow: (sessionName: string, messageId: string) => post(sessionRoute(sessionName, "send-now"), { messageId }),
+    // Writes a note, clears the conversation and picks up from the note.
+    handOff: (sessionName: string) => post(sessionRoute(sessionName, "hand-off"), {}),
+    setHandoffSettings: (settings: HandoffSettings) => post(RUNNER_ROUTES.handoffSettings, settings),
+    handoffSettings,
     interrupt: (sessionName: string) => post(sessionRoute(sessionName, "interrupt"), {}),
     // Answers a permission question the session waits on (its id from the
     // session's permissionAsks).

@@ -23,6 +23,11 @@ export const COPIED_LIMITS = {
   maxOutputFieldsBytes: 8 * 1024,
   // Messages waiting for their session's turn to be over; the summary lists them.
   maxQueuedMessages: 20,
+  // Handing off, as percents of a conversation's most tokens. The automatic
+  // limit has a floor, since a fresh conversation is never empty.
+  minWarnPercent: 1,
+  minAutoPercent: 20,
+  maxHandoffPercent: 95,
 } as const;
 const LIMITS = COPIED_LIMITS;
 
@@ -66,6 +71,12 @@ export const SESSION_LIMITS = {
   // enough for real work, short enough that a session stuck waiting on the person
   // doesn't block asks for good.
   queuedAskTimeoutMs: 30 * 60_000,
+  // How often a working session is asked how full its conversation is.
+  contextCheckMs: 5_000,
+  // A long conversation can take minutes to sum up. Clearing one is quick.
+  handoffNoteTimeoutMs: 10 * 60_000,
+  handoffClearTimeoutMs: 60_000,
+  maxHandoffNotesKept: 50,
   // A post from a session's mod is parsed on the runner's one thread, so it's
   // capped: a prompt's text or a tool call's input is the big part.
   maxLinkBodyBytes: 4 * 1024 * 1024,

@@ -37,8 +37,8 @@ else
 endif
 
 # Checks talos-sessions with real Claude Code sessions, in a throwaway talos
-# folder: statuses, decisions and answers, permission prompts, and what a
-# hostile session can try. Costs real Claude turns, so it isn't part of test.
+# folder: statuses, decisions and answers, permission prompts, send now,
+# handoffs, and what a hostile session can try. Costs real Claude turns, so it isn't part of test.
 live-sessions: node_modules
 	bun dev/sessions/live.ts
 

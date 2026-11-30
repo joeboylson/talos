@@ -1,7 +1,9 @@
 // The session runner's state: the sessions it holds, one record each, and who is
 // listening for events. Every other runner file reads and changes sessions here.
 import type { Subprocess } from "bun";
-import type { SentImage, SessionEntry, SessionSummary } from "../shapes";
+import type { HandoffStage, SentImage, SessionEntry, SessionSummary } from "../shapes";
+import { DEFAULT_HANDOFF_SETTINGS } from "../handoff-settings";
+import { handoffInput } from "./inputs";
 import { createCoalescer } from "../coalescer";
 import { encodeRunnerEvent, type RunnerEvent } from "../client/runner-protocol";
 import type { Lane } from "../lanes/lane";
@@ -12,8 +14,19 @@ import { SESSION_LIMITS } from "../limits";
 export type ToolEntry = Extract<SessionEntry, { kind: "tool" }>;
 
 // A message from the page waiting for the turn to be over: its text and
-// images, and the page's request id, to give it back by.
-export type WaitingMessage = { text: string; images: readonly SentImage[]; requestId?: string };
+// images, its own id, and the page's request id, to give it back by.
+export type WaitingMessage = { id: string; text: string; images: readonly SentImage[]; requestId?: string };
+
+// A handoff under way (see handoff.ts). fields: the note the session gave.
+// notePath: where it was saved. hasReset: its conversation has been cleared.
+export type Handoff = {
+  stage: HandoffStage;
+  isAutomatic: boolean;
+  sinceMs: number;
+  fields?: Record<string, unknown>;
+  notePath?: string;
+  hasReset?: boolean;
+};
 
 // A permission question Claude Code put on its stream, waiting for an answer:
 // the stream's request, the tool call it's about, and a line saying what the
@@ -61,6 +74,15 @@ export type HeldSession = {
   isTurnOver: boolean;
   // talos interrupted the running turn: its end doesn't close a question.
   isInterrupting: boolean;
+  handoff: Handoff | null;
+  // The last one failed or was stopped: none starts by itself until the
+  // person's next message.
+  isAutoHandoffPaused: boolean;
+  // Anything has gone in since it started or was last cleared, and how full
+  // the conversation was then (null until it's known).
+  hasConversation: boolean;
+  freshTokens: number | null;
+  contextAskedAtMs: number;
 };
 
 export const heldSessions = new Map<string, HeldSession>();
@@ -72,7 +94,7 @@ export const startingSessions = new Map<string, Promise<Response>>();
 // Why no session can start, if none can: no tested Claude Code to run.
 // The Claude Code version a session's mod must report, when the runner runs
 // the pinned copy (a test's stand-in reports its own).
-export const runnerState = { isStopping: false, modSnapshotFolder: "", cannotStartWhy: null as string | null, expectedClaudeVersion: null as string | null };
+export const runnerState = { handoffSettings: DEFAULT_HANDOFF_SETTINGS, isStopping: false, modSnapshotFolder: "", cannotStartWhy: null as string | null, expectedClaudeVersion: null as string | null };
 
 // Changes a held session only while it's the same instance (same heldId),
 // so a loop or read left over from a session that ended never touches a new
@@ -82,7 +104,7 @@ export const updateHeldSession = (sessionName: string, token: string, change: Pa
   if (session?.heldId === token) heldSessions.set(sessionName, { ...session, ...change });
 };
 
-export const listSessions = (): SessionSummary[] => [...heldSessions.values()].map((session) => session.summary);
+export const listSessions = (): SessionSummary[] => [...heldSessions.values()].map(({ summary }) => (handoffInput() ? { ...summary, handoffSettings: runnerState.handoffSettings } : summary));
 
 // Sends a chunk to every listener, cutting off one too far behind (it stopped
 // reading), so the session runner never holds an unbounded backlog for it.

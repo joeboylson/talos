@@ -9,7 +9,7 @@ const sessionRow = { machineId: "m1", machineName: "atlas", sessionName: "web", 
 test("what the person couldn't do in a session is shown in it", () => {
   const html = renderToStaticMarkup(
     <TooltipProvider>
-      <SessionView sessionRow={sessionRow} isLoading={false} draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onAnswerPermission={() => {}} onReturnedTaken={() => {}} notice="atlas: That question closed" />
+      <SessionView sessionRow={sessionRow} isLoading={false} draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onAnswerPermission={() => {}} onReturnedTaken={() => {}} notice="atlas: That question closed" />
     </TooltipProvider>,
   );
   expect(html).toContain("atlas: That question closed");
@@ -27,7 +27,7 @@ const viewOf = (row: Partial<SessionRow>, waitingPrompts: { text: string; imageP
         waitingPrompts={waitingPrompts}
         onSend={() => true}
         onAnswer={() => {}}
-        onInterrupt={() => {}}
+        onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}}
         onAnswerPermission={() => {}}
         onReturnedTaken={() => {}}
         notice={null}
@@ -49,7 +49,7 @@ test("a running turn can be interrupted, a permission prompt's included; a ready
 });
 
 test("messages waiting from other pages show, and this page's own show once", () => {
-  const html = viewOf({ state: "working", waitingMessages: ["from my phone", "from here"] }, [{ text: "from here", imagePreviewUrls: [] }]);
+  const html = viewOf({ state: "working", waitingMessages: [{ id: "w1", text: "from my phone" }, { id: "w2", text: "from here" }] }, [{ text: "from here", imagePreviewUrls: [] }]);
   expect(html).toContain("from my phone");
   expect(html.split("from here").length - 1).toBe(1);
 });
@@ -73,8 +73,18 @@ test("an offline machine's session keeps its conversation, says Offline, and can
 test("while the machine list is still coming, a session isn't called missing", () => {
   const html = renderToStaticMarkup(
     <TooltipProvider>
-      <SessionView sessionRow={null} isLoading draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onAnswerPermission={() => {}} onReturnedTaken={() => {}} notice={null} />
+      <SessionView sessionRow={null} isLoading draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onAnswerPermission={() => {}} onReturnedTaken={() => {}} notice={null} />
     </TooltipProvider>,
   );
   expect(html).not.toContain("No such session");
+});
+
+test("each waiting message can be sent now while a turn runs; one still on its way, or offline, can't", () => {
+  const own = [{ text: "from here", imagePreviewUrls: [] }, { text: "on its way", imagePreviewUrls: [] }];
+  const waitingMessages = [{ id: "w1", text: "from my phone" }, { id: "w2", text: "from here" }];
+  const countIn = (html: string) => html.split("Send now").length - 1;
+  expect(countIn(viewOf({ state: "working", waitingMessages }, own))).toBe(2);
+  expect(countIn(viewOf({ state: "needs-you", isPromptShowing: true, waitingMessages }, own))).toBe(2);
+  expect(countIn(viewOf({ state: "idle", waitingMessages }, own))).toBe(0);
+  expect(countIn(viewOf({ state: "working", isMachineConnected: false, waitingMessages }, own))).toBe(0);
 });

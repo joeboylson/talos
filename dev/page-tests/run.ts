@@ -2,8 +2,8 @@
 // (no real talos, no Claude). Run with `make page-tests`, which starts and
 // stops the throwaway server. Each check gets a page of its own.
 import { chromium, type Page } from "playwright-core";
-import { LIMITS } from "../../talos-shared/src";
-import { DESKTOP, PHONE, SERVER, adminSession, connectMachine, pairMachine, type MadeUpAnswer, type MadeUpRequest } from "../screenshots/made-up";
+import { LIMITS, type HandoffSettings } from "../../talos-shared/src";
+import { DESKTOP, PHONE, SERVER, adminSession, connectMachine, pairMachine, type MadeUpAnswer, type MadeUpCommand, type MadeUpRequest } from "../screenshots/made-up";
 
 type ListRequest = Extract<MadeUpRequest, { type: "list-subfolders" }>;
 type StartRequest = Extract<MadeUpRequest, { type: "start-session" }>;
@@ -60,7 +60,14 @@ const answer: MadeUpAnswer = async (request) => {
 // Paired, but never connected, so the server doesn't know its folders.
 await pairMachine("sleeping");
 const atlasKey = await pairMachine("atlas");
-const connectAtlas = () => connectMachine(atlasKey, FOLDERS, [], [], answer);
+let commands: MadeUpCommand[] = [];
+let onCommand: (command: MadeUpCommand) => void = () => {};
+const sentNow = () => commands.flatMap((command) => (command.type === "send-waiting-now" ? [command.messageId] : []));
+const connectAtlas = () =>
+  connectMachine(atlasKey, FOLDERS, [], [], answer, (command) => {
+    commands.push(command);
+    onCommand(command);
+  });
 let machine = await connectAtlas();
 const reportSessions = (...sessionNames: string[]) =>
   machine.send(
@@ -795,10 +802,190 @@ const CHECKS: Check[] = [
       expectEqual(await page.getByText("sent from above", { exact: true }).count(), 1, "times it shows");
     },
   },
+  {
+    name: "a session's message box has the focus when it opens and after a click anywhere, but buttons and selected text keep theirs",
+    path: "/sessions",
+    run: async (page) => {
+      const isInBox = async () => (await focusedLabel(page)) === "Message";
+      const inBox = (when: string) => waitUntil(isInBox, `the focus in the box ${when}`);
+      reportSessions("chat");
+      sendChat([{ ...chatEntry(0), text: "a question to click" }, { ...chatEntry(6), text: "a reply to click and select" }]);
+      await page.getByRole("button", { name: "atlas / chat" }).or(page.getByText("chat", { exact: true })).first().click();
+      await see(page, "a reply to click and select");
+      await inBox("after opening it from the list");
+      await page.goto(`${SERVER}/sessions/atlas/chat`);
+      await see(page, "a reply to click and select");
+      await inBox("after opening its address");
+
+      const blur = () => page.evaluate("document.activeElement.blur()");
+      const view = (await page.locator(VIEWPORT).boundingBox())!;
+      const header = (await page.locator("header").boundingBox())!;
+      const spots: [string, number, number][] = [
+        ["empty space in the conversation", view.x + 20, view.y + view.height - 20],
+        ["the header", header.x + header.width / 2, header.y + header.height / 2],
+        ["the edge of the panel", header.x + 10, view.y + view.height / 2],
+      ];
+      for (const [name, x, y] of spots) {
+        await blur();
+        await page.mouse.click(x, y);
+        await inBox(`after clicking ${name}`);
+      }
+      await blur();
+      await page.getByText("a reply to click and select").click();
+      await inBox("after clicking a message");
+
+      await page.getByRole("button", { name: "Attach image" }).focus();
+      const reply = (await page.getByText("a reply to click and select").boundingBox())!;
+      await page.mouse.move(reply.x + 2, reply.y + reply.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(reply.x + 100, reply.y + reply.height / 2, { steps: 5 });
+      await page.mouse.up();
+      await Bun.sleep(200);
+      expectEqual(((await page.evaluate("getSelection().toString()")) as string).length > 3, true, "text stays selected");
+
+      const ask = { id: "t1", tool: "Bash", summary: "bun run migrate" };
+      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, asks: {}, openOutputs: [] };
+      await page.mouse.click(view.x + 20, view.y + view.height - 20);
+      await page.getByRole("textbox", { name: "Message" }).fill("draft");
+      machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, state: "needs-you", isTurnOver: false, permissionAsks: [ask] }] }));
+      await button(page, "Allow").waitFor();
+      expectEqual(await isInBox(), true, "a question doesn't take the focus");
+      const order: unknown[] = [];
+      while (order.length < 6 && order.at(-1) !== "Allow") {
+        await page.keyboard.press("Tab");
+        order.push(await focusedLabel(page));
+      }
+      expectEqual(order, ["Attach image", "Send", "Allow"], "Tab goes from the box to the buttons");
+      await button(page, "Allow").click();
+      machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, state: "idle" }] }));
+      await button(page, "Allow").waitFor({ state: "detached" });
+      await inBox("once the question is answered");
+    },
+  },
+  {
+    name: "on a touch screen, opening a session or tapping its conversation doesn't open the keyboard",
+    path: "/sessions",
+    isPhone: true,
+    run: async (page) => {
+      await openChat(page);
+      expectEqual(await page.evaluate("matchMedia('(pointer: fine)').matches"), false, "a touch screen");
+      expectEqual((await focusedLabel(page)) === "Message", false, "focused when opened");
+      const view = (await page.locator(VIEWPORT).boundingBox())!;
+      await page.touchscreen.tap(view.x + view.width / 2, view.y + view.height / 2);
+      await Bun.sleep(200);
+      expectEqual((await focusedLabel(page)) === "Message", false, "focused after a tap on the conversation");
+      await page.getByRole("textbox", { name: "Message" }).tap();
+      expectEqual(await focusedLabel(page), "Message", "focused when tapped itself");
+    },
+  },
+  {
+    name: "the waiting message that's picked is the one sent now, this page's or another's, and the focus goes back to the box",
+    path: "/sessions",
+    run: async (page) => {
+      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "working", isTurnOver: false, asks: {}, openOutputs: [] };
+      const report = (...waitingMessages: object[]) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, ...(waitingMessages.length > 0 && { waitingMessages }) }] }));
+      report();
+      await page.goto(`${SERVER}/sessions/atlas/chat`);
+      const box = page.getByRole("textbox", { name: "Message" });
+      await box.fill("mine");
+      await page.keyboard.press("Enter");
+      await see(page, "mine");
+      expectEqual(await button(page, "Send now").count(), 0, "buttons while it's on its way");
+      report({ id: "theirs-1", text: "from a phone" }, { id: "mine-1", text: "mine" });
+      await waitUntil(async () => (await button(page, "Send now").count()) === 2, "a button on each");
+      expectEqual(await page.getByText("mine", { exact: true }).count(), 1, "times this page's shows");
+      const buttonOn = (text: string) => page.locator('[data-slot="message"]').filter({ hasText: text }).getByRole("button", { name: "Send now" });
+      await buttonOn("mine").click();
+      await waitUntil(() => sentNow().length === 1, "the machine to be asked");
+      report({ id: "theirs-1", text: "from a phone" });
+      sendChat([{ kind: "prompt", entryId: "mine", position: 0, text: "mine", imageCount: 0 }]);
+      await waitUntil(async () => (await button(page, "Send now").count()) === 1, "its button to go");
+      await waitUntil(async () => (await focusedLabel(page)) === "Message", "the focus back in the box");
+      await buttonOn("from a phone").click();
+      await waitUntil(() => sentNow().length === 2, "the machine to be asked again");
+      expectEqual(sentNow(), ["mine-1", "theirs-1"], "what was sent now");
+    },
+  },
+  ...[false, true].map((isPhone) => ({
+    name: `a wide code block and table scroll by themselves, not the chat${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      const wide = "const words = 1; ".repeat(40);
+      const row = `| ${"wide_cell_here | ".repeat(20)}`;
+      const markdown = `\`\`\`ts\n${wide}\n\`\`\`\n\n${row}\n| ${"- | ".repeat(20)}\n${row}`;
+      reportSessions("chat");
+      sendChat([{ kind: "prompt", entryId: "asked", position: 0, text: `first line\nsecond line\n\n${markdown}`, imageCount: 0 }, { kind: "text", entryId: "told", position: 1, text: markdown }]);
+      await page.goto(`${SERVER}/sessions/atlas/chat`);
+      await page.locator("pre").nth(1).waitFor();
+      const widths = (selector: string) => page.locator(selector).evaluateAll((found) => found.map((one) => [one.scrollWidth, one.clientWidth] as [number, number]));
+      for (const selector of ["pre", `${VIEWPORT} table`]) {
+        expectEqual((await widths(selector)).map(([content, shown]) => content > shown), [true, true], `${selector} scrolls`);
+      }
+      for (const selector of ["html", VIEWPORT]) {
+        expectEqual((await widths(selector)).every(([content, shown]) => content <= shown), true, `${selector} doesn't scroll sideways`);
+      }
+      const [first, second] = await Promise.all(["first line", "second line"].map((text) => page.getByText(text).first().innerText()));
+      expectEqual([first, second], ["first line\nsecond line", "first line\nsecond line"], "a person's line breaks");
+    },
+  })),
+  ...[false, true].map((isPhone) => ({
+    name: `a session's context shows a warning, hands off, and sets when its machine's sessions do${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      let settings: HandoffSettings = { isAuto: false, warnPercent: 90, autoPercent: 80, timing: "after-task" };
+      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
+      const report = (changes: object = {}) =>
+        machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, context: { usedTokens: 850_000, maxTokens: 1_000_000 }, handoffSettings: settings, ...changes }] }));
+      onCommand = (command) => {
+        if (command.type !== "set-handoff-settings") return;
+        settings = command.settings;
+        report();
+      };
+      report();
+      await page.goto(`${SERVER}/sessions/atlas/chat`);
+      const context = button(page, "Context 85%");
+      expectEqual(await context.locator(".bg-amber-500").count().then(async (count) => (await context.waitFor(), count)), 0, "warned below the limit");
+      await context.click();
+      await see(page, "850k / 1M");
+      await page.keyboard.press("Enter");
+      await Bun.sleep(200);
+      expectEqual(commands, [], "what Enter did as it opened");
+      const warn = page.getByLabel("Warn %");
+      expectEqual(await page.getByLabel("Auto %").count(), 0, "an auto limit while it's off");
+      // Turned on with the warning above its limit, the warning comes down.
+      await page.getByRole("switch", { name: "Auto" }).click();
+      await page.getByLabel("Auto %").waitFor();
+      await waitUntil(async () => (await warn.inputValue()) === "80", "the warning to come down");
+      await page.getByLabel("Auto %").fill("10");
+      expectEqual(await page.getByLabel("Auto %").getAttribute("aria-invalid"), "true", "too low a limit marked");
+      await page.keyboard.press("Enter");
+      await waitUntil(async () => (await page.getByLabel("Auto %").inputValue()) === "80", "a limit that's too low to go back");
+      await page.getByLabel("Auto %").fill("90");
+      await page.keyboard.press("Enter");
+      await waitUntil(() => settings.autoPercent === 90, "the limit to be saved");
+      await warn.fill("70");
+      await page.getByLabel("Auto %").focus();
+      await waitUntil(() => settings.warnPercent === 70, "the warning to be saved as it's left");
+      await page.getByRole("combobox", { name: "When" }).click();
+      await page.getByRole("option", { name: "Mid-task" }).click();
+      await waitUntil(() => settings.timing === "mid-task", "the timing to be saved");
+      expectEqual(settings, { isAuto: true, warnPercent: 70, autoPercent: 90, timing: "mid-task" }, "settings");
+      expectEqual(commands.length, 4, "changes sent");
+      await waitUntil(async () => (await context.locator(".bg-amber-500").count()) === 1, "the warning");
+      await button(page, "Hand off").click();
+      await waitUntil(() => commands.at(-1)?.type === "hand-off-session", "the handoff to be asked for");
+      report({ state: "working", handoff: "writing" });
+      await button(page, "Context 85%, handing off").click();
+      expectEqual(await button(page, "Hand off").isDisabled(), true, "no second handoff");
+      expectEqual(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "nothing past the edge");
+    },
+  })),
 ];
 
 const runCheck = async ({ name, path, isPhone = false, run }: Check): Promise<boolean> => {
-  [lists, started, answerStart, listDelayMs, missing, busyAtFirst] = [[], [], () => null, 0, [], null];
+  [lists, started, answerStart, listDelayMs, missing, busyAtFirst, commands, onCommand] = [[], [], () => null, 0, [], null, [], () => {}];
   // A check that failed partway may have left it disconnected.
   if (machine.readyState !== WebSocket.OPEN) machine = await connectAtlas();
   reportFolders(FOLDERS);

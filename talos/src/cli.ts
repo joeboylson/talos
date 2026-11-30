@@ -6,7 +6,8 @@
 // --owner answers pairing's one question, --name names a new session,
 // --confirm-path allows a folder for a script, --runner picks the session
 // runner's log; --cron, --runs and --until set a loop's schedule and limit,
-// and -f (--file) a file its message comes from.
+// and -f (--file) a file its message comes from; --auto, --warn, --at and
+// --timing set when sessions hand off.
 export type Flags = {
   json: boolean;
   help: boolean;
@@ -19,6 +20,10 @@ export type Flags = {
   runs?: string;
   until?: string;
   file?: string;
+  auto?: string;
+  warn?: string;
+  at?: string;
+  timing?: string;
 };
 export type ParsedArgs = { words: string[]; flags: Flags };
 
@@ -32,7 +37,7 @@ export const cliError = (message: string, fix?: string, exitCode: number = EXIT_
 const isCliError = (error: unknown): error is CliError => error instanceof Error && typeof Reflect.get(error, "exitCode") === "number";
 export const usageError = (message: string, fix = "talos help"): CliError => cliError(message, fix, EXIT_CODES.usage);
 
-const VALUE_FLAGS = { "--owner": "owner", "--name": "name", "--confirm-path": "confirmPath", "--cron": "cron", "--runs": "runs", "--until": "until", "--file": "file", "-f": "file" } as const;
+const VALUE_FLAGS = { "--owner": "owner", "--name": "name", "--confirm-path": "confirmPath", "--cron": "cron", "--runs": "runs", "--until": "until", "--file": "file", "-f": "file", "--auto": "auto", "--warn": "warn", "--at": "at", "--timing": "timing" } as const;
 const SWITCH_FLAGS = { "--json": "json", "--help": "help", "-h": "help", "--version": "version", "-V": "version", "--runner": "runner" } as const;
 
 // Words stay in order; flags may come anywhere. A word is a flag only when it's

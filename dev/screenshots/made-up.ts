@@ -1,6 +1,6 @@
 // A signed-in admin and made-up machines on the throwaway server, for the
 // screenshots and the page tests: no real talos, and no Claude.
-import type { ServerToMachine } from "../../talos-shared/src";
+import type { ContextUse, HandoffSettings, HandoffStage, ServerToMachine } from "../../talos-shared/src";
 import { createDocumentClient } from "../../talos-server/src/dynamo";
 import { createSessionToken } from "../../talos-server/src/session";
 import { createSignInsTable } from "../../talos-server/src/sign-ins-table";
@@ -38,7 +38,10 @@ type MadeUpSession = {
   openOutputs: { id: string; kind: string; fields: Record<string, unknown>; atMs: number }[];
   link?: string;
   isSelfStarted?: true;
-  waitingMessages?: string[];
+  waitingMessages?: { id: string; text: string }[];
+  context?: ContextUse;
+  handoff?: HandoffStage;
+  handoffSettings?: HandoffSettings;
   isTurnOver?: boolean;
   permissionAsks?: { id: string; tool: string; summary: string }[];
 };
@@ -47,6 +50,7 @@ type MadeUpEntries = { sessionName: string; entries: unknown[] };
 // What a made-up machine does with a list or a start: its answer, sent under
 // the request's id, or null for none.
 export type MadeUpRequest = Extract<ServerToMachine, { type: "list-subfolders" | "start-session" }>;
+export type MadeUpCommand = Extract<ServerToMachine, { type: "send-waiting-now" | "hand-off-session" | "set-handoff-settings" }>;
 export type MadeUpAnswer = (request: MadeUpRequest, socket: WebSocket) => object | null | Promise<object | null>;
 
 // Connects like talos: reports its folders and sessions, sends session
@@ -57,6 +61,7 @@ export const connectMachine = (
   sessions: MadeUpSession[] = [],
   sessionEntries: MadeUpEntries[] = [],
   answer: MadeUpAnswer = () => null,
+  onCommand: (command: MadeUpCommand) => void = () => {},
 ) =>
   new Promise<WebSocket>((resolve) => {
     const socket = new WebSocket(`${SOCKET_SERVER}/api/sockets/machine`, {
@@ -65,6 +70,7 @@ export const connectMachine = (
     socket.onmessage = async (event) => {
       const message = JSON.parse(String(event.data));
       if (message.type === "ping") socket.send(JSON.stringify({ type: "pong", id: message.id }));
+      if (["send-waiting-now", "hand-off-session", "set-handoff-settings"].includes(message.type)) onCommand(message);
       if (message.type !== "list-subfolders" && message.type !== "start-session") return;
       const answered = await answer(message, socket);
       if (answered && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ...answered, requestId: message.requestId }));

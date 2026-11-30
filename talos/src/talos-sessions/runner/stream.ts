@@ -3,6 +3,7 @@
 import { COPIED_LIMITS, SESSION_LIMITS } from "../limits";
 import { readStreamLine, type StreamEvent } from "../stream/stream-lines";
 import { addConversation } from "./conversation";
+import { askContextUse, noteReset, noteTurnFailed, takeContextUse } from "./handoff";
 import { log } from "./inputs";
 import { applyOutputsEvent, setSessionState } from "./session-state";
 import { broadcastSessions, heldSessions, updateHeldSession, type HeldSession, type WaitingPermission } from "./store";
@@ -29,12 +30,14 @@ export const showPermissionAsks = (sessionName: string, session: HeldSession, wa
 // A turn that ended on an open question waits for the person. One talos
 // interrupted doesn't close a question: it's still worth answering.
 const endTurn = (sessionName: string, session: HeldSession, isError: boolean): void => {
+  if (isError && !session.isInterrupting) noteTurnFailed(sessionName);
   if (!(isError && session.isInterrupting)) applyOutputsEvent(sessionName, { type: "turn-ended" });
   const current = heldSessions.get(sessionName);
   if (!current) return;
   const { isSelfStarted: _ended, ...summary } = current.summary;
   heldSessions.set(sessionName, { ...current, isInterrupting: false, summary });
   showPermissionAsks(sessionName, heldSessions.get(sessionName)!, []);
+  askContextUse(sessionName);
   setSessionState(sessionName, current.summary.openOutputs.length > 0 ? "needs-you" : "idle", true);
 };
 
@@ -51,11 +54,15 @@ const applyStreamEvent = (sessionName: string, session: HeldSession, event: Stre
   const isTurnUnderWay = session.waitingPermissions.length > 0 || session.summary.isSelfStarted === true;
   if (event.type === "control-answer" && event.requestId === START_REQUEST_ID && !isTurnUnderWay) {
     setSessionState(sessionName, event.isOk ? "idle" : "needs-you", event.isOk);
+    if (event.isOk) askContextUse(sessionName);
   }
   if (event.type === "conversation") {
     if (session.isTurnOver && session.summary.state !== "starting") startSelfTurn(sessionName, session);
     addConversation(sessionName, event.items);
+    askContextUse(sessionName, true);
   }
+  if (event.type === "context-use") takeContextUse(sessionName, { usedTokens: event.usedTokens, maxTokens: event.maxTokens });
+  if (event.type === "reset") noteReset(sessionName);
   if (event.type === "turn-over") endTurn(sessionName, session, event.isError);
   if (event.type === "permission-ask") {
     const { requestId, toolUseId, tool, input } = event;

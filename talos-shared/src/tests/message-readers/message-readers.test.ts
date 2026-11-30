@@ -38,6 +38,9 @@ describe("readPageToServer", () => {
     [{ type: "send-to-session", machineId: "m1", sessionName: "fix", text: "hi", images: [] }],
     [{ type: "stop-session", machineId: "m1", sessionName: "fix" }],
     [{ type: "interrupt-session", machineId: "m1", sessionName: "fix" }],
+    [{ type: "hand-off-session", machineId: "m1", sessionName: "fix", requestId: "r1" }],
+    [{ type: "set-handoff-settings", machineId: "m1", settings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" }, requestId: "r1" }],
+    [{ type: "send-waiting-now", machineId: "m1", sessionName: "fix", messageId: "w1", requestId: "r1" }],
     [{ type: "ask-for-output", machineId: "m1", sessionName: "fix", kind: "status" }],
     [{ type: "answer-output", machineId: "m1", sessionName: "fix", outputId: "o1", choice: 1 }],
   ])("keeps a good message %#", (message) => {
@@ -86,6 +89,9 @@ describe("readServerToMachine", () => {
     [{ type: "send-to-session", sessionName: "fix", text: "hi", images: [] }],
     [{ type: "stop-session", sessionName: "fix" }],
     [{ type: "interrupt-session", sessionName: "fix", requestId: "r1" }],
+    [{ type: "hand-off-session", sessionName: "fix", requestId: "r1" }],
+    [{ type: "set-handoff-settings", settings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" }, requestId: "r1" }],
+    [{ type: "send-waiting-now", sessionName: "fix", messageId: "w1", requestId: "r1" }],
     [{ type: "ask-for-output", sessionName: "fix", kind: "status" }],
     [{ type: "answer-output", sessionName: "fix", outputId: "o1", choice: 0 }],
   ])("keeps a good message %#", (message) => {

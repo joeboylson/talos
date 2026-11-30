@@ -5,7 +5,7 @@ import { buildSessionEnv, withOpenFileLimit } from "../claude/session-env";
 import { buildSessionSettings } from "../claude/session-settings";
 import { NO_LANE } from "../lanes/lane";
 import { NO_OUTPUTS, NO_PLACING } from "../lanes/outputs";
-import { checkFolder, claudeCommand, log, paths, startLongestWaitMs } from "./inputs";
+import { checkFolder, claudeCommand, handoffInput, log, paths, startLongestWaitMs } from "./inputs";
 import { refuse } from "./refuse";
 
 const SESSION_EXIT_WAIT_MS = 5000;
@@ -104,7 +104,7 @@ const startHeldSession = async ({ sessionName, folderName, path }: StartSessionR
     "--session-id",
     crypto.randomUUID(),
     "--settings",
-    buildSessionSettings(sessionEnv),
+    buildSessionSettings(sessionEnv, handoffInput() !== undefined),
     "--plugin-dir",
     runnerState.modSnapshotFolder,
     "--permission-mode",
@@ -141,6 +141,11 @@ const startHeldSession = async ({ sessionName, folderName, path }: StartSessionR
     startedAtMs: Date.now(),
     isTurnOver: false,
     isInterrupting: false,
+    handoff: null,
+    isAutoHandoffPaused: false,
+    hasConversation: false,
+    freshTokens: null,
+    contextAskedAtMs: 0,
   });
   saveSessionGroups();
   void followStream(sessionName, heldId, child.stdout).catch((error: unknown) => log.warn(`runner: couldn't read ${sessionName}'s stream: ${error}`));

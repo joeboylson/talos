@@ -4,11 +4,11 @@
 import { createCliRenderer, type CliRenderer } from "@opentui/core";
 import { openPalette } from "./attach-palette";
 import { createAttachScreen } from "./attach-screen";
-import { entryBlock, isTurnRunning, noteBlock, permissionParts, readTyped, reportedStatus, statusParts, withoutSaved, type AttachAction, type Block, type SentMessage } from "./attach-view";
+import { entryBlock, isTurnRunning, noteBlock, pendingMessages, permissionParts, readTyped, reportedStatus, statusParts, withoutSaved, type AttachAction, type Block, type PendingMessage, type SentMessage } from "./attach-view";
 import { cliError } from "./cli";
 import type { RunnerEvent, SessionEntry, SessionSummary, SessionsConnection } from "./talos-sessions";
 
-type AttachedSessions = Pick<SessionsConnection, "follow" | "send" | "answer" | "answerPermission" | "interrupt">;
+type AttachedSessions = Pick<SessionsConnection, "follow" | "send" | "sendNow" | "answer" | "answerPermission" | "interrupt">;
 
 // Runs until the person leaves or the session ends, and says which. Passed
 // its renderer, so a test can read the screen and press keys.
@@ -20,6 +20,7 @@ export const runAttach = async (
 ): Promise<string> => {
   let session: SessionSummary | null = null;
   let sent: readonly SentMessage[] = [];
+  let shownPending: readonly PendingMessage[] = [];
   let shownStatus: string | null = null;
   let isMenuOpen = false;
   // A tool shows once it has finished; until then it's the running one.
@@ -34,8 +35,14 @@ export const runAttach = async (
   // A signal, like the SSH connection closing, ends the screen by itself.
   renderer.once("destroy", leaveRunning);
 
+  // Drawn again only when they change: the session reports far more often.
+  const showPending = () => {
+    const next = pendingMessages(session, sent);
+    if (!Bun.deepEquals(next, shownPending)) screen.showPending((shownPending = next));
+  };
   const setSent = (next: readonly SentMessage[]) => {
-    if (next !== sent) screen.showSent((sent = next));
+    sent = next;
+    showPending();
   };
   const note = (text: string) => screen.addBlocks([noteBlock(text)]);
   const problem = (text: string) => screen.addBlocks([noteBlock(text, "red")]);
@@ -46,6 +53,10 @@ export const runAttach = async (
     screen.scrollToEnd();
     const result = await sessions.send(sessionName, text, [], requestId).catch((error: unknown) => ({ ok: false as const, reason: String(error) }));
     if (!result.ok) setSent(sent.map((message) => (message.requestId === requestId ? { ...message, problem: result.reason } : message)));
+  };
+  const sendNow = async (id: string) => {
+    const result = await sessions.sendNow(sessionName, id);
+    if (!result.ok) problem(result.reason);
   };
   const act = async (action: AttachAction) => {
     if (action.do === "nothing") return;
@@ -85,6 +96,7 @@ export const runAttach = async (
         void sessions.interrupt(sessionName).catch((error: unknown) => problem(String(error)));
       },
       onLeave: leaveRunning,
+      onSendNow: (id) => void sendNow(id).catch((error: unknown) => problem(String(error))),
       onMenu: () => void showMenu().catch((error: unknown) => leave(String(error))),
     },
     isColored,
@@ -94,7 +106,9 @@ export const runAttach = async (
     if (!session) return;
     const [ask] = session.permissionAsks ?? [];
     screen.showAsking(ask ? permissionParts(ask.tool, ask.summary) : []);
-    screen.showStatus(statusParts(session, [...runningTools.values()].at(-1) ?? null));
+    showPending();
+    const canSendNow = shownPending.some(({ id }) => id !== undefined);
+    screen.showStatus(statusParts(session, [...runningTools.values()].at(-1) ?? null, canSendNow));
   };
   const showEntries = (entries: readonly SessionEntry[]) => {
     const fresh = [...entries].sort((a, b) => a.position - b.position).filter(({ entryId }) => !shownEntries.has(entryId));
@@ -139,7 +153,7 @@ export const runAttach = async (
 export const attachToSession = async (sessions: SessionsConnection, sessionName: string): Promise<void> => {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw cliError("attach needs a terminal", `talos sessions ${sessionName} send "<text>"`, 2);
   const renderer = await createCliRenderer({ exitOnCtrlC: false, openConsoleOnError: false });
-  const why = await runAttach(renderer, sessions, sessionName, { isColored: !process.env.NO_COLOR, openMenu: openPalette }).finally(async () => {
+  const why = await runAttach(renderer, sessions, sessionName, { isColored: !process.env.NO_COLOR, openMenu: (name) => openPalette(sessions, name) }).finally(async () => {
     renderer.destroy();
     await renderer.closed;
   });

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { entryBlock, isTurnRunning, permissionParts, readTyped, reportedStatus, statusParts, withoutSaved, type Block, type Part } from "../../attach-view";
+import { entryBlock, isTurnRunning, pendingMessages, permissionParts, readTyped, reportedStatus, statusParts, withoutSaved, type Block, type Part } from "../../attach-view";
+import { HANDOFF_REQUEST_TEXT, HANDOFF_RESUME_START } from "talos-shared";
 import { STATUS_KIND } from "../../session-outputs";
 import type { SessionEntry, SessionSummary } from "../../talos-sessions";
 
@@ -12,9 +13,11 @@ const textOf = (parts: readonly Part[]) => parts.map(({ text }) => text).join(""
 
 describe("each entry as a block", () => {
   test.each([
-    ["a message, with its images", { kind: "prompt", entryId: "e", position: 0, text: "look\nhere", imageCount: 2 }, "person", "look\nhere [2 images]"],
+    ["a message, with its images", { kind: "prompt", entryId: "e", position: 0, text: "look\nhere", imageCount: 2 }, "person", "look\nhere"],
     ["an answer talos sent for a click, as the choice", { kind: "prompt", entryId: "e", position: 0, text: "Answer to 0f8fad5b-d9cb-469f-a165-70867728950e: Tabs", imageCount: 0 }, "person", "Tabs"],
     ["talos's status request", { kind: "prompt", entryId: "e", position: 0, text: STATUS_KIND.requestText!, imageCount: 0 }, "note", "asked for a status"],
+    ["talos's request for a handoff note", { kind: "prompt", entryId: "e", position: 0, text: HANDOFF_REQUEST_TEXT, imageCount: 0 }, "note", "handing off"],
+    ["its message to pick up", { kind: "prompt", entryId: "e", position: 0, text: `${HANDOFF_RESUME_START}/n.md`, imageCount: 0 }, "note", "picked up"],
     ["Claude's words", { kind: "text", entryId: "e", position: 0, text: "done\nall good" }, "claude", "done\nall good"],
     ["a tool call that finished", { kind: "tool", entryId: "e", position: 0, toolName: "Bash", summary: "ls", outcome: "done" }, "tool", "✓ Bash ls"],
     ["a tool call that failed", { kind: "tool", entryId: "e", position: 0, toolName: "Edit", summary: "a.ts", outcome: "failed" }, "tool", "✗ Edit a.ts"],
@@ -22,7 +25,10 @@ describe("each entry as a block", () => {
     ["something dropped", { kind: "dropped", entryId: "e", position: 0, droppedKind: "text", reason: "too long" }, "note", "something here failed its check: too long"],
   ] as [string, SessionEntry, Block["look"], string][])("%s", (_name, entry, look, text) => {
     const block = entryBlock(entry)!;
-    expect([block.look, textOf(block.parts)]).toEqual([look, text]);
+    expect([block.look, "markdown" in block ? block.markdown : textOf(block.parts)]).toEqual([look, text]);
+  });
+  test("a message says how many images came with it", () => {
+    expect(entryBlock({ kind: "prompt", entryId: "e", position: 0, text: "look", imageCount: 2 })).toEqual({ look: "person", markdown: "look", imageCount: 2 });
   });
   test("a tool call still running shows nothing yet (the status line names it)", () => {
     expect(entryBlock({ kind: "tool", entryId: "e", position: 0, toolName: "Bash", summary: "ls", outcome: "running" })).toBeNull();
@@ -38,6 +44,15 @@ describe("the status line says what it waits on", () => {
     ["nothing", session(), "● ready"],
   ])("%s", (_name, summary, text) => {
     expect(textOf(statusParts(summary))).toBe(text);
+  });
+  test("how full the conversation is shows after the state, in yellow from the warning, and so does a handoff", () => {
+    const handoffSettings = { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" as const };
+    const at = (usedTokens: number, changes: Partial<SessionSummary> = {}) => statusParts(session({ context: { usedTokens, maxTokens: 1_000_000 }, handoffSettings, ...changes }));
+    expect(textOf(at(34_166))).toBe("● ready · 3% of 1M");
+    expect(at(599_999).some(({ color }) => color === "yellow")).toBe(false);
+    expect(at(600_000).find(({ color }) => color === "yellow")?.text).toBe(" · 60% of 1M");
+    expect(textOf(at(800_000, { state: "working", handoff: "wanted" }))).toBe("● working · 80% of 1M · hands off after this");
+    expect(textOf(at(800_000, { state: "working", handoff: "writing" }))).toBe("● working · 80% of 1M · handing off");
   });
   test("a running turn names the tool running now", () => {
     expect(textOf(statusParts(session({ state: "working", isTurnOver: false }), "Bash bun test"))).toBe("● Bash bun test");
@@ -57,6 +72,20 @@ test("a saved message takes away one sent message with its text, as it was saved
   expect(withoutSaved(sent, [saved("again")]).map(({ requestId }) => requestId)).toEqual(["2", "3"]);
   expect(withoutSaved(sent, [saved("again"), saved("again")]).map(({ requestId }) => requestId)).toEqual(["3"]);
   expect(withoutSaved(sent, [saved("someone else's"), { kind: "text", entryId: "t", position: 1, text: "again" }])).toBe(sent);
+});
+
+test("what waits shows first, from anywhere, and can be sent now while a turn runs; what's on its way can't", () => {
+  const waitingMessages = [{ id: "w1", text: "from a phone" }, { id: "w2", text: "from here" }];
+  const sent = [{ requestId: "1", text: "from here", problem: "cut off" }, { requestId: "2", text: "on its way" }, { requestId: "3", text: "failed", problem: "too many" }];
+  // "from here" is waiting after all, so its problem isn't one.
+  expect(pendingMessages(session({ state: "working", isTurnOver: false, waitingMessages }), sent)).toEqual([
+    { text: "from a phone", id: "w1" },
+    { text: "from here", id: "w2" },
+    { text: "on its way" },
+    { text: "failed", problem: "too many" },
+  ]);
+  expect(pendingMessages(session({ waitingMessages }), []).some(({ id }) => id)).toBe(false);
+  expect(pendingMessages(null, [{ requestId: "1", text: "early" }])).toEqual([{ text: "early" }]);
 });
 
 describe("a typed line", () => {

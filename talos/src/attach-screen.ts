@@ -1,26 +1,45 @@
 // Draws attach (see attach-view.ts) with OpenTUI: the conversation, what
 // waits on the person, a box to type in, and a status line. It only draws and
 // reports keys; attach.ts decides what they do.
-import { BoxRenderable, RGBA, ScrollBoxRenderable, StyledText, TextAttributes, TextRenderable, TextareaRenderable, type CliRenderer, type KeyEvent } from "@opentui/core";
-import { isSmall, type Block, type Part, type PartColor, type SentMessage } from "./attach-view";
+import {
+  BoxRenderable,
+  MarkdownRenderable,
+  RGBA,
+  ScrollBoxRenderable,
+  StyledText,
+  SyntaxStyle,
+  TextAttributes,
+  TextRenderable,
+  TextareaRenderable,
+  type CliRenderer,
+  type KeyEvent,
+} from "@opentui/core";
+import { isSmall, type Block, type Part, type PartColor, type PendingMessage } from "./attach-view";
 
 // Beyond this many blocks the oldest go, so a long stay doesn't use ever more memory.
 const MAX_BLOCKS = 1000;
 const MAX_INPUT_LINES = 6;
 const BUBBLE_WIDTH = "80%";
-const SENDING = " ◌ ";
+const PENDING = " ◌ ";
+const SEND_NOW = " send now ";
 // Room in the border for the sending mark, even around one letter.
 const MIN_BUBBLE_WIDTH = 8;
 
 // The terminal's own colors, so it suits any theme; none with NO_COLOR.
 const ANSI_INDEX: Record<PartColor, number> = { red: 1, green: 2, yellow: 3, blue: 4, cyan: 6 };
 const ANSI_GRAY = 8;
+const ANSI_MAGENTA = 5;
+const HEADING_LEVELS = [1, 2, 3, 4, 5, 6];
+// Selected text if the terminal doesn't say its colors: dark on light gray,
+// which shows on both light and dark backgrounds.
+const FALLBACK_SELECTION = { background: 7, text: 0 };
 
 export type AttachKeys = {
   onSubmit: (text: string) => void;
   onInterrupt: () => void;
   onLeave: () => void;
   onMenu: () => void;
+  onSendNow: (id: string) => void;
 };
 
 export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isColored: boolean) => {
@@ -38,6 +57,54 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
     );
   const textOf = (parts: readonly Part[]) => new TextRenderable(renderer, { content: styled(parts), fg: plain, wrapMode: "word" });
 
+  const syntaxStyle = SyntaxStyle.fromStyles(
+    {
+      default: { fg: plain },
+      ...Object.fromEntries(HEADING_LEVELS.map((level) => [`markup.heading.${level}`, { fg: plain, bold: true }])),
+      "markup.strong": { bold: true },
+      "markup.italic": { italic: true },
+      "markup.strikethrough": { strikethrough: true },
+      "markup.raw": { fg: colorOf("yellow") },
+      "markup.quote": { fg: quiet },
+      "markup.link": { underline: true },
+      "markup.link.label": { underline: true },
+      "markup.link.url": { fg: quiet },
+      conceal: { fg: quiet },
+      comment: { fg: quiet },
+      string: { fg: colorOf("green") },
+      number: { fg: colorOf("yellow") },
+      constant: { fg: colorOf("yellow") },
+      function: { fg: colorOf("blue") },
+      type: { fg: colorOf("cyan") },
+      keyword: { fg: isColored ? RGBA.fromIndex(ANSI_MAGENTA) : plain },
+    },
+    renderer.nativeScene,
+  );
+  // Markdown, its marks hidden and each code block in a frame with its language.
+  const markdownOf = (content: string) =>
+    new MarkdownRenderable(renderer, {
+      content,
+      syntaxStyle,
+      fg: plain,
+      conceal: true,
+      tableOptions: { widthMode: "content", borderColor: quiet },
+      renderBlock: (block, { defaultRender }) => {
+        if (block.kind !== "code") return undefined;
+        const code = defaultRender();
+        if (!code) return undefined;
+        const frame = new BoxRenderable(renderer, {
+          border: true,
+          borderStyle: "rounded",
+          borderColor: quiet,
+          paddingLeft: 1,
+          paddingRight: 1,
+          ...(block.lang && { title: ` ${block.lang} ` }),
+        });
+        frame.add(code);
+        return frame;
+      },
+    });
+
   const conversation = new ScrollBoxRenderable(renderer, {
     flexGrow: 1,
     minHeight: 0,
@@ -47,6 +114,9 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
     stickyStart: "bottom",
     verticalScrollbarOptions: { visible: false },
   });
+  // A click here would take the focus from the message box. Set afterwards,
+  // since a scroll box turns it back on as it's made.
+  conversation.focusable = false;
   // Always last, so what's still being sent stays below the conversation.
   const sending = new BoxRenderable(renderer, { flexShrink: 0 });
   conversation.add(sending);
@@ -99,7 +169,31 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
     historyAt = Math.max(0, Math.min(history.length, historyAt + step));
     setDraft(history[historyAt] ?? "");
   };
+  // The waiting message picked with Tab, to send it now with Enter. The focus
+  // stays in the box, so typing anything else goes on there.
+  let pending: readonly PendingMessage[] = [];
+  let pickedId: string | null = null;
+  const pick = (id: string | null) => {
+    pickedId = id;
+    input.showCursor = id === null;
+    drawPending();
+  };
+  const pickNext = () => {
+    const ids = pending.flatMap(({ id }) => (id ? [id] : []));
+    pick(ids[pickedId === null ? 0 : ids.indexOf(pickedId) + 1] ?? null);
+  };
+  const sendNow = (id: string) => {
+    pick(null);
+    keys.onSendNow(id);
+  };
   const actionFor = (key: KeyEvent): (() => void) | null => {
+    if (key.name === "tab" && pending.some(({ id }) => id)) return pickNext;
+    if (pickedId !== null) {
+      const id = pickedId;
+      if (key.name === "return" || key.name === "kpenter") return () => sendNow(id);
+      if (key.name === "escape") return () => pick(null);
+      if (key.name !== "pageup" && key.name !== "pagedown") pick(null);
+    }
     if (key.ctrl && key.name === "c") return keys.onInterrupt;
     if (key.ctrl && key.name === "p") return keys.onMenu;
     if (key.ctrl && key.name === "d" && input.plainText === "") return keys.onLeave;
@@ -123,7 +217,18 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
     if (text) renderer.copyToClipboardOSC52(text);
   });
 
-  const bubble = (parts: readonly Part[], color: RGBA, mark?: string) => {
+  // OpenTUI's own swap doesn't show: a terminal's default text color, used as
+  // a background, is just its normal background. So the real colors are swapped.
+  renderer.setSelectionColors(RGBA.fromIndex(FALLBACK_SELECTION.background), RGBA.fromIndex(FALLBACK_SELECTION.text));
+  void renderer
+    .getPalette()
+    .then(({ defaultForeground, defaultBackground }) => {
+      if (!renderer.isDestroyed && defaultForeground && defaultBackground) renderer.setSelectionColors(defaultForeground, defaultBackground);
+    })
+    // Only the fallback colors are lost.
+    .catch(() => {});
+
+  const bubble = (markdown: string, color: RGBA, { imageCount = 0, mark }: { imageCount?: number; mark?: string } = {}) => {
     const box = new BoxRenderable(renderer, {
       alignSelf: "flex-end",
       flexShrink: 0,
@@ -137,14 +242,38 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
       borderColor: color,
       ...(mark && { bottomTitle: mark, bottomTitleAlignment: "right" as const }),
     });
-    box.add(textOf(parts));
+    if (markdown) box.add(markdownOf(markdown));
+    if (imageCount > 0) box.add(textOf([{ text: `[${imageCount} image${imageCount === 1 ? "" : "s"}]`, isDim: true }]));
     return box;
   };
   const draw = (block: Block, isAfterSmall: boolean) => {
-    if (block.look === "person") return bubble(block.parts, colorOf("cyan"));
+    if (block.look === "person") return bubble(block.markdown, colorOf("cyan"), { imageCount: block.imageCount });
     const box = new BoxRenderable(renderer, { flexShrink: 0, marginTop: isSmall(block) && isAfterSmall ? 0 : 1, paddingLeft: isSmall(block) ? 1 : 0 });
-    box.add(textOf(block.parts));
+    box.add("markdown" in block ? markdownOf(block.markdown) : textOf(block.parts));
     return box;
+  };
+  const sendNowButton = (id: string) => {
+    const isPicked = id === pickedId;
+    const button = new TextRenderable(renderer, {
+      content: SEND_NOW,
+      fg: plain,
+      attributes: isPicked ? TextAttributes.INVERSE : TextAttributes.DIM,
+      alignSelf: "flex-end",
+      selectable: false,
+    });
+    button.onMouseDown = () => sendNow(id);
+    return button;
+  };
+  const drawPending = () => {
+    sending.getChildren().forEach((child) => child.destroyRecursively());
+    pending.forEach(({ text, id, problem }) => {
+      sending.add(problem ? bubble(text, colorOf("red")) : bubble(text, quiet, { mark: PENDING }));
+      if (id) sending.add(sendNowButton(id));
+      if (!problem) return;
+      const why = textOf([{ text: `✗ ${problem}`, color: "red" }]);
+      why.alignSelf = "flex-end";
+      sending.add(why);
+    });
   };
 
   let drawn: BoxRenderable[] = [];
@@ -164,15 +293,10 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
       drawn.slice(0, -MAX_BLOCKS).forEach((box) => box.destroyRecursively());
       drawn = drawn.slice(-MAX_BLOCKS);
     },
-    showSent: (sent: readonly SentMessage[]) => {
-      sending.getChildren().forEach((box) => box.destroyRecursively());
-      sent.forEach(({ text, problem }) => {
-        sending.add(problem ? bubble([{ text }], colorOf("red")) : bubble([{ text }], quiet, SENDING));
-        if (!problem) return;
-        const why = textOf([{ text: `✗ ${problem}`, color: "red" }]);
-        why.alignSelf = "flex-end";
-        sending.add(why);
-      });
+    showPending: (next: readonly PendingMessage[]) => {
+      pending = next;
+      // The one picked may have gone in.
+      pick(next.some(({ id }) => id === pickedId) ? pickedId : null);
     },
     showAsking: (parts: readonly Part[]) => {
       askingText.content = styled(parts);

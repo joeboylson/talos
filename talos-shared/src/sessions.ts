@@ -1,4 +1,5 @@
 import { isIdentifierName } from "./identifiers";
+import { HANDOFF_STAGES, readContextUse, readHandoffSettings, type ContextUse, type HandoffSettings, type HandoffStage } from "./handoff";
 import { LIMITS } from "./limits";
 
 // A session's state, as its session runner reads it from Claude Code.
@@ -38,11 +39,18 @@ export type SessionSummary = {
   // The turn running now was started by Claude Code on its own, not a message.
   isSelfStarted?: true;
   // Messages from the page waiting for the turn to be over, oldest first.
-  waitingMessages?: string[];
+  waitingMessages?: WaitingMessageShown[];
+  // How full its conversation is, how far its handoff has got (while it's
+  // handing off), and when its machine's sessions do.
+  context?: ContextUse;
+  handoff?: HandoffStage;
+  handoffSettings?: HandoffSettings;
   // Permission prompts showing in its terminal, oldest first: each can be
   // answered from the page too, by its id.
   permissionAsks?: PermissionAsk[];
 };
+// A message waiting for the turn to be over, and the id to send it now by.
+export type WaitingMessageShown = { id: string; text: string };
 export type PermissionAsk = { id: string; tool: string; summary: string };
 
 // A question the session asked the person while working, with the choices it
@@ -175,6 +183,12 @@ const readPermissionAsks = (value: unknown): PermissionAsk[] =>
     return isAsk ? [{ id: id as string, tool: tool as string, summary: summary as string }] : [];
   });
 
+const isWaitingMessage = (value: unknown): value is WaitingMessageShown =>
+  typeof value === "object" &&
+  value !== null &&
+  isTextUpTo(fieldOf(value, "id"), LIMITS.maxIdTextLength) &&
+  isTextUpTo(fieldOf(value, "text"), LIMITS.maxEntryTextLength);
+
 const isPathText = (value: unknown): value is string => isTextUpTo(value, LIMITS.maxPathLength) && value.length > 0;
 
 // Both sides read these from messages, so neither trusts the shape.
@@ -195,10 +209,13 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
     const isSelfStarted = fieldOf(item as object, "isSelfStarted");
     const waitingMessages = fieldOf(item as object, "waitingMessages");
     const permissionAsks = readPermissionAsks(fieldOf(item as object, "permissionAsks"));
+    const context = readContextUse(fieldOf(item as object, "context"));
+    const handoff = fieldOf(item as object, "handoff");
+    const handoffSettings = readHandoffSettings(fieldOf(item as object, "handoffSettings"));
     const isWaitingList =
       Array.isArray(waitingMessages) &&
       waitingMessages.length <= LIMITS.maxQueuedMessages &&
-      waitingMessages.every((text) => isTextUpTo(text, LIMITS.maxEntryTextLength));
+      waitingMessages.every(isWaitingMessage);
     return {
       sessionName,
       folderName,
@@ -209,8 +226,11 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
       ...(typeof isTurnOver === "boolean" && { isTurnOver }),
       ...(isOneOf(LINK_STATES, link) && { link }),
       ...(isSelfStarted === true && { isSelfStarted }),
-      ...(isWaitingList && waitingMessages.length > 0 && { waitingMessages: waitingMessages as string[] }),
+      ...(isWaitingList && waitingMessages.length > 0 && { waitingMessages: waitingMessages.map(({ id, text }: WaitingMessageShown) => ({ id, text })) }),
       ...(permissionAsks.length > 0 && { permissionAsks }),
+      ...(context && { context }),
+      ...(isOneOf(HANDOFF_STAGES, handoff) && { handoff }),
+      ...(handoffSettings && { handoffSettings }),
     };
   });
 };
@@ -362,3 +382,18 @@ export const mergeSessionEntries = (keptEntries: SessionEntry[], newEntries: Ses
 // tabs; its rule is in talos-sessions' clean.ts), and cut to the kept length.
 const STRIPPED_CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 export const textAsSaved = (text: string): string => text.replace(STRIPPED_CONTROL_CHARACTERS, "").trim().slice(0, LIMITS.maxEntryTextLength);
+
+// Which waiting message each one sent from here is (null: not waiting, like
+// one still on its way), and the rest, sent from elsewhere. They're matched by
+// text, one for one, since the ids here and there aren't the same.
+export const matchWaiting = (
+  waiting: readonly WaitingMessageShown[],
+  sentTexts: readonly string[],
+): { ownIds: (string | null)[]; others: WaitingMessageShown[] } =>
+  sentTexts.reduce<{ ownIds: (string | null)[]; others: WaitingMessageShown[] }>(
+    ({ ownIds, others }, sentText) => {
+      const own = others.find(({ text }) => text === textAsSaved(sentText));
+      return { ownIds: [...ownIds, own?.id ?? null], others: others.filter((message) => message !== own) };
+    },
+    { ownIds: [], others: [...waiting] },
+  );

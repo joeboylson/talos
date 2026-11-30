@@ -14,6 +14,7 @@ export type StreamEvent =
   | { type: "permission-ask"; requestId: string; toolUseId: string; tool: string; input: unknown }
   | { type: "permission-cancel"; requestId: string }
   | { type: "control-answer"; requestId: string; isOk: boolean }
+  | { type: "context-use"; usedTokens: number; maxTokens: number }
   | { type: "reset"; conversationId: string };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -28,9 +29,20 @@ const readControlRequest = (line: Record<string, unknown>): StreamEvent | null =
   return tool && toolUseId ? { type: "permission-ask", requestId, toolUseId, tool, input: request.input } : null;
 };
 
+// How full the conversation is, as Claude Code's own /context counts it, of
+// the model's whole window.
+const CONTEXT_REQUEST_PREFIX = "talos-context-";
+const readContextAnswer = (answer: unknown): StreamEvent | null => {
+  if (!isPlainObject(answer)) return null;
+  const { totalTokens: usedTokens, rawMaxTokens: maxTokens } = answer;
+  const isUse = typeof usedTokens === "number" && typeof maxTokens === "number" && Number.isSafeInteger(usedTokens) && Number.isSafeInteger(maxTokens) && usedTokens >= 0 && maxTokens > 0;
+  return isUse ? { type: "context-use", usedTokens, maxTokens } : null;
+};
+
 const readControlAnswer = (line: Record<string, unknown>): StreamEvent | null => {
   const response = line.response;
   const requestId = isPlainObject(response) ? textField(response, "request_id") : null;
+  if (requestId?.startsWith(CONTEXT_REQUEST_PREFIX)) return isPlainObject(response) ? readContextAnswer(response.response) : null;
   return requestId && isPlainObject(response) ? { type: "control-answer", requestId, isOk: response.subtype === "success" } : null;
 };
 
@@ -74,6 +86,10 @@ export const userMessageLine = (text: string, images: readonly StreamImage[] = [
 
 export const interruptLine = (requestId: string): string =>
   `${JSON.stringify({ type: "control_request", request_id: requestId, request: { subtype: "interrupt" } })}\n`;
+
+// summary: worked out from the last answer's own count, with no extra requests.
+export const contextUsageLine = (id: string): string =>
+  `${JSON.stringify({ type: "control_request", request_id: `${CONTEXT_REQUEST_PREFIX}${id}`, request: { subtype: "get_context_usage", detail: "summary" } })}\n`;
 
 // Allow runs the call as asked; deny gives Claude the reason as the call's
 // error. It names the call too, as the Agent SDK's answer does.

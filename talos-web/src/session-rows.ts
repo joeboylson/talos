@@ -1,4 +1,4 @@
-import { openDecisionOf, statusOf, textAsSaved, type LinkState, type PermissionAsk, type SentImage, type MachineSummary, type SessionDecision, type SessionEntry, type SessionState, type SessionStatus } from "talos-shared";
+import { openDecisionOf, statusOf, textAsSaved, type ContextUse, type HandoffSettings, type HandoffStage, type LinkState, type PermissionAsk, type SentImage, type MachineSummary, type SessionDecision, type SessionEntry, type SessionState, type SessionStatus, type WaitingMessageShown } from "talos-shared";
 
 import type { FolderAddress } from "@/folder-lists";
 import { addressOfPath } from "@/folder-rows";
@@ -22,7 +22,11 @@ export type SessionRow = {
   link?: LinkState;
   isSelfStarted?: true;
   // Messages waiting for the turn to be over, sent from any page.
-  waitingMessages?: string[];
+  waitingMessages?: WaitingMessageShown[];
+  // How full its conversation is, and how and when it hands off.
+  context?: ContextUse;
+  handoff?: HandoffStage;
+  handoffSettings?: HandoffSettings;
   // Permission questions waiting, answered here.
   permissionAsks?: PermissionAsk[];
 };
@@ -38,7 +42,7 @@ export const buildSessionRows = (machines: MachineSummary[]): SessionRow[] =>
         const { machineId, machineName, isConnected: isMachineConnected } = machine;
         const status = statusOf(session);
         const decision = openDecisionOf(session);
-        const { sessionName, path, state, link, isSelfStarted, waitingMessages, permissionAsks } = session;
+        const { sessionName, path, state, link, isSelfStarted, waitingMessages, permissionAsks, context, handoff, handoffSettings } = session;
         const isPromptShowing = state === "needs-you" && session.isTurnOver === false;
         return {
           machineId,
@@ -55,6 +59,9 @@ export const buildSessionRows = (machines: MachineSummary[]): SessionRow[] =>
           ...(isSelfStarted && { isSelfStarted }),
           ...(waitingMessages && { waitingMessages }),
           ...(permissionAsks && { permissionAsks }),
+          ...(context && { context }),
+          ...(handoff && { handoff }),
+          ...(handoffSettings && { handoffSettings }),
         };
       }),
     )
@@ -83,14 +90,3 @@ export const removeAnsweredPrompt = (
   );
   return answeredIndex === -1 ? waitingPrompts : waitingPrompts.filter((_, index) => index !== answeredIndex);
 };
-
-// What other pages left waiting: the session's waiting messages less this
-// page's own, matched by text one for one.
-export const othersWaiting = (waitingMessages: readonly string[], ownPrompts: readonly WaitingPrompt[]): string[] =>
-  waitingMessages.reduce<{ left: string[]; own: string[] }>(
-    ({ left, own }, text) => {
-      const ownIndex = own.indexOf(textAsSaved(text));
-      return ownIndex === -1 ? { left: [...left, text], own } : { left, own: own.filter((_, index) => index !== ownIndex) };
-    },
-    { left: [], own: ownPrompts.map(({ text }) => textAsSaved(text)) },
-  ).left;

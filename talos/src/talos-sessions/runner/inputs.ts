@@ -18,6 +18,16 @@ export type SessionsLogger = {
 export type FolderCheckResult = { isAllowed: true } | { isAllowed: false; code: FolderRefusalCode; reason: string };
 export type FolderCheck = (folderName: string, path: string) => Promise<FolderCheckResult>;
 
+// kind: the asked-for kind whose fields hold the note. noteOf: the note to
+// save. resumeText: the message that has the cleared session pick up, given
+// where the note is, and whether messages from the person come next. It's sent
+// as the person's own, so it mustn't hold anything from the note.
+export type HandoffInput = {
+  kind: string;
+  noteOf: (fields: Record<string, unknown>) => string;
+  resumeText: (fields: Record<string, unknown>, notePath: string, hasMessagesWaiting: boolean) => string;
+};
+
 export type RunnerInputs = {
   // The folder the module keeps its own files in.
   home: string;
@@ -26,6 +36,9 @@ export type RunnerInputs = {
   // The kinds of structured output talos defines, and what a normal turn may send.
   kinds: readonly OutputKind[];
   proseTurn: TurnShape;
+  // How sessions hand off; without it they don't, and Claude Code compacts a
+  // full conversation as usual.
+  handoff?: HandoffInput;
   // The command that runs Claude Code. Tests pass a stand-in.
   claudeCommand?: readonly string[];
   // How long a session may take to report its start (SESSION_LIMITS.startLongestWaitMs),
@@ -61,5 +74,7 @@ export const claudeCommand = (): readonly string[] => given.claudeCommand ?? [CL
 
 export const startLongestWaitMs = (): number => given.startLongestWaitMs ?? SESSION_LIMITS.startLongestWaitMs;
 export const linkSilenceMs = (): number => given.linkSilenceMs ?? SESSION_LIMITS.linkSilenceMs;
+
+export const handoffInput = (): HandoffInput | undefined => given.handoff;
 
 export const catalog = (): Catalog => ({ kinds: given.kinds, proseTurn: given.proseTurn });

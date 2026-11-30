@@ -2,7 +2,7 @@
 // puts back the trust it gave its throwaway folders when it stops.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { OUTPUT_KINDS, PROSE_TURN } from "../../talos/src/session-outputs";
+import { HANDOFF, OUTPUT_KINDS, PROSE_TURN } from "../../talos/src/session-outputs";
 import { checkSessionFolder } from "../../talos/src/subfolders";
 import { runSessionRunner } from "../../talos/src/talos-sessions";
 import { heldSessions } from "../../talos/src/talos-sessions/runner/store";
@@ -30,4 +30,5 @@ await runSessionRunner({
   checkFolder: checkSessionFolder,
   kinds: OUTPUT_KINDS,
   proseTurn: PROSE_TURN,
+  handoff: HANDOFF,
 });

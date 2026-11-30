@@ -13,7 +13,7 @@ const PEOPLE = ["p0", "p1", "p2"];
 const MACHINE_COUNT = 5;
 const FOLDERS = ["f0", "f1"];
 const SESSIONS = ["s0", "s1", "s2"];
-const COMMAND_TYPES = ["list-subfolders", "start-session", "stop-session", "interrupt-session", "send-to-session", "ask-for-output", "answer-output"] as const;
+const COMMAND_TYPES = ["list-subfolders", "start-session", "stop-session", "interrupt-session", "hand-off-session", "send-waiting-now", "send-to-session", "ask-for-output", "answer-output"] as const;
 
 const placeOf = (folderName: string) => ({ folderName, folderPath: `/x/${folderName}`, subfolderPath: ["web"] });
 // The commands that reached a machine, so the rule can't pass because none did.
@@ -177,6 +177,8 @@ const runScenario = async (owners: number[], actions: Action[]) => {
               "start-session": { ...base, place: placeOf(step.folder), requestId: "r1" },
               "stop-session": { ...base, sessionName: step.session },
               "interrupt-session": { ...base, sessionName: step.session },
+              "hand-off-session": { ...base, sessionName: step.session },
+              "send-waiting-now": { ...base, sessionName: step.session, messageId: "w1" },
               "send-to-session": { ...base, sessionName: step.session, text: "hello" },
               "ask-for-output": { ...base, sessionName: step.session, kind: "summary" },
               "answer-output": { ...base, sessionName: step.session, outputId: "o1", choice: 0 },

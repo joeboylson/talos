@@ -1,3 +1,4 @@
+import { readHandoffSettings, type ContextUse, type HandoffSettings } from "./handoff-settings";
 import { COPIED_LIMITS as LIMITS } from "./limits";
 
 // A session's state, as its stream says.
@@ -35,11 +36,21 @@ export type SessionSummary = {
   // The turn running now was started by Claude Code on its own, not a message.
   isSelfStarted?: true;
   // Messages from the page waiting for the turn to be over, oldest first.
-  waitingMessages?: string[];
+  waitingMessages?: WaitingMessageShown[];
+  // How full its conversation is, once Claude Code has said.
+  context?: ContextUse;
+  // How far its handoff has got, while it's handing off, and when sessions do.
+  handoff?: HandoffStage;
+  handoffSettings?: HandoffSettings;
   // Permission questions waiting, oldest first, each answered from the page by
   // its id.
   permissionAsks?: PermissionAskShown[];
 };
+export const HANDOFF_STAGES = ["wanted", "writing", "clearing"] as const;
+export type HandoffStage = (typeof HANDOFF_STAGES)[number];
+
+// A message waiting for the turn to be over, and the id to send it now by.
+export type WaitingMessageShown = { id: string; text: string };
 export type PermissionAskShown = { id: string; tool: string; summary: string };
 
 // One thing in a session's conversation, read from Claude Code's saved
@@ -127,6 +138,18 @@ const readPermissionAsks = (value: unknown): PermissionAskShown[] =>
     return isAsk ? [{ id, tool, summary }] : [];
   });
 
+const isWaitingMessage = (value: unknown): value is WaitingMessageShown =>
+  typeof value === "object" &&
+  value !== null &&
+  isTextUpTo(fieldOf(value, "id"), LIMITS.maxIdTextLength) &&
+  isTextUpTo(fieldOf(value, "text"), LIMITS.maxEntryTextLength);
+
+const readContextUse = (value: unknown): ContextUse | null => {
+  const [usedTokens, maxTokens] = ["usedTokens", "maxTokens"].map((field) => (typeof value === "object" && value !== null ? Reflect.get(value, field) : null));
+  const isUse = Number.isSafeInteger(usedTokens) && Number.isSafeInteger(maxTokens) && usedTokens >= 0 && maxTokens > 0;
+  return isUse ? { usedTokens, maxTokens } : null;
+};
+
 const isPathText = (value: unknown): value is string => isTextUpTo(value, LIMITS.maxPathLength) && value.length > 0;
 
 export const readSessionList = (value: unknown): SessionSummary[] | null => {
@@ -146,10 +169,13 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
     const isSelfStarted = fieldOf(item as object, "isSelfStarted");
     const waitingMessages = fieldOf(item as object, "waitingMessages");
     const permissionAsks = readPermissionAsks(fieldOf(item as object, "permissionAsks"));
+    const context = readContextUse(fieldOf(item as object, "context"));
+    const handoff = fieldOf(item as object, "handoff");
+    const handoffSettings = readHandoffSettings(fieldOf(item as object, "handoffSettings"));
     const isWaitingList =
       Array.isArray(waitingMessages) &&
       waitingMessages.length <= LIMITS.maxQueuedMessages &&
-      waitingMessages.every((text) => isTextUpTo(text, LIMITS.maxEntryTextLength));
+      waitingMessages.every(isWaitingMessage);
     return {
       sessionName,
       folderName,
@@ -160,8 +186,11 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
       ...(typeof isTurnOver === "boolean" && { isTurnOver }),
       ...(isOneOf(LINK_STATES, link) && { link }),
       ...(isSelfStarted === true && { isSelfStarted }),
-      ...(isWaitingList && waitingMessages.length > 0 && { waitingMessages: waitingMessages as string[] }),
+      ...(isWaitingList && waitingMessages.length > 0 && { waitingMessages: waitingMessages.map(({ id, text }: WaitingMessageShown) => ({ id, text })) }),
       ...(permissionAsks.length > 0 && { permissionAsks }),
+      ...(context && { context }),
+      ...(isOneOf(HANDOFF_STAGES, handoff) && { handoff }),
+      ...(handoffSettings && { handoffSettings }),
     };
   });
 };

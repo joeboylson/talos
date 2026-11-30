@@ -7,7 +7,7 @@ import { addToHistory, loopSessionNames, readHistory, readLoop, removeAllLoops, 
 import { checkLoop, type LoopMessage, type LoopRun } from "./loop";
 
 // Free means no turn running, no question open and no message waiting.
-const isFree = (session: SessionSummary): boolean => session.state === "idle" && (session.waitingMessages ?? []).length === 0;
+const isFree = (session: SessionSummary): boolean => session.state === "idle" && !session.handoff && (session.waitingMessages ?? []).length === 0;
 
 const describeRun = (sessionName: string, run: LoopRun): string | null => {
   if (run.outcome === "ended") return `loops: ${sessionName}'s loop reached its limit`;

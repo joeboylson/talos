@@ -34,6 +34,7 @@ export const REFUSAL_CODES = [
   "link-lost",
   "no-claude-code",
   "not-running",
+  "not-now",
 ] as const;
 export type RefusalCode = (typeof REFUSAL_CODES)[number];
 export type FolderRefusalCode = Extract<RefusalCode, `folder-${string}`>;
@@ -53,11 +54,12 @@ export const RUNNER_ROUTES = {
   events: "/events",
   sessions: "/sessions",
   stop: "/stop",
+  handoffSettings: "/handoff-settings",
 } as const;
 
 export const sessionRoute = (
   sessionName: string,
-  action: "send" | "stop" | "interrupt" | "ask" | "answer" | "answer-permission",
+  action: "send" | "send-now" | "hand-off" | "stop" | "interrupt" | "ask" | "answer" | "answer-permission",
 ) =>
   `${RUNNER_ROUTES.sessions}/${encodeURIComponent(sessionName)}/${action}`;
 

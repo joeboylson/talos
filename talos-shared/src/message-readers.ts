@@ -3,6 +3,7 @@ import { readFolderList } from "./folders";
 import { isIdentifierName } from "./identifiers";
 import type { MachineToServer, PageToServer, PlaceAnswer, ServerToMachine } from "./messages";
 import { readSentImages, readSessionEntries, readSessionList } from "./sessions";
+import { readHandoffSettings } from "./handoff";
 import { LIMITS } from "./limits";
 
 // Every message is read field by field before anything acts on it. A message
@@ -100,9 +101,17 @@ const readPageCommand = (value: unknown): PageToServer | null => {
       : null;
   }
 
+  if (type === "set-handoff-settings") {
+    const settings = readHandoffSettings(fieldOf(message, "settings"));
+    return settings && { type, machineId, settings };
+  }
   const sessionName = fieldOf(message, "sessionName");
   if (!isIdentifierName(sessionName)) return null;
-  if (type === "stop-session" || type === "interrupt-session") return { type, machineId, sessionName };
+  if (type === "stop-session" || type === "interrupt-session" || type === "hand-off-session") return { type, machineId, sessionName };
+  if (type === "send-waiting-now") {
+    const messageId = fieldOf(message, "messageId");
+    return isShortText(messageId, LIMITS.maxIdTextLength) ? { type, machineId, sessionName, messageId } : null;
+  }
   if (type === "answer-permission") {
     const answer = readPermissionAnswer(message);
     return answer ? { type, machineId, sessionName, ...answer } : null;
@@ -145,9 +154,17 @@ const readMachineCommand = (value: unknown): ServerToMachine | null => {
     return query && { type, ...query };
   }
 
+  if (type === "set-handoff-settings") {
+    const settings = readHandoffSettings(fieldOf(message, "settings"));
+    return settings && { type, settings };
+  }
   const sessionName = fieldOf(message, "sessionName");
   if (!isIdentifierName(sessionName)) return null;
-  if (type === "stop-session" || type === "interrupt-session") return { type, sessionName };
+  if (type === "stop-session" || type === "interrupt-session" || type === "hand-off-session") return { type, sessionName };
+  if (type === "send-waiting-now") {
+    const messageId = fieldOf(message, "messageId");
+    return isShortText(messageId, LIMITS.maxIdTextLength) ? { type, sessionName, messageId } : null;
+  }
   if (type === "answer-permission") {
     const answer = readPermissionAnswer(message);
     return answer ? { type, sessionName, ...answer } : null;
@@ -177,7 +194,7 @@ const withRequestId = <T extends object>(message: object, read: T): T => {
   return requestId ? { ...read, requestId } : read;
 };
 const isSessionCommand = (read: { type: string }) =>
-  ["send-to-session", "ask-for-output", "answer-output", "answer-permission", "interrupt-session", "stop-session"].includes(read.type);
+  ["send-to-session", "ask-for-output", "answer-output", "answer-permission", "interrupt-session", "send-waiting-now", "hand-off-session", "set-handoff-settings", "stop-session"].includes(read.type);
 
 export const readPageToServer = (value: unknown): PageToServer | null => {
   const read = readPageCommand(value);

@@ -72,6 +72,8 @@ const atlas = await connectMachine(
       path: "/Users/joe/code/talos/talos-web/src",
       state: "idle",
       asks: { status: { state: "answered", atMs: 1, latest: { state: "done", note: "Fixed sign-in; tests pass." } } },
+      context: { usedTokens: 212_000, maxTokens: 1_000_000 },
+      handoffSettings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" },
       openOutputs: [],
     },
     {
@@ -83,7 +85,9 @@ const atlas = await connectMachine(
       openOutputs: [],
       link: "linked",
       isSelfStarted: true,
-      waitingMessages: ["Use the blue from the logo for the buttons"],
+      waitingMessages: [{ id: "w1", text: "Use the blue from the logo for the buttons" }],
+      context: { usedTokens: 684_000, maxTokens: 1_000_000 },
+      handoffSettings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" },
     },
     {
       sessionName: "migrate",
@@ -132,7 +136,7 @@ const atlas = await connectMachine(
           kind: "text",
           position: 0,
           entryId: "x1",
-          text: "The page keeps the **old session cookie**, so `/api/auth/me` returns 401 and the page sends you to GitHub, but the callback finds no sign-in state cookie.\n\nI changed the sign-in route to set a fresh state cookie every time. Want me to add a test for it?",
+          text: "The page keeps the **old session cookie**, so `/api/auth/me` returns 401 and the page sends you to GitHub, but the callback finds no sign-in state cookie.\n\nI changed the sign-in route to set a fresh state cookie every time. Want me to add a test for it?\n\n```ts\nheaders.append(\"Set-Cookie\", newStateCookie());\n```",
         },
         { kind: "prompt", position: 0, entryId: "p2", text: "/tdd add the test", imageCount: 1 },
         { kind: "tool", position: 0, entryId: "t3", toolName: "Edit", summary: "talos-server/src/tests/auth/session.test.ts", outcome: "done" },
@@ -208,6 +212,7 @@ await takeShot({ name: "session", path: "/sessions/atlas/fix-login" });
 await takeShot({ name: "session-dark", path: "/sessions/atlas/fix-login", dark: true });
 await takeShot({ name: "session-decision", path: "/sessions/atlas/deploy" });
 await takeShot({ name: "session-working", path: "/sessions/atlas/new-homepage" });
+await takeShot({ name: "session-handoff", path: "/sessions/atlas/new-homepage", before: clickButton("Context 68%") });
 await takeShot({ name: "session-permission", path: "/sessions/atlas/migrate" });
 await takeShot({ name: "settings", path: "/settings" });
 // Last, because it replaces atlas's sessions.

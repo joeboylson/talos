@@ -16,9 +16,13 @@ type Result = { ok: true } | { ok: false; code: "busy"; reason: string };
 let dispose = async () => {};
 afterEach(() => dispose());
 
-const attach = async (openMenu: () => Promise<string | null> = async () => null) => {
+// colors: what the terminal says its own are, or null if it doesn't say.
+type Colors = { defaultForeground: string | null; defaultBackground: string | null };
+const attach = async (colors: Colors = { defaultForeground: null, defaultBackground: null }) => {
   const setup = await createTestRenderer({ width: WIDTH, height: HEIGHT, exitOnCtrlC: false });
   dispose = setup.dispose;
+  const copied: string[] = [];
+  Object.assign(setup.renderer, { getPalette: async () => colors, copyToClipboardOSC52: (text: string) => copied.push(text) > 0 });
   const sent: Sent[] = [];
   const called: string[] = [];
   // Each send waits until the test answers it.
@@ -33,11 +37,12 @@ const attach = async (openMenu: () => Promise<string | null> = async () => null)
       sent.push({ text, requestId });
       return new Promise<Result>((resolve) => void answers.push(resolve));
     },
+    sendNow: async (_name: string, id: string) => (called.push(`send now ${id}`), id === "gone" ? { ok: false as const, code: "closed" as const, reason: "That message isn't waiting any more" } : { ok: true as const }),
     answer: async (_name: string, outputId: string, choice: number) => (called.push(`answer ${outputId} ${choice}`), { ok: true as const }),
     answerPermission: async (_name: string, id: string, isAllowed: boolean) => (called.push(`permission ${id} ${isAllowed}`), { ok: true as const }),
     interrupt: async () => (called.push("interrupt"), { ok: true as const }),
   };
-  const ended = runAttach(setup.renderer, sessions as unknown as Parameters<typeof runAttach>[1], "fix", { isColored: true, openMenu });
+  const ended = runAttach(setup.renderer, sessions as unknown as Parameters<typeof runAttach>[1], "fix", { isColored: true, openMenu: async () => null });
   const screen = async () => {
     await Bun.sleep(5);
     await setup.flush();
@@ -50,7 +55,7 @@ const attach = async (openMenu: () => Promise<string | null> = async () => null)
     setup.mockInput.pressEnter();
   };
   show(IDLE);
-  return { ...setup, sent, called, answers, ended, screen, show, addEntries, type, emit: (event: RunnerEvent) => emit(event) };
+  return { ...setup, copied, sent, called, answers, ended, screen, show, addEntries, type, emit: (event: RunnerEvent) => emit(event) };
 };
 
 test("the person's messages are bubbles on the right, Claude's words are on the left, and the state is below", async () => {
@@ -153,6 +158,158 @@ test("a new entry doesn't move someone reading further up; sending goes back to 
   expect(await screen()).toBe(above);
   await type("back down");
   expect(await screen()).toContain("back down");
+});
+
+test("clicking anywhere keeps the focus in the message box", async () => {
+  const { addEntries, screen, mockMouse, type, sent } = await attach();
+  addEntries(reply(0, "Some words to click"));
+  await screen();
+  await mockMouse.click(5, 1);
+  await mockMouse.click(5, HEIGHT - 8);
+  await mockMouse.click(5, HEIGHT - 1);
+  await type("still typing");
+  await screen();
+  expect(sent.map(({ text }) => text)).toEqual(["still typing"]);
+});
+
+const hexOf = ({ r, g, b }: { r: number; g: number; b: number }) => `#${[r, g, b].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("")}`;
+test("selected text is copied, and shows the terminal's colors swapped; typing still goes to the box", async () => {
+  const { addEntries, screen, mockMouse, captureSpans, copied, type, sent } = await attach({ defaultForeground: "#c0caf5", defaultBackground: "#1a1b26" });
+  addEntries(reply(0, "Select these words"));
+  await screen();
+  await mockMouse.drag(1, 1, 12, 1);
+  await screen();
+  expect(copied).toEqual(["Select these"]);
+  const selected = captureSpans().lines.flatMap(({ spans }) => spans).find(({ text }) => text === "Select these")!;
+  expect([hexOf(selected.fg), hexOf(selected.bg)]).toEqual(["#1a1b26", "#c0caf5"]);
+  await type("next");
+  expect(sent.map(({ text }) => text)).toEqual(["next"]);
+});
+
+test("a selection shows even if the terminal doesn't say its colors", async () => {
+  const { addEntries, screen, mockMouse, captureSpans } = await attach();
+  addEntries(reply(0, "Select these words"));
+  await screen();
+  await mockMouse.drag(1, 1, 12, 1);
+  await screen();
+  const selected = captureSpans().lines.flatMap(({ spans }) => spans).find(({ text }) => text === "Select these")!;
+  // "default" as a background would be the normal background: nothing to see.
+  expect([selected.fg.intent, selected.bg.intent]).toEqual(["indexed", "indexed"]);
+});
+
+const waitingWith = (...waitingMessages: { id: string; text: string }[]): SessionSummary => ({ ...WORKING, waitingMessages });
+
+test("Tab picks a waiting message, the next, then goes back to the box; Enter sends the picked one now", async () => {
+  const { show, screen, mockInput, called, sent } = await attach();
+  show(waitingWith({ id: "w1", text: "from a phone" }, { id: "w2", text: "also waiting" }));
+  const shown = await screen();
+  expect(shown.split("send now")).toHaveLength(4);
+  expect(shown).toContain("Tab: send now");
+
+  await mockInput.typeText("draft");
+  mockInput.pressTab();
+  mockInput.pressTab();
+  mockInput.pressTab();
+  mockInput.pressEnter();
+  await screen();
+  expect([called, sent.map(({ text }) => text)]).toEqual([[], ["draft"]]);
+
+  mockInput.pressTab();
+  mockInput.pressTab();
+  mockInput.pressEnter();
+  await screen();
+  expect(called).toEqual(["send now w2"]);
+});
+
+test("with one picked, Esc goes back, typing goes in the box, and one that goes in by itself is let go", async () => {
+  const { show, screen, mockInput, called, sent, type } = await attach();
+  show(waitingWith({ id: "w1", text: "waiting" }));
+  mockInput.pressTab();
+  mockInput.pressEscape();
+  await Bun.sleep(100);
+  await type("one");
+  mockInput.pressTab();
+  await type("two");
+  show(waitingWith({ id: "w1", text: "waiting" }, { id: "w2", text: "other" }));
+  mockInput.pressTab();
+  show(waitingWith({ id: "w2", text: "other" }));
+  await type("three");
+  await screen();
+  expect([called, sent.map(({ text }) => text)]).toEqual([[], ["one", "two", "three"]]);
+});
+
+test("a waiting message's send now can be clicked, and says so if it's too late; with no turn running there's none", async () => {
+  const { show, screen, mockMouse, called, type, sent } = await attach();
+  show(waitingWith({ id: "gone", text: "waiting" }));
+  const lines = (await screen()).split("\n");
+  const y = lines.findIndex((line) => line.includes("send now"));
+  await mockMouse.click(lines[y]!.indexOf("send now") + 2, y);
+  expect(await screen()).toContain("That message isn't waiting any more");
+  expect(called).toEqual(["send now gone"]);
+  await type("still in the box");
+  expect(sent.map(({ text }) => text)).toEqual(["still in the box"]);
+  show({ ...IDLE, waitingMessages: [{ id: "w1", text: "waiting" }] });
+  expect(await screen()).not.toContain("send now");
+});
+
+test("a message sent from here that's waiting shows once, and can be sent now", async () => {
+  const { show, screen, type, answers } = await attach();
+  show(WORKING);
+  await type("do this next");
+  expect(await screen()).not.toContain("send now");
+  answers[0]!({ ok: true });
+  show(waitingWith({ id: "w1", text: "do this next" }));
+  const shown = await screen();
+  expect(shown.split("do this next")).toHaveLength(2);
+  expect(shown).toContain("send now");
+});
+
+test("Markdown is drawn, and a code block has a frame with its language and keeps its long lines", async () => {
+  const { addEntries, screen, resize } = await attach();
+  resize(WIDTH, 40);
+  const longLine = `const words = "${"many words ".repeat(8)}the end";`;
+  addEntries(reply(0, `## Plan\n\nSome **bold** and \`code\`.\n\n- one\n  - two\n\n\`\`\`ts\n${longLine}\n\`\`\`\n\n| A | B |\n| - | - |\n| 1 | 2 |`));
+  const shown = await screen();
+  expect(shown).not.toMatch(/\*\*|```|## /);
+  expect(shown).toContain("Some bold and code.");
+  expect(shown).toMatch(/╭─ ts ─+╮/);
+  expect(shown).toMatch(/the +│?\s*│? *end|the end/);
+  expect(shown).toMatch(/│ ?1 ?│ ?2 ?│/);
+});
+
+test("a person's message is Markdown too, with its line breaks, in a bubble only as wide as it needs", async () => {
+  const { addEntries, screen } = await attach();
+  addEntries(prompt(0, "first line\nsecond line"), prompt(1, "try:\n\n```sh\nls -la\n```"));
+  const lines = (await screen()).split("\n");
+  const first = lines.findIndex((line) => line.includes("first line"));
+  expect(lines[first + 1]).toContain("second line");
+  expect(lines[first]!.trim().length).toBeLessThan(20);
+  expect(lines.join("\n")).toMatch(/╭─ sh ─*╮/);
+});
+
+// Loading one would let a session send out what it knows in the address.
+test("images in Markdown are never loaded, and a link shows where it goes", async () => {
+  const asked: string[] = [];
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: ({ url }) => (asked.push(url), new Response("")) });
+  const address = `127.0.0.1:${server.port}`;
+  try {
+    const { addEntries, screen } = await attach();
+    addEntries(reply(0, `![pic](http://${address}/a.png?known=1) <img src="http://${address}/b.png">\n\n[safe](http://${address}/c)`));
+    await screen();
+    await Bun.sleep(300);
+    expect(await screen()).toContain(`safe (http://${address}/c)`);
+    expect(asked).toEqual([]);
+  } finally {
+    server.stop(true);
+  }
+});
+
+test("a whole kept conversation of Markdown opens quickly, at its end", async () => {
+  const { addEntries, screen } = await attach();
+  const startMs = performance.now();
+  addEntries(...Array.from({ length: 500 }, (_, position) => reply(position, `**Reply ${position}**\n\n- a\n- b\n\n\`\`\`ts\nconst x = ${position};\n\`\`\``)));
+  expect(await screen()).toContain("const x = 499;");
+  expect(performance.now() - startMs).toBeLessThan(2000);
 });
 
 test("text can't move the cursor or change the terminal", async () => {

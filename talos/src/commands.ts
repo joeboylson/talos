@@ -16,6 +16,9 @@ export type Command =
   | { name: "sessions-attach"; sessionName: string | null }
   | { name: "sessions-open"; sessionName: string }
   | { name: "sessions-stop"; sessionName: string }
+  | { name: "sessions-handoff"; sessionName: string }
+  // When every session on this machine hands off.
+  | { name: "sessions-handoff-settings" }
   | { name: "sessions-loop-start"; sessionName: string; message: string }
   | { name: "sessions-loop-show"; sessionName: string }
   // No message: keep the loop's own.
@@ -75,14 +78,16 @@ const HELP_GROUPS: readonly HelpGroup[] = [
   },
   {
     title: "Sessions",
-    topics: ["sessions", "runner"],
+    topics: ["sessions", "runner", "handoff"],
     commands: [
       ["talos sessions [--json]", "list this machine's Claude sessions"],
       ["talos sessions start [<folder>] [--name <name>] [--confirm-path <path>]", "start a session in an allowed folder or any subfolder, by name or path (here if none); anywhere else asks to allow it first, as folders add does"],
       ['talos sessions <session> send "<text>"', "send it a message (or pipe the text in)"],
-      ["talos sessions [<session>] attach", "follow its conversation and type to it (Enter sends, Ctrl+J: new line, Ctrl+P: commands, like its loop; Ctrl-D leaves it running); with no session, choose one"],
+      ["talos sessions [<session>] attach", "follow its conversation and type to it (Enter sends, Ctrl+J: new line, Tab: send a waiting message now, Ctrl+P: commands, like its loop; Ctrl-D leaves it running); with no session, choose one"],
       ["talos sessions <session> open", "open it on the page"],
       ["talos sessions <session> stop", "end a session"],
+      ["talos sessions <session> handoff", "have it write a note, clear its conversation and pick up from the note"],
+      ["talos handoff [--auto on|off] [--warn <percent>] [--at <percent>] [--timing after-task|mid-task] [--json]", "show or change when sessions hand off: whether by themselves, how full a conversation is at the warning and at the handoff, and whether a task is stopped for it"],
       ['talos sessions <session> loop "<text>"|-f <file> --cron "<schedule>" --runs <n>|--until <date>', "send it a message (or a file, read each run) on a schedule, until a limit (999 runs or 7 days at most)"],
       ["talos sessions <session> loop [--json]", "show its loop: next run, runs sent and its history"],
       ['talos sessions <session> loop edit ["<text>"|-f <file>] [--cron ...] [--runs ...|--until ...]', "change the loop; it counts from the next run"],
@@ -137,7 +142,7 @@ const parseFoldersCommand = (args: string[], typed: string): Command => {
 // otherwise the first word names a
 // session and the second says what to do with it. A message to send is the
 // rest of the words, or, with none, what's piped in.
-const SESSION_ACTIONS = ["attach", "open", "stop"] as const;
+const SESSION_ACTIONS = ["attach", "open", "stop", "handoff"] as const;
 const parseSessionsCommand = (args: string[], typed: string): Command => {
   const [first, action, ...rest] = args;
   if (first === undefined) return { name: "sessions-list" };
@@ -152,6 +157,7 @@ const parseSessionsCommand = (args: string[], typed: string): Command => {
   if (action === "attach") return { name: "sessions-attach", sessionName: first };
   if (action === "open") return { name: "sessions-open", sessionName: first };
   if (action === "stop") return { name: "sessions-stop", sessionName: first };
+  if (action === "handoff") return { name: "sessions-handoff", sessionName: first };
   return { name: "unknown", typed };
 };
 
@@ -170,6 +176,7 @@ const parseLoopCommand = (sessionName: string, rest: string[], typed: string): C
 
 const WHOLE_COMMANDS: Record<string, Command> = {
   connect: { name: "connect" },
+  handoff: { name: "sessions-handoff-settings" },
   status: { name: "status" },
   update: { name: "update" },
   logs: { name: "logs" },

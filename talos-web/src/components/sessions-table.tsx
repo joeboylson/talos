@@ -1,5 +1,5 @@
 import { MessageSquareIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
-import type { MachineSummary } from "talos-shared";
+import { contextPercent, isContextHigh, type MachineSummary } from "talos-shared";
 import { IconButton } from "@/components/icon-button";
 import { SessionStateBadge } from "@/components/session-state-badge";
 import { SessionStatusBadge } from "@/components/session-status-badge";
@@ -50,6 +50,7 @@ export const SessionsTable = ({ machines, notice, onOpen, onStop, onAskUpdate, .
               <TableHead>Machine</TableHead>
               <TableHead>Folder</TableHead>
               <TableHead>State</TableHead>
+              <TableHead>Context</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="w-0" />
             </TableRow>
@@ -57,7 +58,7 @@ export const SessionsTable = ({ machines, notice, onOpen, onStop, onAskUpdate, .
           <TableBody>
             {machines !== null && sessionRows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
                   No sessions
                 </TableCell>
               </TableRow>
@@ -80,6 +81,16 @@ export const SessionsTable = ({ machines, notice, onOpen, onStop, onAskUpdate, .
                     link={sessionRow.link}
                     isSelfStarted={sessionRow.isSelfStarted}
                   />
+                </TableCell>
+                <TableCell className="text-muted-foreground tabular-nums">
+                  {sessionRow.context && (
+                    <span className="inline-flex items-center gap-1.5">
+                      {contextPercent(sessionRow.context)}%
+                      {isContextHigh(sessionRow.context, sessionRow.handoffSettings) && (
+                        <span role="img" aria-label="Getting full" className="size-2 rounded-full bg-amber-500" />
+                      )}
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell className="max-w-xs">
                   {sessionRow.status && <SessionStatusBadge status={sessionRow.status} />}

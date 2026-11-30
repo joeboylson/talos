@@ -2,7 +2,7 @@
 // terminal, as a chat, and a box to type into. Pure: what each entry and each
 // state looks like, what a typed message means, and which sent messages still
 // wait. attach-screen.ts draws it; attach.ts ties it to the session.
-import { openDecisionOf, statusOf, textAsSaved } from "talos-shared";
+import { contextPercent, formatTokens, handoffMessageLabel, isContextHigh, matchWaiting, openDecisionOf, statusOf, textAsSaved } from "talos-shared";
 import { STATUS_KIND } from "./session-outputs";
 import type { SessionEntry, SessionSummary } from "./talos-sessions";
 
@@ -16,9 +16,13 @@ export type PartColor = "green" | "red" | "yellow" | "blue" | "cyan";
 export type Part = { text: string; color?: PartColor; isBold?: boolean; isDim?: boolean };
 const dim = (text: string): Part => ({ text, isDim: true });
 
-// person: a bubble on the right. claude and question: text on the left. tool
-// and note: one small line, with no space between two in a row.
-export type Block = { look: "person" | "claude" | "question" | "tool" | "note"; parts: Part[] };
+// person: a bubble on the right. claude and question: on the left. tool and
+// note: one small line, with no space between two in a row. What the person
+// and Claude write is Markdown; imageCount is how many images came with it.
+export type Block =
+  | { look: "person"; markdown: string; imageCount: number }
+  | { look: "claude"; markdown: string }
+  | { look: "question" | "tool" | "note"; parts: Part[] };
 export const noteBlock = (text: string, color?: PartColor): Block => ({ look: "note", parts: [color ? { text, color } : dim(text)] });
 export const isSmall = ({ look }: Block): boolean => look === "tool" || look === "note";
 
@@ -31,10 +35,11 @@ export const entryBlock = (entry: SessionEntry): Block | null => {
   if (entry.kind === "prompt") {
     // talos's own messages read as what they mean: a status request, a choice.
     if (entry.text === STATUS_KIND.requestText) return noteBlock("asked for a status");
-    const images = entry.imageCount > 0 ? [dim(`${entry.text ? " " : ""}[${entry.imageCount} image${entry.imageCount === 1 ? "" : "s"}]`)] : [];
-    return { look: "person", parts: [{ text: ANSWER.exec(entry.text)?.[1] ?? entry.text }, ...images] };
+    const handoffLabel = handoffMessageLabel(entry.text);
+    if (handoffLabel) return noteBlock(handoffLabel.toLowerCase());
+    return { look: "person", markdown: ANSWER.exec(entry.text)?.[1] ?? entry.text, imageCount: entry.imageCount };
   }
-  if (entry.kind === "text") return { look: "claude", parts: [{ text: entry.text }] };
+  if (entry.kind === "text") return { look: "claude", markdown: entry.text };
   if (entry.kind === "tool") {
     if (entry.outcome === "running") return null;
     const mark: Part = entry.outcome === "done" ? { text: "✓", color: "green" } : { text: "✗", color: "red" };
@@ -49,9 +54,19 @@ export const entryBlock = (entry: SessionEntry): Block | null => {
   return noteBlock(`[${entry.outputKind}] ${JSON.stringify(entry.fields)}`);
 };
 
+// How full the conversation is, and whether it's on its way to a handoff.
+const contextParts = ({ context, handoff, handoffSettings }: SessionSummary): Part[] => {
+  const used = context && ` · ${contextPercent(context)}% of ${formatTokens(context.maxTokens)}`;
+  const stage = handoff && (handoff === "wanted" ? " · hands off after this" : " · handing off");
+  return [
+    ...(used ? [isContextHigh(context, handoffSettings) ? ({ text: used, color: "yellow" } as const) : dim(used)] : []),
+    ...(stage ? [dim(stage)] : []),
+  ];
+};
+
 // The line under the message box: the session's state, led by its dot as the
 // page's badge shows it, and what it waits on or is running.
-export const statusParts = (session: SessionSummary, runningTool: string | null = null): Part[] => {
+export const statusParts = (session: SessionSummary, runningTool: string | null = null, canSendNow = false): Part[] => {
   const [ask] = session.permissionAsks ?? [];
   const decision = openDecisionOf(session);
   const isAnswerable = decision !== null && session.isTurnOver !== false;
@@ -67,6 +82,8 @@ export const statusParts = (session: SessionSummary, runningTool: string | null 
     dot,
     dim(` ${label}`),
     ...(session.isSelfStarted && session.state === "working" ? [dim(" · by Claude Code")] : []),
+    ...contextParts(session),
+    ...(canSendNow ? [dim(" · Tab: send now")] : []),
     ...(session.link === "lost" ? [dim(" · "), { text: "link lost", color: "red" } as const] : []),
   ];
 };
@@ -115,3 +132,20 @@ export const withoutSaved = (sent: readonly SentMessage[], saved: readonly Sessi
     const index = left.findIndex(({ text }) => textAsSaved(text) === entry.text.trim());
     return index === -1 ? left : left.filter((_, at) => at !== index);
   }, sent);
+
+// A message that isn't in the conversation yet. id: it waits for the turn
+// that's running, and can be sent now by this id.
+export type PendingMessage = { text: string; id?: string; problem?: string };
+
+// What waits in the session, sent from anywhere, then what's on its way from
+// here. One that's waiting got there, whatever its send's answer was.
+export const pendingMessages = (session: SessionSummary | null, sent: readonly SentMessage[]): PendingMessage[] => {
+  const { ownIds, others } = matchWaiting(session?.waitingMessages ?? [], sent.map(({ text }) => text));
+  const canSendNow = session !== null && isTurnRunning(session);
+  const shown = (text: string, id: string | null | undefined, problem?: string): PendingMessage => ({
+    text,
+    ...(id && canSendNow && { id }),
+    ...(!id && problem && { problem }),
+  });
+  return [...others.map(({ id, text }) => shown(text, id)), ...sent.map(({ text, problem }, index) => shown(text, ownIds[index], problem))];
+};

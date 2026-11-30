@@ -60,13 +60,26 @@ docs. Use these and no others.
 - **attach**: follow a session's conversation in your terminal and type to
   it (`talos sessions <session> attach`).
 - **command list**: what attach can do besides sending a message, opened with
-  Ctrl+P. For now it holds one item: the session's loop.
+  Ctrl+P: the session's loop, handing it off, and the handoff settings.
 - **waiting message**: a message sent from the page while a session's turn
   runs, held by the session runner and sent once the turn is over, one per
-  turn. Every page shows it.
+  turn. Every page shows it, and so does attach. Its id names it.
+- **send now**: stopping a session's running turn so one waiting message goes
+  in next, from the page or attach. The others still wait.
 - **interrupt**: stopping a session's running turn, from the page or Ctrl-C
   in attach. The session goes on taking messages. Waiting messages go back
   to the message box of the page that sent them.
+- **context**: how much of what a session's Claude can hold its conversation
+  fills, in tokens and as a percent.
+- **handoff**: making room in a session without compacting it. It writes a
+  **handoff note**, its conversation is cleared, and it **picks up** from the
+  note. Nothing is cleared until the note is saved. Messages sent meanwhile
+  wait. The note is only ever read as a file, so nothing in it counts as the
+  person's approval. Talos turns off Claude Code's automatic compacting.
+- **handoff settings**: when a machine's sessions hand off: **auto** (on or
+  off), the **warning limit** and the **auto limit** (percents of the
+  context), and the **timing**: **after-task** waits for the running turn to
+  end; **mid-task** stops it, and the session goes on with it afterwards.
 - **loop**: one message talos sends a session again and again (typed, or a
   file's text, read again before every run), on a
   **schedule** (cron, in the machine's own time), until its **limit**: a
@@ -166,7 +179,8 @@ something.
   program using it. Talos's is `~/.talos`; an example's is its `run/` folder.
 - **plain calls**: how a program uses `talos-sessions` (`connectToSessions`,
   given its home and the script that runs its session runner): start, send,
-  interrupt, answerPermission, ask, answer, stop, sessions, follow, and
+  sendNow, handOff, handoffSettings, setHandoffSettings, interrupt,
+  answerPermission, ask, answer, stop, sessions, follow, and
   isRunning, ensureRunning and stopRunner for the session runner itself.
 - **result**: what a plain call gives back: done, or a **refusal**, which holds
   a short fixed **code** a program can check (like `closed`; the list is in

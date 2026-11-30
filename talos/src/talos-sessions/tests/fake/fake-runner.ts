@@ -62,6 +62,16 @@ const STATUS: OutputKind = {
   requestText: "please send status",
 };
 
+// How sessions hand off, for the tests that ask for it.
+const HANDOFF: OutputKind = {
+  ...STATUS,
+  kind: "handoff",
+  toolName: "save_handoff",
+  badInputReason: "save_handoff needs text",
+  requestText: "please write your handoff",
+};
+const isHandoffOn = process.env.FAKE_HANDOFF === "1";
+
 await runSessionRunner({
   home,
   log: { event: () => {}, detail: () => {}, warn: console.warn },
@@ -74,7 +84,14 @@ await runSessionRunner({
     if (basename(path).startsWith("slow")) await Bun.sleep(500);
     return existsSync(path) ? { isAllowed: true } : { isAllowed: false, code: "folder-missing", reason: "That folder isn't there any more" };
   },
-  kinds: [NOTE, QUESTION, STATUS],
+  kinds: [NOTE, QUESTION, STATUS, ...(isHandoffOn ? [HANDOFF] : [])],
+  ...(isHandoffOn && {
+    handoff: {
+      kind: HANDOFF.kind,
+      noteOf: ({ text }) => String(text),
+      resumeText: (_fields, notePath, hasMessagesWaiting) => `pick up ${basename(notePath)} ${hasMessagesWaiting ? "then wait" : "and carry on"}`,
+    },
+  }),
   proseTurn: { output: "prose", optional: ["note", "question"] },
   claudeCommand: [process.execPath, new URL("./fake-claude.ts", import.meta.url).pathname],
   // Shortened on request, so a test can see a start that never comes.

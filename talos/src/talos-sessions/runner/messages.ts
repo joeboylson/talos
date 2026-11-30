@@ -2,7 +2,7 @@
 import type { SentImage } from "../shapes";
 import { removeControlCharacters } from "../clean";
 import { noSuchSession, refuse } from "./refuse";
-import { SESSION_LIMITS } from "../limits";
+import { COPIED_LIMITS, SESSION_LIMITS } from "../limits";
 import { sendWhenSettled } from "./session-state";
 import { broadcast, broadcastSessions, heldSessions, type HeldSession, type WaitingMessage } from "./store";
 
@@ -13,15 +13,16 @@ export const sendToSession = (sessionName: string, text: string, images: SentIma
   const session = heldSessions.get(sessionName);
   if (!session) return noSuchSession(sessionName);
   if (session.queuedMessages.length >= SESSION_LIMITS.maxQueuedMessages) return refuse("too-many-waiting", "It has as many messages waiting as it takes");
-  setWaitingMessages(sessionName, session, [...session.queuedMessages, { text: removeControlCharacters(text).trim(), images, ...(requestId && { requestId }) }]);
+  setWaitingMessages(sessionName, session, [...session.queuedMessages, { id: crypto.randomUUID(), text: removeControlCharacters(text).trim(), images, ...(requestId && { requestId }) }]);
   sendWhenSettled(sessionName);
   return new Response(null, { status: 204 });
 };
 
-// The session list shows what waits, so every page sees it.
+// The session list shows what waits, so every page sees it. A long message is
+// cut there (readers drop a list with one that's too long), but goes in whole.
 export const setWaitingMessages = (sessionName: string, session: HeldSession, queuedMessages: WaitingMessage[]): void => {
   const { waitingMessages: _shown, ...summary } = session.summary;
-  const waitingMessages = queuedMessages.map(({ text }) => text);
+  const waitingMessages = queuedMessages.map(({ id, text }) => ({ id, text: text.slice(0, COPIED_LIMITS.maxEntryTextLength) }));
   heldSessions.set(sessionName, { ...session, queuedMessages, summary: waitingMessages.length > 0 ? { ...summary, waitingMessages } : summary });
   broadcastSessions();
 };

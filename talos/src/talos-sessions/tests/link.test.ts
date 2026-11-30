@@ -99,7 +99,7 @@ test("interrupting a turn stops it, gives back what waited, and the next message
   expect(await calls.send("interrupted", "long")).toEqual({ ok: true });
   await waitUntil(() => stateOf("interrupted") === "working", "the long turn");
   expect(await calls.send("interrupted", "said meanwhile", [], "req-1")).toEqual({ ok: true });
-  await waitUntil(() => summaryOf("interrupted")?.waitingMessages?.[0] === "said meanwhile", "the message to be listed as waiting");
+  await waitUntil(() => summaryOf("interrupted")?.waitingMessages?.[0]?.text === "said meanwhile", "the message to be listed as waiting");
   expect(await calls.interrupt("interrupted")).toEqual({ ok: true });
   await waitUntil(() => returned.some(({ sessionName }) => sessionName === "interrupted"), "the message to come back");
   expect(returned.filter(({ sessionName }) => sessionName === "interrupted")).toEqual([{ sessionName: "interrupted", text: "said meanwhile", requestId: "req-1" }]);
@@ -109,6 +109,76 @@ test("interrupting a turn stops it, gives back what waited, and the next message
   await waitUntil(() => transcript().includes("what next"), "the next message");
   expect(transcript()).toContain("[Request interrupted by user]");
   expect(transcript()).not.toContain("said meanwhile");
+}, 20_000);
+
+const waitingIn = (name: string) => summaryOf(name)?.waitingMessages ?? [];
+const submitsIn = (folder: string) => (existsSync(join(folder, "submits.log")) ? readFileSync(join(folder, "submits.log"), "utf8").trim().split("\n") : []);
+const interruptsIn = (folder: string) => readFileSync(join(folder, "input.jsonl"), "utf8").split('"subtype":"interrupt"').length - 1;
+
+test("sending a waiting message now stops the turn and sends it next, images and all; the others still wait, in order", async () => {
+  const folder = await startIn("send-now", "send-now");
+  await waitUntil(() => stateOf("send-now") === "idle", "the session to be ready");
+  await calls.send("send-now", "long");
+  await waitUntil(() => stateOf("send-now") === "working", "the long turn");
+  await calls.send("send-now", "first");
+  await calls.send("send-now", "second", [{ mediaType: "image/png", dataBase64: "aGk=" }]);
+  await calls.send("send-now", "third");
+  await waitUntil(() => waitingIn("send-now").length === 3, "all three to wait");
+  const chosen = waitingIn("send-now").find(({ text }) => text === "second")!;
+  // Twice, as from a double-click: still one interrupt and one message.
+  const results = await Promise.all([calls.sendNow("send-now", chosen.id), calls.sendNow("send-now", chosen.id)]);
+  expect(results[0]).toEqual({ ok: true });
+  await waitUntil(() => submitsIn(folder).length === 4, "all to go in", 15_000);
+  // "behind 0": each went in only once the turn before it was over.
+  expect(submitsIn(folder)).toEqual(["long behind 0", "second behind 0", "first behind 0", "third behind 0"]);
+  expect(interruptsIn(folder)).toBe(1);
+  expect(returned.filter(({ sessionName }) => sessionName === "send-now")).toEqual([]);
+  const input = readFileSync(join(folder, "input.jsonl"), "utf8").split("\n");
+  expect(input.find((line) => line.includes('"second"'))).toContain("aGk=");
+  expect(readFileSync(join(folder, "transcript.jsonl"), "utf8")).toContain("[Request interrupted by user]");
+}, 25_000);
+
+test("a message that already went in can't be sent now, and nothing is stopped", async () => {
+  const folder = await startIn("sent-already", "sent-already");
+  await waitUntil(() => stateOf("sent-already") === "idle", "the session to be ready");
+  // Ends on its own after a second, and then the waiting message's turn starts.
+  await calls.send("sent-already", "deaf");
+  await waitUntil(() => stateOf("sent-already") === "working", "the first turn");
+  await calls.send("sent-already", "long");
+  await waitUntil(() => waitingIn("sent-already").length === 1, "the message to wait");
+  const { id } = waitingIn("sent-already")[0]!;
+  await waitUntil(() => submitsIn(folder).length === 2, "it to go in by itself");
+  expect(await calls.sendNow("sent-already", id)).toMatchObject({ ok: false, code: "closed" });
+  expect(await calls.sendNow("no-such", id)).toMatchObject({ ok: false, code: "no-such-session" });
+  await Bun.sleep(300);
+  expect(interruptsIn(folder)).toBe(0);
+  expect(stateOf("sent-already")).toBe("working");
+}, 20_000);
+
+test("while a session starts, sending one now only puts it first", async () => {
+  const folder = await startIn("late-now", "late-now");
+  await calls.send("late-now", "first");
+  await calls.send("late-now", "second");
+  await waitUntil(() => waitingIn("late-now").length === 2, "both to wait");
+  expect(await calls.sendNow("late-now", waitingIn("late-now")[1]!.id)).toEqual({ ok: true });
+  await waitUntil(() => submitsIn(folder).length === 2, "both to go in", 15_000);
+  expect(submitsIn(folder)).toEqual(["second behind 0", "first behind 0"]);
+  expect(interruptsIn(folder)).toBe(0);
+}, 20_000);
+
+test("a very long waiting message is listed cut short with the rest, and goes in whole", async () => {
+  const folder = await startIn("long-wait", "long-wait");
+  await waitUntil(() => stateOf("long-wait") === "idle", "the session to be ready");
+  await calls.send("long-wait", "long");
+  await waitUntil(() => stateOf("long-wait") === "working", "the long turn");
+  const pasted = "x".repeat(50_000);
+  await calls.send("long-wait", "short");
+  await calls.send("long-wait", pasted);
+  await waitUntil(() => waitingIn("long-wait").length === 2, "both to be listed");
+  expect(waitingIn("long-wait").map(({ text }) => text.length)).toEqual([5, 20_000]);
+  expect(await calls.sendNow("long-wait", waitingIn("long-wait")[1]!.id)).toEqual({ ok: true });
+  await waitUntil(() => submitsIn(folder).length >= 2, "it to go in");
+  expect(submitsIn(folder)[1]).toBe(`${pasted} behind 0`);
 }, 20_000);
 
 test("an interrupt that comes too late (the turn ended on its own) changes nothing, and the next message goes in", async () => {

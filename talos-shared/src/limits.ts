@@ -50,6 +50,12 @@ export const LIMITS = {
   maxOutputFieldsBytes: 8 * 1024,
   // Messages waiting for their session's turn to be over; the summary lists them.
   maxQueuedMessages: 20,
+  // Handing off, as percents of a conversation's most tokens. The automatic
+  // limit has a floor, since a fresh conversation is never empty.
+  maxHandoffNoteLength: 7000,
+  minWarnPercent: 1,
+  minAutoPercent: 20,
+  maxHandoffPercent: 95,
   maxNameTextLength: 100,
   // The page shrinks images before sending, so these are rarely reached.
   maxImagesPerMessage: 4,

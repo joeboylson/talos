@@ -45,6 +45,9 @@ describe("another person's page", () => {
   test.each([
     { type: "stop-session", machineId: JOE_MACHINE, sessionName: "fix" },
     { type: "interrupt-session", machineId: JOE_MACHINE, sessionName: "fix" },
+    { type: "hand-off-session", machineId: JOE_MACHINE, sessionName: "fix" },
+    { type: "set-handoff-settings", machineId: JOE_MACHINE, settings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" } },
+    { type: "send-waiting-now", machineId: JOE_MACHINE, sessionName: "fix", messageId: "w1" },
     { type: "send-to-session", machineId: JOE_MACHINE, sessionName: "fix", text: "hi" },
     { type: "ask-for-output", machineId: JOE_MACHINE, sessionName: "fix", kind: "summary" },
     { type: "answer-output", machineId: JOE_MACHINE, sessionName: "fix", outputId: "o1", choice: 0 },

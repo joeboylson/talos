@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RECONNECT_DELAY_MS, SERVER_ROUTES, WS_CLOSE_CODES, decode, encode, type PageToServer, type ServerToPage } from "talos-shared";
+import { RECONNECT_DELAY_MS, SERVER_ROUTES, WS_CLOSE_CODES, decode, encode, type HandoffSettings, type PageToServer, type ServerToPage } from "talos-shared";
 import { fetchCurrentUser } from "@/api";
 import { LIST_WAIT_MS, START_ROW_WAIT_MS, START_WAIT_MS } from "@/constants";
 import { NO_FOLDER_LISTS, beginAsk, dropRequests, giveUpAsk, listKey, nextAhead, retryAsk, retryWaitMs, type ListAsk, type PlaceTarget } from "@/folder-lists";
@@ -183,6 +183,21 @@ export const useServerSocket = () => {
     [send],
   );
 
+  const sendWaitingNow = useCallback(
+    (machineId: string, sessionName: string, messageId: string) => send({ type: "send-waiting-now", machineId, sessionName, messageId }),
+    [send],
+  );
+
+  const handOffSession = useCallback(
+    (machineId: string, sessionName: string) => send({ type: "hand-off-session", machineId, sessionName }),
+    [send],
+  );
+
+  const setHandoffSettings = useCallback(
+    (machineId: string, settings: HandoffSettings) => send({ type: "set-handoff-settings", machineId, settings }),
+    [send],
+  );
+
   const takeReturned = useCallback((key: string) => setPageState((current) => forgetReturned(current, key)), []);
 
   const stopSession = useCallback(
@@ -213,6 +228,9 @@ export const useServerSocket = () => {
     forgetSessionStart,
     sendToSession,
     interruptSession,
+    sendWaitingNow,
+    handOffSession,
+    setHandoffSettings,
     answerPermission,
     takeReturned,
     stopSession,

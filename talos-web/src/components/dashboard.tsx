@@ -11,6 +11,7 @@ import { SettingsView } from "@/components/settings-view";
 import { SiteHeader, type Crumb } from "@/components/site-header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { VIEWS, type View } from "@/constants";
+import { findDefaultFocus, focusDefaultOnClick } from "@/default-focus";
 import { findPlaceAt, placeKey, type FolderAddress } from "@/folder-lists";
 import { useLocalStatus } from "@/hooks/use-local-status";
 import { buildLocationPath, folderLocation, usePagePath } from "@/hooks/use-page-path";
@@ -79,7 +80,7 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
   // had it is removed or turned off, so it's never lost.
   const pageArea = useRef<HTMLDivElement>(null);
   const focusPageArea = useCallback(() => {
-    if (!document.querySelector('[role="dialog"][data-state="open"]')) pageArea.current?.focus({ preventScroll: true });
+    if (!document.querySelector('[role="dialog"][data-state="open"]')) (findDefaultFocus(pageArea.current) ?? pageArea.current)?.focus({ preventScroll: true });
   }, []);
   const pagePath = buildLocationPath(pageLocation);
   useEffect(() => {
@@ -114,7 +115,10 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
         onSignOut={handleSignOut}
       />
       {/* A conversation scrolls inside the page, so its message box stays put. */}
-      <SidebarInset className={isSessionOpen ? "h-dvh min-w-0 md:peer-data-[variant=inset]:h-[calc(100dvh-1rem)]" : undefined}>
+      <SidebarInset
+        onClick={focusDefaultOnClick}
+        className={isSessionOpen ? "h-dvh min-w-0 md:peer-data-[variant=inset]:h-[calc(100dvh-1rem)]" : undefined}
+      >
         <SiteHeader crumbs={crumbs} isLive={isConnected} />
         <div
           ref={pageArea}
@@ -182,6 +186,9 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
                 openSessionRow && serverSocket.answerOutput(openSessionRow.machineId, openSessionRow.sessionName, outputId, choice)
               }
               onInterrupt={() => openSessionRow && serverSocket.interruptSession(openSessionRow.machineId, openSessionRow.sessionName)}
+              onSendNow={(messageId) => openSessionRow && serverSocket.sendWaitingNow(openSessionRow.machineId, openSessionRow.sessionName, messageId)}
+              onHandOff={() => openSessionRow && serverSocket.handOffSession(openSessionRow.machineId, openSessionRow.sessionName)}
+              onChangeHandoff={(settings) => openSessionRow && serverSocket.setHandoffSettings(openSessionRow.machineId, settings)}
               onAnswerPermission={(toolUseId, isAllowed) =>
                 openSessionRow && serverSocket.answerPermission(openSessionRow.machineId, openSessionRow.sessionName, toolUseId, isAllowed)
               }

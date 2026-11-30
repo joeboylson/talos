@@ -3,7 +3,7 @@
 // run inside it, since a check can't cross from one process to another.
 import { ENV_KEYS, createLogger, readLogsMode } from "talos-shared";
 import { runLoops } from "./loops";
-import { OUTPUT_KINDS, PROSE_TURN } from "./session-outputs";
+import { HANDOFF, OUTPUT_KINDS, PROSE_TURN } from "./session-outputs";
 import { checkSessionFolder } from "./subfolders";
 import { connectToSessions, runSessionRunner } from "./talos-sessions";
 
@@ -18,6 +18,7 @@ await runSessionRunner({
   checkFolder: checkSessionFolder,
   kinds: OUTPUT_KINDS,
   proseTurn: PROSE_TURN,
+  handoff: HANDOFF,
 });
 
 // Loops send through the plain calls like any other program. The session

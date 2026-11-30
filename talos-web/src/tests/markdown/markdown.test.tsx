@@ -18,3 +18,16 @@ test("a javascript: link loses its address", () => {
 test("links open in a new tab without a referrer", () => {
   expect(render("[docs](https://example.com)")).toContain('<a href="https://example.com" target="_blank" rel="noreferrer">docs</a>');
 });
+
+test("a code block has a frame with its language, and its code shows as text", () => {
+  const html = render("```ts\nconst a = \"<b>\";\n```");
+  expect(html).toMatch(/<div class="[^"]*border-b[^"]*">ts<\/div><pre><code class="language-ts">/);
+  expect(html).toContain("&lt;b&gt;");
+  expect(render("```\nplain\n```")).not.toContain("border-b px-3");
+});
+
+test("tables, task lists and strikethrough are drawn", () => {
+  expect(render("| A |\n| - |\n| 1 |")).toContain("<td>1</td>");
+  expect(render("- [x] done")).toContain('type="checkbox"');
+  expect(render("~~gone~~")).toContain("<del>gone</del>");
+});

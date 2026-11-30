@@ -5,6 +5,7 @@ export { connectToSessions, type Result, type SessionsConnection } from "./clien
 export { runSessionRunner } from "./runner/run";
 export { COPIED_LIMITS } from "./limits";
 export { isIdentifierName, mergeSessionEntries, readSessionEntries, readSessionList, type SentImage, type SessionEntry, type SessionSummary } from "./shapes";
-export type { FolderCheckResult, RunnerInputs } from "./runner/inputs";
+export { HANDOFF_TIMINGS, readHandoffSettings, type HandoffSettings } from "./handoff-settings";
+export type { HandoffInput, FolderCheckResult, RunnerInputs } from "./runner/inputs";
 export { cleanLine, saysSomething } from "./clean";
 export { PROSE, catalogProblems, type OutputKind, type TurnShape } from "./kinds";

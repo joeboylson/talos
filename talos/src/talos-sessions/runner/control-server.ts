@@ -7,9 +7,10 @@ import { isIdentifierName, readSentImages } from "../shapes";
 import { RUNNER_ROUTES, encodeRunnerEvent, sessionNameOf } from "../client/runner-protocol";
 import { endSession, startSession, waitForStart } from "./lifecycle";
 import { noSuchSession } from "./refuse";
+import { handOffSession, setHandoffSettings } from "./handoff";
 import { log, paths } from "./inputs";
 import { sendToSession } from "./messages";
-import { answerOutput, answerPermission, askForOutput, interruptSession } from "./session-state";
+import { answerOutput, answerPermission, askForOutput, interruptSession, sendWaitingNow } from "./session-state";
 import { SESSION_LIMITS } from "../limits";
 import { eventListeners, heldSessions, listSessions, runnerState } from "./store";
 
@@ -95,6 +96,10 @@ export const controlServeOptions = (runnerSocket: string) => ({
     [RUNNER_ROUTES.health]: new Response("ok"),
     [RUNNER_ROUTES.events]: { GET: streamEvents },
     [RUNNER_ROUTES.stop]: { POST: stopRunner },
+    [RUNNER_ROUTES.handoffSettings]: {
+      GET: () => Response.json(runnerState.handoffSettings),
+      POST: async (request: Request) => setHandoffSettings(await readJson(request)),
+    },
     [RUNNER_ROUTES.sessions]: {
       GET: () => Response.json(listSessions()),
       POST: async (request: BunRequest) => {
@@ -124,6 +129,12 @@ export const controlServeOptions = (runnerSocket: string) => ({
     },
     [`${RUNNER_ROUTES.sessions}/:sessionName/interrupt`]: {
       POST: (request: BunRequest) => interruptSession(sessionNameOf(request)),
+    },
+    [`${RUNNER_ROUTES.sessions}/:sessionName/send-now`]: {
+      POST: async (request: BunRequest) => sendWaitingNow(sessionNameOf(request), (await readJson(request)).messageId),
+    },
+    [`${RUNNER_ROUTES.sessions}/:sessionName/hand-off`]: {
+      POST: (request: BunRequest) => handOffSession(sessionNameOf(request)),
     },
     [`${RUNNER_ROUTES.sessions}/:sessionName/stop`]: {
       POST: async (request: BunRequest) => {

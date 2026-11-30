@@ -1,9 +1,10 @@
 import { BracesIcon, CircleCheckIcon, CircleXIcon, EyeOffIcon, ImageIcon, LoaderCircleIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { Component, type ReactNode } from "react";
-import { readSessionDecision, type SessionEntry, type ToolOutcome } from "talos-shared";
+import { handoffMessageLabel, readSessionDecision, type SessionEntry, type ToolOutcome } from "talos-shared";
 import { MarkdownText } from "@/components/markdown-text";
 import { Attachment, AttachmentGroup, AttachmentMedia } from "@/components/ui/attachment";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message";
@@ -36,11 +37,13 @@ export const PromptBubble = ({
   imageCount = 0,
   imagePreviewUrls = [],
   isWaiting = false,
+  onSendNow,
 }: {
   text: string;
   imageCount?: number;
   imagePreviewUrls?: string[];
   isWaiting?: boolean;
+  onSendNow?: () => void;
 }) => (
   <Message align="end">
     <MessageContent>
@@ -55,21 +58,28 @@ export const PromptBubble = ({
                 ))}
               </div>
             )}
-            {text && <p className="whitespace-pre-wrap">{text}</p>}
+            {text && <MarkdownText text={text} keepLineBreaks />}
           </BubbleContent>
         </Bubble>
       )}
       {isWaiting && (
-        <MessageFooter>
-          <Spinner className="size-3" aria-label="Sending" />
+        <MessageFooter className="gap-1">
+          {onSendNow && (
+            <Button variant="ghost" size="xs" onClick={onSendNow}>
+              Send now
+            </Button>
+          )}
+          <Spinner className="size-3" aria-label={onSendNow ? "Waiting" : "Sending"} />
         </MessageFooter>
       )}
     </MessageContent>
   </Message>
 );
 
-export const WaitingPromptBubble = ({ waitingPrompt }: { waitingPrompt: WaitingPrompt }) => (
-  <PromptBubble text={waitingPrompt.text} imagePreviewUrls={waitingPrompt.imagePreviewUrls} isWaiting />
+// onSendNow: missing while there's nothing to send it ahead of, or it's still
+// on its way to the session.
+export const WaitingPromptBubble = ({ waitingPrompt, onSendNow }: { waitingPrompt: WaitingPrompt; onSendNow?: () => void }) => (
+  <PromptBubble text={waitingPrompt.text} imagePreviewUrls={waitingPrompt.imagePreviewUrls} isWaiting onSendNow={onSendNow} />
 );
 
 const ToolRow = ({ entry }: { entry: Extract<SessionEntry, { kind: "tool" }> }) => {
@@ -145,6 +155,14 @@ export class EntryBoundary extends Component<{ children: ReactNode }, { hasFaile
 }
 
 export const SessionEntryView = ({ entry }: { entry: SessionEntry }) => {
+  const handoffLabel = entry.kind === "prompt" ? handoffMessageLabel(entry.text) : null;
+  if (handoffLabel) {
+    return (
+      <Marker variant="separator" className="text-xs">
+        <MarkerContent>{handoffLabel}</MarkerContent>
+      </Marker>
+    );
+  }
   if (entry.kind === "prompt") return <PromptBubble text={entry.text} imageCount={entry.imageCount} />;
   if (entry.kind === "tool") return <ToolRow entry={entry} />;
   if (entry.kind === "dropped") return <DroppedRow entry={entry} />;

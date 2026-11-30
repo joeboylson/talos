@@ -1,4 +1,5 @@
 import type { FolderPlace, ListingProblem, StartProblem } from "./folder-place";
+import type { HandoffSettings } from "./handoff";
 import { parseJsonOrNull } from "./json";
 import type { SentImage, SessionEntry, SessionSummary } from "./sessions";
 
@@ -11,6 +12,9 @@ export type Folder = { folderName: string; path: string };
 // folders, so it makes the change and sends its new list.
 // start-, send-to-, interrupt- and stop-session: the owner, from the page.
 // interrupt-session stops a session's running turn; the session goes on.
+// send-waiting-now stops it too, to send one of its waiting messages next.
+// hand-off-session and set-handoff-settings: see handoff.ts. The settings are
+// the whole machine's.
 // answer-permission answers a permission prompt showing in its terminal.
 // requestId: names the page's request a command came from, so what didn't
 // happen is shown on that page only. The server makes its own for the machine.
@@ -41,6 +45,9 @@ export type ServerToMachine =
   | ({ type: "answer-output"; sessionName: string; outputId: string; choice: number } & Request)
   | ({ type: "answer-permission"; sessionName: string; toolUseId: string; isAllowed: boolean } & Request)
   | ({ type: "interrupt-session"; sessionName: string } & Request)
+  | ({ type: "send-waiting-now"; sessionName: string; messageId: string } & Request)
+  | ({ type: "hand-off-session"; sessionName: string } & Request)
+  | ({ type: "set-handoff-settings"; settings: HandoffSettings } & Request)
   | ({ type: "stop-session"; sessionName: string } & Request);
 
 // error: something the owner asked for didn't happen, like an answer to a
@@ -85,6 +92,9 @@ export type PageToServer =
   | ({ type: "answer-output"; machineId: string; sessionName: string; outputId: string; choice: number } & Request)
   | ({ type: "answer-permission"; machineId: string; sessionName: string; toolUseId: string; isAllowed: boolean } & Request)
   | ({ type: "interrupt-session"; machineId: string; sessionName: string } & Request)
+  | ({ type: "send-waiting-now"; machineId: string; sessionName: string; messageId: string } & Request)
+  | ({ type: "hand-off-session"; machineId: string; sessionName: string } & Request)
+  | ({ type: "set-handoff-settings"; machineId: string; settings: HandoffSettings } & Request)
   | ({ type: "stop-session"; machineId: string; sessionName: string } & Request);
 
 export type ServerToPage =

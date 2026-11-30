@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type 
 import { IconButton } from "@/components/icon-button";
 import { Attachment, AttachmentActions, AttachmentGroup, AttachmentMedia } from "@/components/ui/attachment";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
+import { DEFAULT_FOCUS, hasMouse } from "@/default-focus";
 import { canSendMessage, isSendKey, takeImagesThatFit } from "@/compose-message";
 import { prepareImage, previewSentImage, type PreparedImage } from "@/images";
 import type { ReturnedMessage } from "@/page-state";
@@ -63,6 +64,10 @@ export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend,
   }, [returned, onReturnedTaken]);
   const [problem, setProblem] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (hasMouse()) textareaRef.current?.focus({ preventScroll: true });
+  }, []);
 
   const canAddImages = images.length < LIMITS.maxImagesPerMessage;
   const canSend = isReachable && canSendMessage(typedText, images.length);
@@ -134,6 +139,8 @@ export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend,
           </InputGroupAddon>
         )}
         <InputGroupTextarea
+          ref={textareaRef}
+          {...DEFAULT_FOCUS}
           value={typedText}
           maxLength={LIMITS.maxSentTextLength}
           onChange={(event) => setTypedText(event.target.value)}

@@ -54,6 +54,9 @@ export const homePaths = (givenHome: string) => {
   pinnedClaudeCode: join(home, "claude-code"),
   log: join(home, "runner.log"),
   quarantine: join(home, "quarantine.log"),
+  // When sessions hand off, and the notes they wrote, by session.
+  handoffSettings: join(home, "handoff.json"),
+  handoffs: join(home, "handoffs"),
   // The process group of each session's Claude, so a runner that dies outright
   // leaves the next one able to end what its sessions started.
   sessionGroups: join(home, "session-groups.json"),

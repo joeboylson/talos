@@ -66,13 +66,14 @@ describe("a loop from start to stop", () => {
     return { stdout, stderr, exitCode };
   };
   // One check as the session runner makes it, set a minute ahead so a run is
-  // due without waiting.
+  // due without waiting. It covers the whole minute: any less can miss the one
+  // moment a run is due.
   const checkOnce = async () => {
     const code = `
       import { checkLoops } from ${JSON.stringify(loopRunner)};
       import { connectToSessions } from ${JSON.stringify(sessionsModule)};
       const nowMs = Date.now() + 60_000;
-      await checkLoops(connectToSessions({ home: ${JSON.stringify(home)}, runnerScript: "" }), nowMs - 59_000, nowMs, { event: console.log, detail: () => {}, warn: console.error });`;
+      await checkLoops(connectToSessions({ home: ${JSON.stringify(home)}, runnerScript: "" }), nowMs - 60_000, nowMs, { event: console.log, detail: () => {}, warn: console.error });`;
     const child = Bun.spawn([process.execPath, "-e", code], { env, stdout: "pipe", stderr: "pipe" });
     return { stdout: await new Response(child.stdout).text(), stderr: await new Response(child.stderr).text(), exitCode: await child.exited };
   };

@@ -1,4 +1,4 @@
-import { LIMITS, openDecisionOf, statusOf, type LinkState, type PermissionAsk, type SentImage, type MachineSummary, type SessionDecision, type SessionEntry, type SessionState, type SessionStatus } from "talos-shared";
+import { openDecisionOf, statusOf, textAsSaved, type LinkState, type PermissionAsk, type SentImage, type MachineSummary, type SessionDecision, type SessionEntry, type SessionState, type SessionStatus } from "talos-shared";
 
 import type { FolderAddress } from "@/folder-lists";
 import { addressOfPath } from "@/folder-rows";
@@ -72,12 +72,6 @@ export const findSessionRow = (machines: MachineSummary[], machineName: string, 
 // sentImages: what was sent, to give back with the text if it's returned.
 export type WaitingPrompt = { text: string; imagePreviewUrls: string[]; requestId?: string; sentImages?: SentImage[] };
 
-// A message as the session saves it: without the control characters the
-// session runner strips (all but line breaks and tabs; its rule is in
-// talos-sessions' clean.ts), and cut to the kept length.
-const STRIPPED_CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
-const asSaved = (text: string): string => text.replace(STRIPPED_CONTROL_CHARACTERS, "").trim().slice(0, LIMITS.maxEntryTextLength);
-
 // The first waiting message with the same text and number of images is the
 // one Claude Code just saved.
 export const removeAnsweredPrompt = (
@@ -85,7 +79,7 @@ export const removeAnsweredPrompt = (
   answeredPrompt: Extract<SessionEntry, { kind: "prompt" }>,
 ): WaitingPrompt[] => {
   const answeredIndex = waitingPrompts.findIndex(
-    ({ text, imagePreviewUrls }) => asSaved(text) === answeredPrompt.text.trim() && imagePreviewUrls.length === answeredPrompt.imageCount,
+    ({ text, imagePreviewUrls }) => textAsSaved(text) === answeredPrompt.text.trim() && imagePreviewUrls.length === answeredPrompt.imageCount,
   );
   return answeredIndex === -1 ? waitingPrompts : waitingPrompts.filter((_, index) => index !== answeredIndex);
 };
@@ -95,8 +89,8 @@ export const removeAnsweredPrompt = (
 export const othersWaiting = (waitingMessages: readonly string[], ownPrompts: readonly WaitingPrompt[]): string[] =>
   waitingMessages.reduce<{ left: string[]; own: string[] }>(
     ({ left, own }, text) => {
-      const ownIndex = own.indexOf(asSaved(text));
+      const ownIndex = own.indexOf(textAsSaved(text));
       return ownIndex === -1 ? { left: [...left, text], own } : { left, own: own.filter((_, index) => index !== ownIndex) };
     },
-    { left: [], own: ownPrompts.map(({ text }) => asSaved(text)) },
+    { left: [], own: ownPrompts.map(({ text }) => textAsSaved(text)) },
   ).left;

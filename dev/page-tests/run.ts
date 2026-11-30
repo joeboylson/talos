@@ -71,6 +71,49 @@ const reportSessions = (...sessionNames: string[]) =>
   );
 const reportFolders = (folders: object[]) => machine.send(JSON.stringify({ type: "folders", folders }));
 
+const CHAT_LENGTH = 300;
+const chatEntry = (position: number) => {
+  const entry = { entryId: `chat-${position}`, position };
+  if (position % 10 === 0) return { ...entry, kind: "prompt", text: `question ${position}`, imageCount: 0 };
+  if (position % 10 < 6) return { ...entry, kind: "tool", toolName: "Bash", summary: `step ${position}`, outcome: "done" };
+  return { ...entry, kind: "text", text: `reply ${position}\n\n${"Some words that wrap. ".repeat((position % 4) * 20)}` };
+};
+const sendChat = (entries: object[]) => machine.send(JSON.stringify({ type: "session-entries", sessionName: "chat", entries }));
+const VIEWPORT = '[data-slot="message-scroller-viewport"]';
+const ITEM = '[data-slot="message-scroller-item"]';
+const openChat = async (page: Page) => {
+  reportSessions("chat");
+  sendChat(Array.from({ length: CHAT_LENGTH }, (_, position) => chatEntry(position)));
+  // Every frame the conversation can be seen in: how far it is from its end,
+  // and how many entries are drawn.
+  await page.addInitScript(`
+    window.frames_ = [];
+    const look = () => {
+      const view = document.querySelector('${VIEWPORT}');
+      const count = view?.querySelectorAll('${ITEM}').length ?? 0;
+      if (count > 0 && !view.hasAttribute("data-pending-scroll")) window.frames_.push([view.scrollHeight - view.clientHeight - view.scrollTop, count]);
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  `);
+  await page.goto(`${SERVER}/sessions/atlas/chat`);
+  await see(page, `reply ${CHAT_LENGTH - 1}`);
+  await Bun.sleep(700);
+};
+const gapFromEnd = (page: Page) =>
+  page.evaluate(`(() => { const view = document.querySelector('${VIEWPORT}'); return view.scrollHeight - view.clientHeight - view.scrollTop; })()`) as Promise<number>;
+const drawnEntries = (page: Page) => page.locator(`${VIEWPORT} ${ITEM}`).count();
+const middleEntry = (page: Page) =>
+  page.evaluate(`(() => {
+    const box = document.querySelector('${VIEWPORT}').getBoundingClientRect();
+    const middle = box.top + box.height / 2;
+    const item = [...document.querySelectorAll('${ITEM}')].find((one) => one.getBoundingClientRect().bottom > middle);
+    item.id ||= "middle-" + Math.random().toString(36).slice(2);
+    return item.id;
+  })()`) as Promise<string>;
+const topOf = (page: Page, id: string) => page.evaluate(`document.getElementById("${id}").getBoundingClientRect().top`) as Promise<number>;
+const scrollToTop = (page: Page) => page.mouse.wheel(0, -100_000);
+
 const browser = await chromium.launch();
 const waitUntil = async (isDone: () => boolean | Promise<boolean>, what: string) => {
   const giveUpAt = Date.now() + WAIT_MS;
@@ -675,6 +718,81 @@ const CHECKS: Check[] = [
       await see(page, "No such folder");
       reportFolders(FOLDERS);
       await row(page, "web").waitFor();
+    },
+  },
+  ...[false, true].map((isPhone) => ({
+    name: `a long conversation opens at its end, never seen scrolling there, with only its latest entries drawn${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      await openChat(page);
+      const frames = (await page.evaluate("window.frames_")) as [number, number][];
+      expectEqual(frames.length > 0, true, "frames seen");
+      expectEqual(Math.max(...frames.map(([gap]) => gap)) <= 10, true, `at the end in every frame (${Math.max(...frames.map(([gap]) => gap))}px away)`);
+      expectEqual(Math.max(...frames.map(([, count]) => count)) < 80, true, `only the latest drawn (${frames.at(-1)?.[1]})`);
+      expectEqual(await page.evaluate("document.documentElement.scrollHeight <= innerHeight"), true, "the page itself doesn't scroll");
+      expectEqual(await page.getByRole("textbox", { name: "Message" }).isVisible(), true, "the message box shows");
+    },
+  })),
+  {
+    name: "older entries load above as they're scrolled to, without moving what's being read, down to the first",
+    path: "/sessions",
+    run: async (page) => {
+      await openChat(page);
+      await page.locator(VIEWPORT).hover();
+      let loads = 0;
+      while ((await drawnEntries(page)) < CHAT_LENGTH && loads < 30) {
+        const before = await drawnEntries(page);
+        // A little way from the top, so there's room for it to move either way.
+        await page.evaluate(`document.querySelector('${VIEWPORT}').dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }))`);
+        const id = (await page.evaluate(`(() => {
+          const view = document.querySelector('${VIEWPORT}');
+          view.scrollTop = 200;
+          const top = view.getBoundingClientRect().top;
+          const item = [...view.querySelectorAll('${ITEM}')].find((one) => one.getBoundingClientRect().bottom > top + 40);
+          item.id ||= "seen-" + item.getAttribute("data-message-id") + Math.random().toString(36).slice(2);
+          window.topBefore = item.getBoundingClientRect().top;
+          return item.id;
+        })()`)) as string;
+        await waitUntil(async () => (await drawnEntries(page)) > before, "older entries");
+        await Bun.sleep(150);
+        const moved = Math.abs((await topOf(page, id)) - ((await page.evaluate("window.topBefore")) as number));
+        expectEqual(moved <= 2, true, `kept its place after load ${loads + 1} (moved ${Math.round(moved)}px)`);
+        loads += 1;
+      }
+      expectEqual(await drawnEntries(page), CHAT_LENGTH, "all drawn");
+      expectEqual(loads > 5, true, `in parts (${loads})`);
+      await scrollToTop(page);
+      await see(page, "question 0");
+    },
+  },
+  {
+    name: "a new entry is followed at the end but doesn't move someone reading above; a sent message shows at once, at the end",
+    path: "/sessions",
+    run: async (page) => {
+      await openChat(page);
+      sendChat([{ ...chatEntry(CHAT_LENGTH + 6), text: `followed\n\n${"More words. ".repeat(200)}` }]);
+      await see(page, "followed");
+      await waitUntil(async () => (await gapFromEnd(page)) <= 10, "the end, followed");
+
+      await page.locator(VIEWPORT).hover();
+      await page.mouse.wheel(0, -900);
+      await Bun.sleep(500);
+      const id = await middleEntry(page);
+      const before = await topOf(page, id);
+      sendChat([{ ...chatEntry(CHAT_LENGTH + 7), text: `unseen\n\n${"More words. ".repeat(200)}` }]);
+      await page.getByText("unseen", { exact: true }).waitFor({ state: "attached" });
+      await Bun.sleep(300);
+      expectEqual(Math.abs((await topOf(page, id)) - before) <= 2, true, "what's being read stays put");
+
+      await page.getByRole("textbox", { name: "Message" }).fill("sent from above");
+      await page.keyboard.press("Enter");
+      await see(page, "sent from above");
+      await page.getByRole("status", { name: "Sending" }).waitFor();
+      await waitUntil(async () => (await gapFromEnd(page)) <= 10, "the end, after sending");
+      sendChat([{ kind: "prompt", entryId: "sent", position: CHAT_LENGTH + 8, text: "sent from above", imageCount: 0 }]);
+      await waitUntil(async () => (await page.getByRole("status", { name: "Sending" }).count()) === 0, "its spinner to go");
+      expectEqual(await page.getByText("sent from above", { exact: true }).count(), 1, "times it shows");
     },
   },
 ];

@@ -1,9 +1,8 @@
 // `talos sessions <session> attach`: a session's conversation in the
-// terminal, as it happens, and a line to type into. It only ever adds lines,
-// so the terminal's own scrollback and clear (Cmd-K) work as usual. Pure:
-// what to print for each entry and each state, and what a typed line means.
-// attach.ts does the reading and writing.
-import { openDecisionOf, statusOf } from "talos-shared";
+// terminal, as a chat, and a box to type into. Pure: what each entry and each
+// state looks like, what a typed message means, and which sent messages still
+// wait. attach-screen.ts draws it; attach.ts ties it to the session.
+import { openDecisionOf, statusOf, textAsSaved } from "talos-shared";
 import { STATUS_KIND } from "./session-outputs";
 import type { SessionEntry, SessionSummary } from "./talos-sessions";
 
@@ -13,81 +12,83 @@ export type AttachAction =
   | { do: "permission"; id: string; isAllowed: boolean }
   | { do: "nothing" };
 
-// The colors a line may use; plain (each one leaving the text as it is) when
-// the terminal shows none.
-export type Paint = Record<"dim" | "bold" | "green" | "red" | "yellow" | "blue" | "cyan", (text: string) => string>;
-const ANSI = { dim: [2, 22], bold: [1, 22], green: [32, 39], red: [31, 39], yellow: [33, 39], blue: [34, 39], cyan: [36, 39] } as const;
-export const paintFor = (isColored: boolean): Paint =>
-  Object.fromEntries(Object.entries(ANSI).map(([name, [on, off]]) => [name, (text: string) => (isColored ? `\x1b[${on}m${text}\x1b[${off}m` : text)])) as Paint;
-export const PLAIN = paintFor(false);
+export type PartColor = "green" | "red" | "yellow" | "blue" | "cyan";
+export type Part = { text: string; color?: PartColor; isBold?: boolean; isDim?: boolean };
+const dim = (text: string): Part => ({ text, isDim: true });
+
+// person: a bubble on the right. claude and question: text on the left. tool
+// and note: one small line, with no space between two in a row.
+export type Block = { look: "person" | "claude" | "question" | "tool" | "note"; parts: Part[] };
+export const noteBlock = (text: string, color?: PartColor): Block => ({ look: "note", parts: [color ? { text, color } : dim(text)] });
+export const isSmall = ({ look }: Block): boolean => look === "tool" || look === "note";
 
 // How talos sends a click on a question's choice (see talos-sessions' held.ts).
 const ANSWER = /^Answer to [0-9a-f-]{36}: ([\s\S]*)$/;
 
-const prefixed = (text: string, first: string, rest: string) => text.split("\n").map((line, index) => `${index === 0 ? first : rest}${line}`);
-
-// One entry as lines, or none yet: a tool shows once it has finished, with
-// how it went (while it runs, the state line names it).
-export const entryLines = (entry: SessionEntry, paint: Paint = PLAIN): string[] => {
-  // talos's own messages read as what they mean: a status request, a choice.
-  if (entry.kind === "prompt" && entry.text === STATUS_KIND.requestText) return [paint.dim("  (asked for a status)")];
-  const answered = entry.kind === "prompt" ? ANSWER.exec(entry.text)?.[1] : undefined;
-  if (answered !== undefined) return [`${paint.cyan("›")} ${paint.bold(answered)}`];
+// One entry as a block, or none yet: a tool shows once it has finished, with
+// how it went (while it runs, the status line names it).
+export const entryBlock = (entry: SessionEntry): Block | null => {
   if (entry.kind === "prompt") {
-    const images = entry.imageCount > 0 ? paint.dim(` [${entry.imageCount} image${entry.imageCount === 1 ? "" : "s"}]`) : "";
-    return prefixed(`${entry.text}${images}`, paint.cyan("› "), "  ").map(paint.bold);
+    // talos's own messages read as what they mean: a status request, a choice.
+    if (entry.text === STATUS_KIND.requestText) return noteBlock("asked for a status");
+    const images = entry.imageCount > 0 ? [dim(`${entry.text ? " " : ""}[${entry.imageCount} image${entry.imageCount === 1 ? "" : "s"}]`)] : [];
+    return { look: "person", parts: [{ text: ANSWER.exec(entry.text)?.[1] ?? entry.text }, ...images] };
   }
-  if (entry.kind === "text") return entry.text.split("\n");
+  if (entry.kind === "text") return { look: "claude", parts: [{ text: entry.text }] };
   if (entry.kind === "tool") {
-    if (entry.outcome === "running") return [];
-    const mark = entry.outcome === "done" ? paint.green("✓") : paint.red("✗");
-    return [`  ${mark} ${paint.dim(`${entry.toolName}${entry.summary ? ` ${entry.summary}` : ""}`)}`];
+    if (entry.outcome === "running") return null;
+    const mark: Part = entry.outcome === "done" ? { text: "✓", color: "green" } : { text: "✗", color: "red" };
+    return { look: "tool", parts: [mark, dim(` ${entry.toolName}${entry.summary ? ` ${entry.summary}` : ""}`)] };
   }
-  if (entry.kind === "dropped") return [paint.dim(`  (something here failed its check: ${entry.reason})`)];
+  if (entry.kind === "dropped") return noteBlock(`something here failed its check: ${entry.reason}`);
   const { question, choices } = entry.fields as { question?: unknown; choices?: unknown };
   if (entry.outputKind === "decision" && typeof question === "string" && Array.isArray(choices)) {
-    return [`${paint.yellow("?")} ${paint.bold(question)}`, ...choices.map((choice, index) => `  ${paint.yellow(`${index + 1})`)} ${String(choice)}`)];
+    const choiceParts = choices.flatMap((choice, index): Part[] => [{ text: `\n${index + 1}`, color: "yellow" }, { text: ` ${String(choice)}` }]);
+    return { look: "question", parts: [{ text: "? ", color: "yellow" }, { text: question, isBold: true }, ...choiceParts] };
   }
-  return [paint.dim(`  [${entry.outputKind}] ${JSON.stringify(entry.fields)}`)];
+  return noteBlock(`[${entry.outputKind}] ${JSON.stringify(entry.fields)}`);
 };
 
-// The longest a running tool's line may be in the prompt.
-const TOOL_SHOWN_LENGTH = 50;
-
-// The prompt you type at: the session's state, led by its dot as the page's
-// badge shows it, and what it waits on or is running. It changes in place,
-// so the conversation above holds only the conversation.
-export const promptFor = (session: SessionSummary, runningTool: string | null = null, paint: Paint = PLAIN): string => {
+// The line under the message box: the session's state, led by its dot as the
+// page's badge shows it, and what it waits on or is running.
+export const statusParts = (session: SessionSummary, runningTool: string | null = null): Part[] => {
   const [ask] = session.permissionAsks ?? [];
   const decision = openDecisionOf(session);
   const isAnswerable = decision !== null && session.isTurnOver !== false;
-  const [dot, label] =
+  const [dot, label]: [Part, string] =
     session.state === "needs-you"
-      ? [paint.yellow("●"), ask ? "allow? y/n" : isAnswerable ? `answer 1-${decision.choices.length}` : "needs you"]
+      ? [{ text: "●", color: "yellow" }, ask ? "allow? y/n" : isAnswerable ? `answer 1-${decision.choices.length}` : "needs you"]
       : session.state === "working"
-        ? [paint.blue("●"), runningTool && runningTool.length > TOOL_SHOWN_LENGTH ? `${runningTool.slice(0, TOOL_SHOWN_LENGTH - 1)}…` : (runningTool ?? "working")]
+        ? [{ text: "●", color: "blue" }, runningTool ?? "working"]
         : session.state === "starting"
-          ? [paint.dim("●"), "starting"]
-          : [paint.green("●"), "ready"];
-  const marks = [session.isSelfStarted && session.state === "working" ? "by Claude Code" : null, session.link === "lost" ? paint.red("link lost") : null].filter(Boolean);
-  return `${dot} ${paint.dim(label)}${marks.length > 0 ? paint.dim(` · ${marks.join(paint.dim(" · "))}`) : ""} ${paint.cyan("›")} `;
+          ? [dim("●"), "starting"]
+          : [{ text: "●", color: "green" }, "ready"];
+  return [
+    dot,
+    dim(` ${label}`),
+    ...(session.isSelfStarted && session.state === "working" ? [dim(" · by Claude Code")] : []),
+    ...(session.link === "lost" ? [dim(" · "), { text: "link lost", color: "red" } as const] : []),
+  ];
 };
 
-// A permission question, as a line in the conversation: it waits on you.
-export const permissionLine = (tool: string, summary: string, paint: Paint = PLAIN): string =>
-  `${paint.yellow("?")} ${paint.bold(`Allow ${tool}?`)}${summary ? ` ${paint.dim(summary)}` : ""} ${paint.dim("y/n")}`;
+// A permission question. It stays above the message box while it waits.
+export const permissionParts = (tool: string, summary: string): Part[] => [
+  { text: "? ", color: "yellow" },
+  { text: `Allow ${tool}?`, isBold: true },
+  ...(summary ? [dim(` ${summary}`)] : []),
+  { text: " y/n", color: "yellow" },
+];
 
 // The status the session last reported when asked, as the page shows it.
-export const statusLine = (session: SessionSummary, paint: Paint = PLAIN): string | null => {
+export const reportedStatus = (session: SessionSummary): string | null => {
   const status = statusOf(session);
-  if (!status) return null;
-  return paint.dim(`status: ${status.state}${status.note ? ` — ${status.note}` : ""}`);
+  return status && `status: ${status.state}${status.note ? ` — ${status.note}` : ""}`;
 };
 
 // A permission question takes y or n; an open question takes its choice's
 // number; anything else is a message.
-export const readTyped = (line: string, session: SessionSummary): AttachAction => {
-  const text = line.trim();
+export const readTyped = (typed: string, session: SessionSummary): AttachAction => {
+  const text = typed.trim();
   if (!text) return { do: "nothing" };
   const [ask] = session.permissionAsks ?? [];
   if (ask && /^(y|yes|n|no)$/i.test(text)) return { do: "permission", id: ask.id, isAllowed: /^y/i.test(text) };
@@ -101,3 +102,16 @@ export const readTyped = (line: string, session: SessionSummary): AttachAction =
 
 // Ctrl-C stops a running turn; with none running it leaves.
 export const isTurnRunning = (session: SessionSummary): boolean => session.state === "working" || (session.state === "needs-you" && session.isTurnOver === false);
+
+// A message sent from here, shown at once. It stays until the session saves it
+// and it comes back as an entry. problem: why it couldn't be sent.
+export type SentMessage = { requestId: string; text: string; problem?: string };
+
+// Each saved message takes away the first sent one with the same text. One
+// marked as failed counts too: it may have gone in before the call failed.
+export const withoutSaved = (sent: readonly SentMessage[], saved: readonly SessionEntry[]): readonly SentMessage[] =>
+  saved.reduce((left, entry) => {
+    if (entry.kind !== "prompt") return left;
+    const index = left.findIndex(({ text }) => textAsSaved(text) === entry.text.trim());
+    return index === -1 ? left : left.filter((_, at) => at !== index);
+  }, sent);

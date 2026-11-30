@@ -7,7 +7,6 @@ import { removeLoop, runLoopCommand } from "./loops";
 import { RUNNER_SCRIPT, TALOS_FOLDER } from "./constants";
 import { readCredentials } from "./credentials";
 import { readFolders } from "./folders";
-import { attachToSession } from "./attach";
 import { askChoice } from "./ask";
 import { addFolderAt, realFolderPath, resolveFolderPath } from "./folder-commands";
 import { openPage, pageAddress } from "./machine-commands";
@@ -111,6 +110,9 @@ const attach = async (named: string | null): Promise<void> => {
   const sessionName = named ?? (await chooseSession());
   const isRunning = (await runningSessions()).some((session) => session.sessionName === sessionName);
   if (!isRunning) throw cliError(`there's no session ${sessionName}`, "talos sessions");
+  // Only attach loads the terminal UI and its native code, so if it can't load,
+  // everything else (the service too) still runs.
+  const { attachToSession } = await import("./attach");
   await attachToSession(sessions, sessionName);
 };
 

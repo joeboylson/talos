@@ -80,7 +80,7 @@ const HELP_GROUPS: readonly HelpGroup[] = [
       ["talos sessions [--json]", "list this machine's Claude sessions"],
       ["talos sessions start [<folder>] [--name <name>] [--confirm-path <path>]", "start a session in an allowed folder or any subfolder, by name or path (here if none); anywhere else asks to allow it first, as folders add does"],
       ['talos sessions <session> send "<text>"', "send it a message (or pipe the text in)"],
-      ["talos sessions [<session>] attach", "follow its conversation and type to it (Ctrl+P: commands, like its loop; Ctrl-D leaves it running); with no session, choose one"],
+      ["talos sessions [<session>] attach", "follow its conversation and type to it (Enter sends, Ctrl+J: new line, Ctrl+P: commands, like its loop; Ctrl-D leaves it running); with no session, choose one"],
       ["talos sessions <session> open", "open it on the page"],
       ["talos sessions <session> stop", "end a session"],
       ['talos sessions <session> loop "<text>"|-f <file> --cron "<schedule>" --runs <n>|--until <date>', "send it a message (or a file, read each run) on a schedule, until a limit (999 runs or 7 days at most)"],

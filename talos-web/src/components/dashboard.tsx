@@ -113,7 +113,8 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
         onViewChange={openView}
         onSignOut={handleSignOut}
       />
-      <SidebarInset>
+      {/* A conversation scrolls inside the page, so its message box stays put. */}
+      <SidebarInset className={isSessionOpen ? "h-dvh min-w-0 md:peer-data-[variant=inset]:h-[calc(100dvh-1rem)]" : undefined}>
         <SiteHeader crumbs={crumbs} isLive={isConnected} />
         <div
           ref={pageArea}
@@ -124,7 +125,7 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
           role="region"
           tabIndex={-1}
           aria-label={crumbs.at(-1)?.label}
-          className="@container/main flex flex-1 flex-col gap-4 py-4 outline-none md:gap-6 md:py-6"
+          className="@container/main flex min-h-0 flex-1 flex-col gap-4 py-4 outline-none md:gap-6 md:py-6"
         >
           {activeView === "machines" && (
             <MachinesTable

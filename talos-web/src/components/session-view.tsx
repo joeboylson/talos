@@ -1,12 +1,15 @@
-import { CircleAlertIcon, CircleStopIcon, LoaderCircleIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { CircleAlertIcon, CircleStopIcon } from "lucide-react";
 import type { SessionEntry } from "talos-shared";
+import { Conversation } from "@/components/conversation";
 import { DecisionCard } from "@/components/decision-card";
 import { IconButton } from "@/components/icon-button";
 import { PermissionCard } from "@/components/permission-card";
 import { MessageComposer } from "@/components/message-composer";
-import { EntryBoundary, SessionEntryView, WaitingPromptBubble } from "@/components/session-entry";
+import { WaitingPromptBubble } from "@/components/session-entry";
 import { SessionStateBadge } from "@/components/session-state-badge";
+import { Marker } from "@/components/ui/marker";
+import { MessageScrollerProvider, useMessageScroller } from "@/components/ui/message-scroller";
+import { Spinner } from "@/components/ui/spinner";
 import type { PreparedImage } from "@/images";
 import type { ReturnedMessage } from "@/page-state";
 import { othersWaiting, type SessionRow, type WaitingPrompt } from "@/session-rows";
@@ -32,17 +35,20 @@ type SessionViewProps = {
 // One session's conversation as it happens: messages, Claude's text, and each
 // tool Claude runs, then a box to send it a message.
 export const SessionView = (props: SessionViewProps) => {
-  const { sessionRow, isLoading, draftKey, entries, waitingPrompts, onSend, onAnswer, onInterrupt, onAnswerPermission, returned, onReturnedTaken, notice } = props;
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const lastEntry = entries.at(-1);
-  const scrollTrigger = `${entries.length}:${lastEntry?.entryId}:${lastEntry?.kind === "tool" ? lastEntry.outcome : ""}:${waitingPrompts.length}:${sessionRow?.decision !== undefined}`;
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [scrollTrigger]);
-
+  const { sessionRow, isLoading, draftKey } = props;
   if (isLoading) return null;
   if (!sessionRow) return <p className="px-4 text-center text-sm text-muted-foreground lg:px-6">No such session</p>;
+  // Each session's own, so opening another starts at its latest message.
+  return (
+    <MessageScrollerProvider key={draftKey} autoScroll>
+      <SessionChat {...props} sessionRow={sessionRow} />
+    </MessageScrollerProvider>
+  );
+};
+
+const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
+  const { sessionRow, draftKey, entries, waitingPrompts, onSend, onAnswer, onInterrupt, onAnswerPermission, returned, onReturnedTaken, notice } = props;
+  const { scrollToEnd } = useMessageScroller();
 
   // Offline, the conversation stays, but nothing can reach the session.
   const isOnline = sessionRow.isMachineConnected;
@@ -56,19 +62,14 @@ export const SessionView = (props: SessionViewProps) => {
   const openDecision = isOnline && sessionRow.state === "needs-you" && !sessionRow.isPromptShowing ? sessionRow.decision : undefined;
 
   return (
-    <div className="flex flex-1 flex-col gap-4 px-4 lg:px-6">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 px-4 lg:px-6">
       <div className="flex items-center justify-end gap-2">
         {/* Whole, so it's clear which session a request is being allowed for. */}
         <bdi className="mr-auto min-w-0 font-mono text-xs break-all text-muted-foreground">{sessionRow.path}</bdi>
         {canInterrupt && <IconButton label="Interrupt" icon={<CircleStopIcon />} size="icon" className="size-7" onClick={onInterrupt} />}
         <SessionStateBadge state={sessionRow.state} isMachineConnected={isOnline} link={sessionRow.link} isSelfStarted={sessionRow.isSelfStarted} />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        {entries.filter((entry) => entry.entryId !== openDecision?.id).map((entry) => (
-          <EntryBoundary key={entry.entryId}>
-            <SessionEntryView entry={entry} />
-          </EntryBoundary>
-        ))}
+      <Conversation entries={entries.filter((entry) => entry.entryId !== openDecision?.id)}>
         {fromOtherPages.map((text, index) => (
           <WaitingPromptBubble key={`other:${index}:${text}`} waitingPrompt={{ text, imagePreviewUrls: [] }} />
         ))}
@@ -76,22 +77,38 @@ export const SessionView = (props: SessionViewProps) => {
           <WaitingPromptBubble key={`${index}:${waitingPrompt.text}`} waitingPrompt={waitingPrompt} />
         ))}
         {isWorking && (
-          <LoaderCircleIcon className="size-4 animate-spin text-muted-foreground" aria-label="Working" role="status" />
+          <Marker>
+            <Spinner aria-label="Working" />
+          </Marker>
         )}
+      </Conversation>
+      {/* Outside the conversation, so what waits on the person shows wherever they've scrolled. */}
+      <div className="mx-auto flex max-h-[40svh] w-full max-w-3xl shrink-0 flex-col gap-2 overflow-y-auto empty:hidden">
         {isOnline && sessionRow.permissionAsks?.map((ask) => (
           <PermissionCard key={ask.id} ask={ask} onAnswer={(isAllowed) => onAnswerPermission(ask.id, isAllowed)} />
         ))}
         {isOnline && sessionRow.isPromptShowing && !sessionRow.permissionAsks && (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <CircleAlertIcon className="size-4" aria-hidden />
+          <Marker>
+            <CircleAlertIcon aria-hidden />
             Not responding
-          </p>
+          </Marker>
         )}
         {openDecision && <DecisionCard key={openDecision.id} decision={openDecision} onChoose={(choice) => onAnswer(openDecision.id, choice)} />}
-        <div ref={bottomRef} />
+        {notice && <p className="text-sm text-destructive">{notice}</p>}
       </div>
-      {notice && <p className="text-sm text-destructive">{notice}</p>}
-      <MessageComposer key={draftKey} draftKey={draftKey} canSend={isOnline} onSend={onSend} returned={returned} onReturnedTaken={onReturnedTaken} />
+      <div className="mx-auto w-full max-w-3xl shrink-0">
+        <MessageComposer
+          draftKey={draftKey}
+          canSend={isOnline}
+          onSend={(text, images) => {
+            const isSent = onSend(text, images);
+            if (isSent) scrollToEnd({ behavior: "auto" });
+            return isSent;
+          }}
+          returned={returned}
+          onReturnedTaken={onReturnedTaken}
+        />
+      </div>
     </div>
   );
 };

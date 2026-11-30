@@ -1,52 +1,100 @@
-// The terminal side of attach (see attach-view.ts): follows the runner's
-// events for one session, prints its conversation as it grows, keeps the
-// session's state in the prompt, and acts on each line typed. Ctrl+P opens
-// the command list (attach-palette.ts).
-import { createInterface, type Interface } from "node:readline";
+// Attach itself (see attach-view.ts): follows the runner's events for one
+// session, shows them on the screen (attach-screen.ts), and acts on each
+// message typed. Ctrl+P opens the command list (attach-palette.ts).
+import { createCliRenderer, type CliRenderer } from "@opentui/core";
 import { openPalette } from "./attach-palette";
+import { createAttachScreen } from "./attach-screen";
+import { entryBlock, isTurnRunning, noteBlock, permissionParts, readTyped, reportedStatus, statusParts, withoutSaved, type AttachAction, type Block, type SentMessage } from "./attach-view";
 import { cliError } from "./cli";
-import { entryLines, isTurnRunning, paintFor, permissionLine, promptFor, readTyped, statusLine, type AttachAction } from "./attach-view";
 import type { RunnerEvent, SessionEntry, SessionSummary, SessionsConnection } from "./talos-sessions";
 
-// How much of the conversation shows when you attach.
-const ENTRIES_SHOWN_AT_START = 30;
+type AttachedSessions = Pick<SessionsConnection, "follow" | "send" | "answer" | "answerPermission" | "interrupt">;
 
-export const attachToSession = async (sessions: SessionsConnection, sessionName: string): Promise<void> => {
-  if (!process.stdin.isTTY) throw cliError("attach needs a terminal", `talos sessions ${sessionName} send "<text>"`, 2);
-  // Set by openInput below, before any event can arrive.
-  let lines!: Interface;
-  // While the command list is open, Clack owns the terminal, so lines wait
-  // here and print once it closes.
-  let isMenuOpen = false;
-  const heldLines: string[] = [];
-  // Prints above the line being typed, then puts the typed line back.
-  const print = (text: string[]) => {
-    if (isMenuOpen) return void heldLines.push(...text);
-    process.stdout.write("\r\x1b[2K");
-    text.forEach((line) => process.stdout.write(`${line}\n`));
-    lines.prompt(true);
-  };
-
-  const paint = paintFor(process.stdout.isTTY === true && !process.env.NO_COLOR);
+// Runs until the person leaves or the session ends, and says which. Passed
+// its renderer, so a test can read the screen and press keys.
+export const runAttach = async (
+  renderer: CliRenderer,
+  sessions: AttachedSessions,
+  sessionName: string,
+  { isColored, openMenu }: { isColored: boolean; openMenu: (sessionName: string) => Promise<string | null> },
+): Promise<string> => {
   let session: SessionSummary | null = null;
-  let shownPrompt = "";
+  let sent: readonly SentMessage[] = [];
   let shownStatus: string | null = null;
-  const shownAsks = new Set<string>();
+  let isMenuOpen = false;
   // A tool shows once it has finished; until then it's the running one.
   const shownEntries = new Set<string>();
   const runningTools = new Map<string, string>();
-  let isFirstBatch = true;
-  // The state changes in the prompt; a permission question also prints once,
-  // since it waits on you.
+
+  let leave = (_why: string): void => {};
+  const ended = new Promise<string>((resolve) => {
+    leave = resolve;
+  });
+  const leaveRunning = () => leave(`left ${sessionName} running`);
+  // A signal, like the SSH connection closing, ends the screen by itself.
+  renderer.once("destroy", leaveRunning);
+
+  const setSent = (next: readonly SentMessage[]) => {
+    if (next !== sent) screen.showSent((sent = next));
+  };
+  const note = (text: string) => screen.addBlocks([noteBlock(text)]);
+  const problem = (text: string) => screen.addBlocks([noteBlock(text, "red")]);
+
+  const sendMessage = async (text: string) => {
+    const requestId = crypto.randomUUID();
+    setSent([...sent, { requestId, text }]);
+    screen.scrollToEnd();
+    const result = await sessions.send(sessionName, text, [], requestId).catch((error: unknown) => ({ ok: false as const, reason: String(error) }));
+    if (!result.ok) setSent(sent.map((message) => (message.requestId === requestId ? { ...message, problem: result.reason } : message)));
+  };
+  const act = async (action: AttachAction) => {
+    if (action.do === "nothing") return;
+    if (action.do === "send") return sendMessage(action.text);
+    const result =
+      action.do === "answer"
+        ? await sessions.answer(sessionName, action.outputId, action.choice)
+        : await sessions.answerPermission(sessionName, action.id, action.isAllowed);
+    if (!result.ok) problem(result.reason);
+  };
+
+  // The command list asks its questions with Clack, which needs the terminal
+  // to itself. What happens meanwhile shows once it closes.
+  const showMenu = async () => {
+    if (isMenuOpen) return;
+    isMenuOpen = true;
+    await renderer.suspend();
+    const said = await openMenu(sessionName).catch((error: unknown) => String(error));
+    isMenuOpen = false;
+    if (renderer.isDestroyed) return;
+    await renderer.resume();
+    screen.input.focus();
+    if (said) note(said);
+  };
+
+  const screen = createAttachScreen(
+    renderer,
+    {
+      onSubmit: (text) => {
+        // Nothing can be sent until the session is known, so it goes back in the box.
+        if (!session) return screen.giveBack(text);
+        void act(readTyped(text, session)).catch((error: unknown) => problem(String(error)));
+      },
+      // Ctrl-C stops the running turn; with none running, it leaves, as Ctrl-D does.
+      onInterrupt: () => {
+        if (!session || !isTurnRunning(session)) return leaveRunning();
+        void sessions.interrupt(sessionName).catch((error: unknown) => problem(String(error)));
+      },
+      onLeave: leaveRunning,
+      onMenu: () => void showMenu().catch((error: unknown) => leave(String(error))),
+    },
+    isColored,
+  );
+
   const showState = () => {
-    if (!session || isMenuOpen) return;
-    const asks = (session.permissionAsks ?? []).filter(({ id }) => !shownAsks.has(id));
-    asks.forEach(({ id }) => shownAsks.add(id));
-    if (asks.length > 0) print(asks.map(({ tool, summary }) => permissionLine(tool, summary, paint)));
-    const prompt = promptFor(session, [...runningTools.values()].at(-1) ?? null, paint);
-    if (prompt === shownPrompt) return;
-    lines.setPrompt((shownPrompt = prompt));
-    lines.prompt(true);
+    if (!session) return;
+    const [ask] = session.permissionAsks ?? [];
+    screen.showAsking(ask ? permissionParts(ask.tool, ask.summary) : []);
+    screen.showStatus(statusParts(session, [...runningTools.values()].at(-1) ?? null));
   };
   const showEntries = (entries: readonly SessionEntry[]) => {
     const fresh = [...entries].sort((a, b) => a.position - b.position).filter(({ entryId }) => !shownEntries.has(entryId));
@@ -56,102 +104,48 @@ export const attachToSession = async (sessions: SessionsConnection, sessionName:
       else runningTools.delete(entry.entryId);
       if (!isRunning) shownEntries.add(entry.entryId);
     });
-    const finished = fresh.filter((entry) => shownEntries.has(entry.entryId));
-    const shown = isFirstBatch ? finished.slice(-ENTRIES_SHOWN_AT_START) : finished;
-    isFirstBatch = false;
-    const lines = shown.flatMap((entry) => entryLines(entry, paint));
-    if (lines.length > 0) print(lines);
+    setSent(withoutSaved(sent, fresh));
+    screen.addBlocks(fresh.map(entryBlock).filter((block): block is Block => block !== null));
     showState();
   };
-
-  let leave = (_why: string): void => {};
-  let stopFollowing = (): void => {};
-  const ended = new Promise<string>((resolve) => {
-    leave = resolve;
-  });
-  {
-    const onEvent = (event: RunnerEvent) => {
-      if (event.type === "session-entries" && event.sessionName === sessionName) showEntries(event.entries);
-      if (event.type === "notice" && event.sessionName === sessionName) print([paint.dim(`  (${event.message})`)]);
-      if (event.type === "message-returned" && event.sessionName === sessionName) print([paint.dim(`  (not sent: ${event.text})`)]);
-      if (event.type !== "sessions") return;
-      session = event.sessions.find((one) => one.sessionName === sessionName) ?? null;
-      if (!session) return leave(`${sessionName} ended`);
-      const status = statusLine(session, paint);
-      if (status && status !== shownStatus) print([(shownStatus = status)]);
-      showState();
-    };
-    const following = sessions.follow(onEvent);
-    void following.ended.then(() => leave("the session runner stopped"));
-    stopFollowing = following.stop;
-  }
-
-  const act = async (action: AttachAction) => {
-    if (action.do === "nothing") return;
-    const result =
-      action.do === "send"
-        ? await sessions.send(sessionName, action.text)
-        : action.do === "answer"
-          ? await sessions.answer(sessionName, action.outputId, action.choice)
-          : await sessions.answerPermission(sessionName, action.id, action.isAllowed);
-    if (!result.ok) print([paint.red(`  (${result.reason})`)]);
+  const takeBack = (text: string, requestId: string | undefined) => {
+    if (!sent.some((message) => message.requestId === requestId)) return note(`not sent: ${text}`);
+    setSent(sent.filter((message) => message.requestId !== requestId));
+    screen.giveBack(text);
   };
-  // What you typed goes: it comes back in the conversation as your message.
-  const visibleLength = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "").length;
-  const onLine = (typed: string) => {
-    const rows = Math.max(1, Math.ceil((visibleLength(shownPrompt) + typed.length) / (process.stdout.columns || 80)));
-    process.stdout.write(`\x1b[${rows}A\r\x1b[J`);
-    if (session) void act(readTyped(typed, session)).catch((error: unknown) => print([paint.red(`  (${String(error)})`)]));
-    lines.prompt();
-  };
-  // Ctrl-C stops the running turn; with none running, it leaves, as Ctrl-D does.
-  const onInterrupt = () => {
-    if (session && isTurnRunning(session)) void sessions.interrupt(sessionName);
-    else lines.close();
-  };
-  // Clack reads the keyboard itself, so the input line closes while the
-  // command list is open and a new one opens after, with your text in it.
-  // Each new line keeps the last one's history, so the up arrow still finds earlier messages.
-  const openInput = (typedSoFar: string, history: string[]) => {
-    lines = createInterface({ input: process.stdin, output: process.stdout, prompt: shownPrompt || "› ", history });
-    lines.on("line", onLine);
-    lines.on("SIGINT", onInterrupt);
-    lines.on("close", () => {
-      if (isMenuOpen) return;
-      stopFollowing();
-      leave(`left ${sessionName} running`);
-    });
-    lines.prompt();
-    if (typedSoFar) lines.write(typedSoFar);
-  };
-  const openMenu = async () => {
-    isMenuOpen = true;
-    const typedSoFar = lines.line;
-    const history = [...(lines as Interface & { history: string[] }).history];
-    lines.close();
-    // The input line also takes Ctrl+P (as "the line before") and redraws once
-    // this handler returns, so the row is cleared after that.
-    await new Promise((resolve) => setImmediate(resolve));
-    process.stdout.write("\r\x1b[2K");
-    const said = await openPalette(sessionName).catch((error: unknown) => paint.red(`(${String(error)})`));
-    isMenuOpen = false;
-    const waiting = heldLines.splice(0);
-    openInput(typedSoFar, history);
-    const shown = [...waiting, ...(said ? [paint.dim(`  ${said}`)] : [])];
-    if (shown.length > 0) print(shown);
+  const onEvent = (event: RunnerEvent) => {
+    if (renderer.isDestroyed) return;
+    if (event.type === "session-entries" && event.sessionName === sessionName) showEntries(event.entries);
+    if (event.type === "notice" && event.sessionName === sessionName) note(event.message);
+    if (event.type === "message-returned" && event.sessionName === sessionName) takeBack(event.text, event.requestId);
+    if (event.type !== "sessions") return;
+    session = event.sessions.find((one) => one.sessionName === sessionName) ?? null;
+    if (!session) return leave(`${sessionName} ended`);
+    const status = reportedStatus(session);
+    if (status && status !== shownStatus) note((shownStatus = status));
     showState();
   };
-  // Ahead of the input line's own keys, so the text typed so far is read before Ctrl+P changes it.
-  process.stdin.prependListener("keypress", (_typed: string, key?: { ctrl?: boolean; name?: string }) => {
-    if (key?.ctrl && key.name === "p" && !isMenuOpen) void openMenu();
-  });
+  const following = sessions.follow(onEvent);
+  void following.ended.then(
+    () => leave("the session runner stopped"),
+    (error: unknown) => leave(String(error)),
+  );
 
-  openInput("", []);
   const why = await ended;
-  lines.close();
+  following.stop();
+  return why;
+};
+
+export const attachToSession = async (sessions: SessionsConnection, sessionName: string): Promise<void> => {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw cliError("attach needs a terminal", `talos sessions ${sessionName} send "<text>"`, 2);
+  const renderer = await createCliRenderer({ exitOnCtrlC: false, openConsoleOnError: false });
+  const why = await runAttach(renderer, sessions, sessionName, { isColored: !process.env.NO_COLOR, openMenu: openPalette }).finally(async () => {
+    renderer.destroy();
+    await renderer.closed;
+  });
   // The session can end while the command list is open, with Clack's key mode
   // on and its cursor hidden, so both are put back.
-  process.stdout.write(`\r\x1b[2K\x1b[?25h[talos] ${why}\n`);
   process.stdin.setRawMode(false);
+  process.stdout.write(`\r\x1b[2K\x1b[?25h[talos] ${why}\n`);
   process.exit(0);
 };

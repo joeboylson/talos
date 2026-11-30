@@ -1,7 +1,8 @@
-import { ImagePlusIcon, SendIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, ImagePlusIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import { IconButton } from "@/components/icon-button";
-import { Textarea } from "@/components/ui/textarea";
+import { Attachment, AttachmentActions, AttachmentGroup, AttachmentMedia } from "@/components/ui/attachment";
+import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
 import { canSendMessage, isSendKey, takeImagesThatFit } from "@/compose-message";
 import { prepareImage, previewSentImage, type PreparedImage } from "@/images";
 import type { ReturnedMessage } from "@/page-state";
@@ -102,55 +103,59 @@ export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend,
   };
 
   return (
-    <form onSubmit={handleSubmit} className="sticky bottom-4 flex flex-col gap-2 rounded-lg border bg-background p-2">
-      {images.length > 0 && (
-        <div className="flex flex-wrap gap-2 px-1 pt-1">
-          {images.map(({ previewUrl }) => (
-            <div key={previewUrl} className="relative">
-              <img src={previewUrl} alt="" className="size-16 rounded-md border object-cover" />
-              <IconButton
-                label="Remove image"
-                icon={<XIcon />}
-                variant="secondary"
-                size="icon"
-                className="absolute -top-2 -right-2 size-5 rounded-full [&_svg]:size-3"
-                onClick={() => removeImage(previewUrl)}
-              />
-            </div>
-          ))}
-        </div>
-      )}
-      {problem && <p className="px-1 text-xs text-destructive">{problem}</p>}
-      <div className="flex items-end gap-2">
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          hidden
-          aria-label="Image files"
-          onChange={(event) => {
-            void addImages(imagesOf(event.target.files ?? []));
-            event.target.value = "";
-          }}
-        />
-        <IconButton
-          label="Attach image"
-          icon={<ImagePlusIcon />}
-          disabled={!canAddImages}
-          onClick={() => fileInputRef.current?.click()}
-        />
-        <Textarea
+    <form onSubmit={handleSubmit}>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        aria-label="Image files"
+        onChange={(event) => {
+          void addImages(imagesOf(event.target.files ?? []));
+          event.target.value = "";
+        }}
+      />
+      <InputGroup className="rounded-xl bg-background">
+        {images.length > 0 && (
+          <InputGroupAddon align="block-start">
+            <AttachmentGroup>
+              {images.map(({ previewUrl }) => (
+                <Attachment key={previewUrl} orientation="vertical" size="sm">
+                  <AttachmentMedia variant="image">
+                    <img src={previewUrl} alt="" />
+                  </AttachmentMedia>
+                  <AttachmentActions>
+                    <IconButton label="Remove image" icon={<XIcon />} variant="secondary" size="icon-xs" type="button" onClick={() => removeImage(previewUrl)} />
+                  </AttachmentActions>
+                </Attachment>
+              ))}
+            </AttachmentGroup>
+          </InputGroupAddon>
+        )}
+        <InputGroupTextarea
           value={typedText}
           maxLength={LIMITS.maxSentTextLength}
           onChange={(event) => setTypedText(event.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           aria-label="Message"
-          className="max-h-48 min-h-10 resize-none border-0 shadow-none focus-visible:ring-0"
+          className="max-h-48 min-h-11"
         />
-        <IconButton label="Send" icon={<SendIcon />} variant="default" type="submit" disabled={!canSend} />
-      </div>
+        <InputGroupAddon align="block-end">
+          <IconButton
+            label="Attach image"
+            icon={<ImagePlusIcon />}
+            size="icon-sm"
+            type="button"
+            className="rounded-full"
+            disabled={!canAddImages}
+            onClick={() => fileInputRef.current?.click()}
+          />
+          {problem && <p className="min-w-0 text-xs text-destructive">{problem}</p>}
+          <IconButton label="Send" icon={<ArrowUpIcon />} variant="default" size="icon-sm" type="submit" className="ml-auto rounded-full" disabled={!canSend} />
+        </InputGroupAddon>
+      </InputGroup>
     </form>
   );
 };

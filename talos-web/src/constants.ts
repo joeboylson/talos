@@ -32,3 +32,9 @@ export const MAX_REMEMBERED_LISTS = 300;
 // How long a start may take to answer, and then for its session to show up.
 export const START_WAIT_MS = 30_000;
 export const START_ROW_WAIT_MS = 5000;
+
+// A conversation opens with its latest entries; older ones load in parts, a
+// little before they scroll into view.
+export const ENTRIES_SHOWN_FIRST = 10;
+export const ENTRIES_LOADED_AT_ONCE = 20;
+export const LOAD_OLDER_MARGIN = "600px 0px 0px 0px";

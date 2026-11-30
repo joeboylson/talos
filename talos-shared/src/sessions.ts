@@ -357,3 +357,8 @@ export const mergeSessionEntries = (keptEntries: SessionEntry[], newEntries: Ses
   return keepNewestWithinTextBudget(capDroppedMarkers(inConversationOrder, LIMITS.maxDroppedKept).slice(-maxKept));
 };
 
+// A sent message as the session saves it, so the two can be matched: without
+// the control characters the session runner strips (all but line breaks and
+// tabs; its rule is in talos-sessions' clean.ts), and cut to the kept length.
+const STRIPPED_CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+export const textAsSaved = (text: string): string => text.replace(STRIPPED_CONTROL_CHARACTERS, "").trim().slice(0, LIMITS.maxEntryTextLength);

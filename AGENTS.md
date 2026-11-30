@@ -9,6 +9,11 @@ Follow the dev rules in [docs/DEV_RULES.md](docs/DEV_RULES.md) for all code
 here. Above all: write functional code (small pure functions, no mutation,
 side effects kept at the edges).
 
+Ponytail mode is on by default, at level full. Before any coding task, load
+the `ponytail` skill ([SKILL.md](.claude/skills/ponytail/SKILL.md)) and follow
+it until the user says "stop ponytail" or "normal mode", or picks another
+level. The rules in this file and its docs come first where they differ.
+
 Follow the UI rules in [docs/UI_RULES.md](docs/UI_RULES.md) for anything
 people look at. Above all: as little text as possible, and icons over words.
 After any change to the page, run `make screenshots` and commit the new

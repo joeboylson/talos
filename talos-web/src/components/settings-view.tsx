@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Settings } from "talos-shared";
 import { fetchSettings, saveSettings } from "@/api";
+import { PageBody } from "@/components/row-list";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 
@@ -16,16 +17,17 @@ export const SettingsView = () => {
   };
 
   return (
-    <div className="px-4 lg:px-6">
-      <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
-        <Label htmlFor="allow-new-people">Let new people sign up</Label>
+    <PageBody>
+      {/* The whole row is its label, so any of it can be tapped. */}
+      <Label htmlFor="allow-new-people" className="flex min-h-(--slag-space-7) cursor-pointer items-center justify-between gap-(--slag-space-5) border-y text-base font-medium">
+        Let new people sign up
         <Switch
           id="allow-new-people"
           checked={settings?.allowNewPeople ?? false}
           disabled={!settings}
           onCheckedChange={changeAllowNewPeople}
         />
-      </div>
-    </div>
+      </Label>
+    </PageBody>
   );
 };

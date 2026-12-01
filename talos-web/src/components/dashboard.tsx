@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, type CSSProperties } from "react";
 import type { CurrentUserResponse, MachineSummary } from "talos-shared";
 import { removeMachine, signOut } from "@/api";
 import { AppSidebar } from "@/components/app-sidebar";
+import { BottomNav } from "@/components/bottom-nav";
 import { FolderPlaceholder, FolderView, upFrom } from "@/components/folder-view";
 import { FoldersTable } from "@/components/folders-table";
 import { MachinesTable } from "@/components/machines-table";
@@ -18,10 +19,9 @@ import { buildLocationPath, folderLocation, usePagePath } from "@/hooks/use-page
 import { useServerSocket } from "@/hooks/use-server-socket";
 import { findSessionRow, sessionKey, type SessionRow } from "@/session-rows";
 
-// Sizes from shadcn's dashboard-01 block.
 const LAYOUT_SIZES = {
-  "--sidebar-width": "calc(var(--spacing) * 72)",
-  "--header-height": "calc(var(--spacing) * 12)",
+  "--sidebar-width": "var(--slag-space-10)",
+  "--header-height": "var(--slag-space-7)",
 } as CSSProperties;
 
 export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse }) => {
@@ -108,7 +108,6 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
   return (
     <SidebarProvider style={LAYOUT_SIZES}>
       <AppSidebar
-        variant="inset"
         currentUser={currentUser}
         activeView={activeView}
         onViewChange={openView}
@@ -117,9 +116,9 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
       {/* A conversation scrolls inside the page, so its message box stays put. */}
       <SidebarInset
         onClick={focusDefaultOnClick}
-        className={isSessionOpen ? "h-dvh min-w-0 md:peer-data-[variant=inset]:h-[calc(100dvh-1rem)]" : undefined}
+        className={isSessionOpen ? "h-dvh min-w-0" : "min-h-dvh min-w-0"}
       >
-        <SiteHeader crumbs={crumbs} isLive={isConnected} />
+        <SiteHeader crumbs={crumbs} isLive={isConnected} currentUser={currentUser} onSignOut={handleSignOut} />
         <div
           ref={pageArea}
           // A dialog's own focus comes through here as well, though it's elsewhere.
@@ -129,7 +128,7 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
           role="region"
           tabIndex={-1}
           aria-label={crumbs.at(-1)?.label}
-          className="@container/main flex min-h-0 flex-1 flex-col gap-4 py-4 outline-none md:gap-6 md:py-6"
+          className={`flex min-h-0 flex-1 flex-col outline-none ${isSessionOpen ? "py-(--slag-space-4) pb-[max(var(--slag-space-4),env(safe-area-inset-bottom))]" : "py-(--slag-space-5) md:py-(--slag-space-6)"}`}
         >
           {activeView === "machines" && (
             <MachinesTable
@@ -205,6 +204,8 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
           )}
           {activeView === "settings" && currentUser.isAdmin && <SettingsView />}
         </div>
+        {/* A session needs the room, and its header goes back. */}
+        {!isSessionOpen && <BottomNav currentUser={currentUser} activeView={activeView} onViewChange={openView} />}
       </SidebarInset>
     </SidebarProvider>
   );

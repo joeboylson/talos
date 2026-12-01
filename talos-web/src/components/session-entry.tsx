@@ -1,6 +1,8 @@
-import { BracesIcon, CircleCheckIcon, CircleXIcon, EyeOffIcon, ImageIcon, LoaderCircleIcon, MessageCircleQuestionIcon } from "lucide-react";
+import { cn } from "cn";
+import { BracesIcon, CircleCheckIcon, CircleXIcon, EyeOffIcon, ImageIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { Component, type ReactNode } from "react";
 import { PROGRESS_KIND_NAME, handoffMessageLabel, readProgressReport, readSessionDecision, type SessionEntry, type ToolOutcome } from "talos-shared";
+import { Block } from "@/components/blocks";
 import { ChatImage } from "@/components/chat-image";
 import { ProgressReportView } from "@/components/progress-report";
 import { MarkdownText } from "@/components/markdown-text";
@@ -10,13 +12,12 @@ import { Button } from "@/components/ui/button";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message";
-import { Spinner } from "@/components/ui/spinner";
 import type { WaitingPrompt } from "@/session-rows";
 
-const TOOL_OUTCOME_ICONS: Record<ToolOutcome, { icon: typeof LoaderCircleIcon; label: string; className: string }> = {
-  running: { icon: LoaderCircleIcon, label: "Running", className: "animate-spin text-muted-foreground" },
-  done: { icon: CircleCheckIcon, label: "Done", className: "text-muted-foreground" },
-  failed: { icon: CircleXIcon, label: "Failed", className: "text-destructive" },
+const OUTCOME_LOOKS: Record<ToolOutcome, { mark: ReactNode; label: string }> = {
+  running: { mark: <Block fill="doing" className="mx-0.5 text-muted-foreground" />, label: "Running" },
+  done: { mark: <CircleCheckIcon className="size-3.5 text-muted-foreground" />, label: "Done" },
+  failed: { mark: <CircleXIcon className="size-3.5 text-destructive" />, label: "Failed" },
 };
 
 const SentImages = ({ previewUrls }: { previewUrls: string[] }) =>
@@ -52,7 +53,10 @@ export const PromptBubble = ({
       <SentImages previewUrls={imagePreviewUrls} />
       {(text || (imagePreviewUrls.length === 0 && imageCount > 0)) && (
         <Bubble variant="muted" align="end">
-          <BubbleContent>
+          {/* Waiting, its edge is the mark for not started: nothing moves, so
+              Claude's own marks are the one thing that does. */}
+          <BubbleContent className={cn("text-base leading-normal", isWaiting && "relative pr-(--slag-space-6)")}>
+            {isWaiting && <Block fill="none" className="absolute inset-y-0 right-0 h-auto w-[calc(var(--dot)*3)] text-muted-foreground" />}
             {imagePreviewUrls.length === 0 && imageCount > 0 && (
               <div className="flex gap-1 text-muted-foreground" role="img" aria-label={`${imageCount} image(s)`}>
                 {Array.from({ length: imageCount }, (_, index) => (
@@ -65,13 +69,19 @@ export const PromptBubble = ({
         </Bubble>
       )}
       {isWaiting && (
-        <MessageFooter className="gap-1">
-          {onSendNow && (
-            <Button variant="ghost" size="xs" onClick={onSendNow}>
-              Send now
-            </Button>
-          )}
-          <Spinner className="size-3" aria-label={onSendNow ? "Waiting" : "Sending"} />
+        <span role="status" aria-label={onSendNow ? "Waiting" : "Sending"} className="sr-only" />
+      )}
+      {/* Only images: there's no bubble to have an edge. */}
+      {isWaiting && !text && (
+        <MessageFooter>
+          <Block fill="none" />
+        </MessageFooter>
+      )}
+      {isWaiting && onSendNow && (
+        <MessageFooter>
+          <Button variant="ghost" size="xs" className="h-11 md:h-6" onClick={onSendNow}>
+            Send now
+          </Button>
         </MessageFooter>
       )}
     </MessageContent>
@@ -85,11 +95,12 @@ export const WaitingPromptBubble = ({ waitingPrompt, onSendNow }: { waitingPromp
 );
 
 const ToolRow = ({ entry }: { entry: Extract<SessionEntry, { kind: "tool" }> }) => {
-  const outcome = TOOL_OUTCOME_ICONS[entry.outcome];
-  const OutcomeIcon = outcome.icon;
+  const { mark, label } = OUTCOME_LOOKS[entry.outcome];
   return (
     <Marker className="text-xs">
-      <OutcomeIcon className={`size-3.5 shrink-0 ${outcome.className}`} role="img" aria-label={outcome.label} />
+      <span role="img" aria-label={label} className="inline-flex shrink-0">
+        {mark}
+      </span>
       <MarkerContent className="flex gap-2">
         <span className="shrink-0 font-medium text-foreground">{entry.toolName}</span>
         <span className="truncate font-mono">{entry.summary}</span>
@@ -177,7 +188,7 @@ export const SessionEntryView = ({ entry }: { entry: SessionEntry }) => {
     <Message>
       <MessageContent>
         <Bubble variant="ghost">
-          <BubbleContent>
+          <BubbleContent className="text-base leading-[1.618]">
             <MarkdownText text={entry.text} />
           </BubbleContent>
         </Bubble>

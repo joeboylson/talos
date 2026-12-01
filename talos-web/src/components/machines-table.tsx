@@ -2,11 +2,12 @@ import { PencilIcon, RadioIcon, TrashIcon } from "lucide-react";
 import { useState } from "react";
 import { renameMachine } from "@/api";
 import type { LocalStatus, MachineSummary } from "talos-shared";
-import { IconButton } from "@/components/icon-button";
+import { ActionMenu } from "@/components/action-menu";
 import { PairMachineDialog } from "@/components/pair-machine-dialog";
+import { Block } from "@/components/blocks";
+import { EmptyPage, PageBody } from "@/components/row-list";
 import { RenameDialog } from "@/components/rename-dialog";
-import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
 import { formatRoundTrip } from "@/describe";
 
 type MachinesTableProps = {
@@ -19,101 +20,63 @@ type MachinesTableProps = {
   onRemove: (machine: MachineSummary) => void;
 };
 
-const StatusBadge = ({ isConnected }: { isConnected: boolean }) => (
-  <Badge variant="outline" className="px-1.5 text-muted-foreground">
-    <span className={isConnected ? "size-2 rounded-full bg-green-500" : "size-2 rounded-full bg-muted-foreground"} />
-    {isConnected ? "Connected" : "Offline"}
-  </Badge>
-);
-
-// One table, with its actions in a toolbar above it, like the table in
-// shadcn's dashboard-01 block.
 export const MachinesTable = (props: MachinesTableProps) => {
   const { machines, roundTripMsByMachineId, localStatus, notice, canPing, onPing, onRemove } = props;
-  const hasMachines = machines.length > 0;
   const [machineBeingRenamed, setMachineBeingRenamed] = useState<MachineSummary | null>(null);
 
   return (
-    <div className="flex flex-col gap-4 px-4 lg:px-6">
-      <div className="flex items-center justify-end gap-2">
-        {notice && <p className="mr-auto text-sm text-destructive">{notice}</p>}
-        <div className="flex items-center gap-2">
-          <IconButton
-            label="Ping all"
-            icon={<RadioIcon />}
-            variant="outline"
-            size="icon-sm"
-            disabled={!canPing || !hasMachines}
-            onClick={() => onPing()}
-          />
+    <PageBody
+      actions={
+        <>
+          {notice && (
+            <p role="alert" className="mr-auto text-sm text-destructive">
+              {notice}
+            </p>
+          )}
+          <Button variant="outline" className="h-11 rounded-full px-(--slag-space-5) md:h-9" disabled={!canPing || machines.length === 0} onClick={() => onPing()}>
+            Ping all
+          </Button>
           <PairMachineDialog machines={machines} />
-        </div>
-      </div>
-      <div className="overflow-hidden rounded-lg border">
-        <Table>
-          <TableHeader className="bg-muted">
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Last ping</TableHead>
-              <TableHead className="w-0" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {!hasMachines && (
-              <TableRow>
-                <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">
-                  No machines
-                </TableCell>
-              </TableRow>
-            )}
-            {machines.map((machine) => (
-              <TableRow key={machine.machineId}>
-                <TableCell className="font-medium">
-                  <div className="flex items-center gap-2">
-                    {machine.machineName}
-                    {localStatus?.machineName === machine.machineName && (
-                      <Badge variant="secondary">This machine</Badge>
-                    )}
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <StatusBadge isConnected={machine.isConnected} />
-                </TableCell>
-                <TableCell className="text-muted-foreground tabular-nums">
-                  {formatRoundTrip(roundTripMsByMachineId[machine.machineId])}
-                </TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-1">
-                    <IconButton
-                      label={`Ping ${machine.machineName}`}
-                      icon={<RadioIcon />}
-                      disabled={!canPing || !machine.isConnected}
-                      onClick={() => onPing(machine.machineId)}
-                    />
-                    <IconButton
-                      label={`Rename ${machine.machineName}`}
-                      icon={<PencilIcon />}
-                      onClick={() => setMachineBeingRenamed(machine)}
-                    />
-                    <IconButton
-                      label={`Remove ${machine.machineName}`}
-                      icon={<TrashIcon />}
-                      onClick={() => onRemove(machine)}
-                    />
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+        </>
+      }
+    >
+      {machines.length === 0 ? (
+        <EmptyPage>No machines</EmptyPage>
+      ) : (
+        <ul className="border-b *:border-t" aria-label="Machines">
+          {machines.map((machine) => {
+            const { machineId, machineName, isConnected } = machine;
+            const roundTripMs = roundTripMsByMachineId[machineId];
+            return (
+              <li key={machineId} className="flex min-h-(--slag-space-7) items-center gap-(--slag-space-4) py-(--slag-space-3)">
+                <div className="flex min-w-0 flex-1 flex-col gap-(--slag-space-1)">
+                  <span className="truncate font-medium">{machineName}</span>
+                  {localStatus?.machineName === machineName && <span className="tag text-muted-foreground">This machine</span>}
+                </div>
+                <div className="flex shrink-0 items-center gap-(--slag-space-3) text-sm">
+                  {roundTripMs !== undefined && <span className="tag text-muted-foreground tabular-nums">{formatRoundTrip(roundTripMs)}</span>}
+                  <Block fill={isConnected ? "done" : "none"} className={isConnected ? "text-success" : "text-muted-foreground"} />
+                  <span className="tag">{isConnected ? "Connected" : "Offline"}</span>
+                </div>
+                <ActionMenu
+                  label={`${machineName} actions`}
+                  actions={[
+                    { label: "Ping", icon: RadioIcon, isDisabled: !canPing || !isConnected, onChoose: () => onPing(machineId) },
+                    { label: "Rename", icon: PencilIcon, onChoose: () => setMachineBeingRenamed(machine) },
+                    { label: "Remove", icon: TrashIcon, isDestructive: true, onChoose: () => onRemove(machine) },
+                  ]}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <RenameDialog
         title="Rename machine"
         currentName={machineBeingRenamed?.machineName ?? null}
         onClose={() => setMachineBeingRenamed(null)}
         onRename={(name) => renameMachine(machineBeingRenamed?.machineId ?? "", name)}
       />
-    </div>
+    </PageBody>
   );
 };

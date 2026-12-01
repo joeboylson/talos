@@ -1,20 +1,20 @@
 import { ArrowUpIcon, ChevronRightIcon, FolderIcon, RefreshCwIcon } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { LIMITS, type MachineSummary } from "talos-shared";
+import { Loading } from "@/components/blocks";
 import { IconButton } from "@/components/icon-button";
 import { PageLink } from "@/components/page-link";
 import { StartSessionDialog, type StartControls } from "@/components/start-session-dialog";
 import { StartTroubles } from "@/components/start-troubles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { SEARCH_WAIT_MS } from "@/constants";
 import { childOf, isLongList, listKey, placeKey, viewList, type FolderAddress, type FolderLists, type ListAsk, type PlaceTarget } from "@/folder-lists";
 import { buildLocationPath, folderLocation, type PageLocation } from "@/hooks/use-page-path";
 import { unseenTrouble } from "@/session-starts";
 
 const PLACEHOLDER_ROWS = [0, 1, 2];
-const MESSAGE_STYLE = "text-center text-sm text-muted-foreground";
+const MESSAGE_STYLE = "border-y py-(--slag-space-7) text-center text-muted-foreground";
 
 type FolderViewProps = StartControls & {
   address: FolderAddress;
@@ -38,7 +38,7 @@ type FolderListProps = { address: FolderAddress; names: string[]; isDimmed: bool
 // Drawn again only when these change, not for each report or typed letter: it
 // can hold thousands of rows.
 const FolderList = memo(({ address, names, isDimmed, onOpenPage }: FolderListProps) => (
-  <ul className={`divide-y overflow-hidden rounded-lg border ${isDimmed ? "opacity-50" : ""}`} aria-label="Folders">
+  <ul className={`border-b *:border-t ${isDimmed ? "opacity-50" : ""}`} aria-label="Folders">
     {names.map((name) => {
       const location = folderLocation({ ...address, subfolderPath: [...address.subfolderPath, name] });
       return (
@@ -46,7 +46,7 @@ const FolderList = memo(({ address, names, isDimmed, onOpenPage }: FolderListPro
           <PageLink
             href={buildLocationPath(location)}
             onOpen={() => onOpenPage(location)}
-            className="flex min-h-11 items-center gap-3 px-3 text-sm hover:bg-muted/50 focus-visible:bg-muted focus-visible:outline-none"
+            className="flex min-h-(--slag-space-7) items-center gap-(--slag-space-4) font-medium hover:bg-muted"
           >
             <FolderIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             <bdi className="min-w-0 truncate">{name}</bdi>
@@ -102,14 +102,14 @@ export const FolderView = (props: FolderViewProps) => {
   const troubles = unseenTrouble(starts).filter((start) => placeKey(start.target) === placeKey(target));
 
   return (
-    <div className="flex flex-col gap-4 px-4 lg:px-6">
+    <div className="flex centered-page flex-col gap-(--slag-space-5) px-(--slag-space-5) pb-(--slag-space-6)">
       <StartTroubles starts={troubles} onOpenPage={onOpenPage} onDismiss={startControls.onForget} />
       <div className="flex items-center gap-2">
-        <IconButton label="Up" icon={<ArrowUpIcon />} className="size-11 md:size-8" onClick={() => onOpenPage(upFrom(address))} />
+        <IconButton label="Up" icon={<ArrowUpIcon />} className="-ml-(--slag-space-4) size-11 md:size-8" onClick={() => onOpenPage(upFrom(address))} />
         <div className="ml-auto flex items-center gap-2">
           <IconButton
             label="Refresh"
-            icon={<RefreshCwIcon className={isReachable && !view.canRefresh ? "animate-spin" : ""} />}
+            icon={isReachable && !view.canRefresh ? <Loading /> : <RefreshCwIcon />}
             className="size-11 aria-disabled:opacity-50 md:size-8"
             {...whileAsking}
             onClick={() => view.canRefresh && onAsk({ target: steadyTarget, search, isAhead: false, isFresh: true })}
@@ -136,9 +136,9 @@ export const FolderView = (props: FolderViewProps) => {
         {view.isProblem ? view.message : ""}
       </p>
       {view.isLoading && (
-        <div className="flex flex-col gap-2" aria-hidden>
+        <div className="flex flex-col gap-(--slag-space-5) border-y py-(--slag-space-5)" aria-hidden>
           {PLACEHOLDER_ROWS.map((row) => (
-            <Skeleton key={row} className="h-11 w-full" />
+            <div key={row} className="block-none h-[calc(var(--dot)*7)] w-1/2 text-input" />
           ))}
         </div>
       )}
@@ -159,14 +159,14 @@ export const FolderView = (props: FolderViewProps) => {
 
 // A folder's address that leads nowhere, or isn't known yet.
 export const FolderPlaceholder = ({ state, onUp }: { state: "loading" | "offline" | "none"; onUp: () => void }) => (
-  <div className="flex flex-col gap-4 px-4 lg:px-6">
+  <div className="flex centered-page flex-col gap-(--slag-space-5) px-(--slag-space-5) pb-(--slag-space-6)">
     <div className="flex items-center justify-between">
-      <IconButton label="Up" icon={<ArrowUpIcon />} className="size-11 md:size-8" onClick={onUp} />
+      <IconButton label="Up" icon={<ArrowUpIcon />} className="-ml-(--slag-space-4) size-11 md:size-8" onClick={onUp} />
       {/* Always off: there's no place here to list yet. */}
       <IconButton label="Refresh" icon={<RefreshCwIcon />} className="size-11 md:size-8" disabled />
     </div>
     {state === "loading" ? (
-      PLACEHOLDER_ROWS.map((row) => <Skeleton key={row} className="h-11 w-full" />)
+      PLACEHOLDER_ROWS.map((row) => <div key={row} className="block-none h-[calc(var(--dot)*7)] w-1/2 text-input" />)
     ) : (
       <p role={state === "none" ? "alert" : "status"} className={MESSAGE_STYLE}>
         {state === "none" ? "No such folder" : "Offline"}

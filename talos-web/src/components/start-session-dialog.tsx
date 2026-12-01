@@ -1,7 +1,9 @@
-import { ArrowRightIcon, LoaderCircleIcon, MessageSquareIcon, PlusIcon } from "lucide-react";
+import { ArrowRightIcon, MessageSquareIcon, PlusIcon } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { LIMITS, type MachineSummary } from "talos-shared";
+import { Loading } from "@/components/blocks";
 import { IconButton } from "@/components/icon-button";
+import { MAIN_BUTTON, TALL_SELECT } from "@/components/main-button";
 import { PageLink } from "@/components/page-link";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -84,16 +86,15 @@ export const StartSessionDialog = ({ machines, target, isDisabled = false, start
 
   return (
     <>
-      <IconButton
+      <Button
         ref={openButton}
-        label="Start a session"
-        icon={<PlusIcon />}
-        variant="default"
-        size="icon-sm"
-        className="size-11 md:size-8"
+        className={MAIN_BUTTON}
         disabled={isDisabled || (!target && !folderRows.some(({ isMachineConnected }) => isMachineConnected))}
         onClick={() => changeOpen(true)}
-      />
+      >
+        <PlusIcon />
+        Start a session
+      </Button>
       <Dialog open={isOpen} onOpenChange={changeOpen}>
         <DialogContent
           className="sm:max-w-sm"
@@ -128,7 +129,7 @@ export const StartSessionDialog = ({ machines, target, isDisabled = false, start
                   follow(folderRows.find((row) => placeKey(row.target) === key)?.target ?? null);
                 }}
               >
-                <SelectTrigger className="w-full" aria-label="Folder">
+                <SelectTrigger className={`w-full ${TALL_SELECT}`} aria-label="Folder">
                   <SelectValue placeholder="Folder" />
                 </SelectTrigger>
                 <SelectContent>
@@ -171,7 +172,7 @@ export const StartSessionDialog = ({ machines, target, isDisabled = false, start
                   />
                   <IconButton
                     label={isPending ? "Starting" : "Start"}
-                    icon={isPending ? <LoaderCircleIcon className="animate-spin" /> : <ArrowRightIcon />}
+                    icon={isPending ? <Loading /> : <ArrowRightIcon />}
                     variant="default"
                     type="submit"
                     className="size-11 aria-disabled:opacity-50 md:size-9"

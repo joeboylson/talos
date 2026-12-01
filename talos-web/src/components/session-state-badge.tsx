@@ -1,13 +1,13 @@
 import { BotIcon, UnplugIcon, type LucideIcon } from "lucide-react";
 import type { LinkState, SessionState } from "talos-shared";
-import { Badge } from "@/components/ui/badge";
+import { Block, type BlockFill } from "@/components/blocks";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-const STATE_LOOKS: Record<SessionState, { label: string; dotClass: string }> = {
-  starting: { label: "Starting", dotClass: "animate-pulse bg-muted-foreground" },
-  idle: { label: "Ready", dotClass: "bg-green-500" },
-  working: { label: "Working", dotClass: "animate-pulse bg-blue-500" },
-  "needs-you": { label: "Needs you", dotClass: "bg-amber-500" },
+const STATE_LOOKS: Record<SessionState, { label: string; mark: BlockFill; color: string }> = {
+  starting: { label: "Starting", mark: "none", color: "text-muted-foreground" },
+  idle: { label: "Ready", mark: "done", color: "text-success" },
+  working: { label: "Working", mark: "doing", color: "text-info" },
+  "needs-you": { label: "Needs you", mark: "done", color: "text-warning" },
 };
 
 // An icon that says one thing about the session, its words on hover.
@@ -23,20 +23,26 @@ const SessionMark = ({ icon: Icon, label }: { icon: LucideIcon; label: string })
 );
 
 // While its machine is offline, the state it last had isn't known to hold.
-const OFFLINE_LOOK = { label: "Offline", dotClass: "bg-muted-foreground" };
+const OFFLINE_LOOK: (typeof STATE_LOOKS)[SessionState] = { label: "Offline", mark: "none", color: "text-muted-foreground" };
 
-type SessionStateBadgeProps = { state: SessionState; isMachineConnected: boolean; link?: LinkState; isSelfStarted?: true };
+type SessionMarksProps = { link?: LinkState; isSelfStarted?: true };
+
+export const SessionMarks = ({ link, isSelfStarted }: SessionMarksProps) => (
+  <>
+    {isSelfStarted && <SessionMark icon={BotIcon} label="Started by Claude Code" />}
+    {link === "lost" && <SessionMark icon={UnplugIcon} label="Link lost" />}
+  </>
+);
+
+type SessionStateBadgeProps = SessionMarksProps & { state: SessionState; isMachineConnected: boolean };
 
 export const SessionStateBadge = ({ state, isMachineConnected, link, isSelfStarted }: SessionStateBadgeProps) => {
   const look = isMachineConnected ? STATE_LOOKS[state] : OFFLINE_LOOK;
   return (
-  <span className="inline-flex items-center gap-1.5">
-    <Badge variant="outline" className="px-1.5 text-muted-foreground">
-      <span className={`size-2 rounded-full ${look.dotClass}`} />
-      {look.label}
-    </Badge>
-    {isSelfStarted && <SessionMark icon={BotIcon} label="Started by Claude Code" />}
-    {link === "lost" && <SessionMark icon={UnplugIcon} label="Link lost" />}
-  </span>
+    <span className="inline-flex shrink-0 items-center gap-(--slag-space-3) text-sm">
+      <Block fill={look.mark} className={look.color} />
+      <span className="tag">{look.label}</span>
+      <SessionMarks link={link} isSelfStarted={isSelfStarted} />
+    </span>
   );
 };

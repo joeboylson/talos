@@ -97,3 +97,15 @@ export const removeAnsweredPrompt = (
   );
   return answeredIndex === -1 ? waitingPrompts : waitingPrompts.filter((_, index) => index !== answeredIndex);
 };
+
+// What needs the person comes first. Starting counts as working, and an
+// offline machine's sessions as offline, whatever they were doing.
+export const SESSION_GROUPS = ["Needs you", "Working", "Ready", "Offline"] as const;
+export type SessionGroup = (typeof SESSION_GROUPS)[number];
+
+const GROUP_OF_STATE: Record<SessionState, SessionGroup> = { "needs-you": "Needs you", working: "Working", starting: "Working", idle: "Ready" };
+const groupOf = ({ isMachineConnected, state }: SessionRow): SessionGroup => (isMachineConnected ? GROUP_OF_STATE[state] : "Offline");
+
+// Each group with any sessions, which keep the order they came in.
+export const groupSessionRows = (rows: readonly SessionRow[]): { group: SessionGroup; rows: SessionRow[] }[] =>
+  SESSION_GROUPS.map((group) => ({ group, rows: rows.filter((row) => groupOf(row) === group) })).filter((found) => found.rows.length > 0);

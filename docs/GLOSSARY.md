@@ -85,6 +85,8 @@ docs. Use these and no others.
   AskUserQuestion tool: up to four questions, each with options. They're
   answered together, by option or in the person's own words, or dismissed,
   which tells Claude no. They wait mid-turn, unlike a decision.
+- **marks**: ░ (not started, or offline), ▒ (in progress) and █ (done, or
+  ready). In order, they're Talos's logo, and they move while something loads.
 - **attach**: follow a session's conversation in your terminal and type to
   it (`talos sessions <session> attach`).
 - **command list**: what attach can do besides sending a message, opened with

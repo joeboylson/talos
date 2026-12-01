@@ -19,7 +19,7 @@ export const ReplyLength = ({ level: reported, isOnline, onChange }: ReplyLength
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" className="rounded-full px-2 text-muted-foreground tabular-nums" aria-label={`Reply length ${level}`}>
+        <Button type="button" variant="ghost" size="sm" className="h-11 rounded-full px-2 md:h-8 text-muted-foreground tabular-nums" aria-label={`Reply length ${level}`}>
           <AlignLeftIcon aria-hidden />
           {level}
         </Button>

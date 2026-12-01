@@ -1,7 +1,7 @@
 import { ImageOffIcon } from "lucide-react";
 import { createContext, useContext, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/blocks";
 import type { LoadedImage } from "@/image-loader";
 import { previewSentImage } from "@/images";
 
@@ -40,7 +40,7 @@ export const ChatImage = ({ imageId, caption }: { imageId: string; caption: stri
       </figure>
     );
   }
-  if (loadImage && !problem) return <Spinner aria-label={`Loading ${caption}`} />;
+  if (loadImage && !problem) return <Loading label={`Loading ${caption}`} />;
   return (
     <Button
       variant="outline"

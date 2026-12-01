@@ -1,5 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "./slag.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -14,11 +17,6 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -35,51 +33,97 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+
+  --font-sans: "Geist Variable", var(--slag-font-sans);
+  --font-mono: "Geist Mono Variable", var(--slag-font-mono);
+
+  /* Slag has five sizes and two weights, so shadcn's share them. */
+  --text-xs: var(--slag-text-label);
+  --text-sm: var(--slag-text-label);
+  --text-base: var(--slag-text-body);
+  --text-lg: var(--slag-text-body);
+  --text-xl: var(--slag-text-lead);
+  /* Whole pixels: parts of one add up down a list, and blur the marks. */
+  --text-xs--line-height: 18px;
+  --text-sm--line-height: 18px;
+  --text-base--line-height: 26px;
+  --text-lg--line-height: 26px;
+  --text-xl--line-height: 28px;
+  --text-title: var(--slag-text-title);
+  --text-display: var(--slag-text-display);
+  --font-weight-semibold: var(--slag-weight-medium);
+  --font-weight-bold: var(--slag-weight-medium);
+
+  --radius-sm: var(--slag-radius-sm);
+  --radius-md: var(--slag-radius-md);
+  --radius-lg: var(--slag-radius-lg);
+  --radius-xl: var(--slag-radius-lg);
+
+  /* Lines separate things, not shadows. */
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 0 #0000;
+
+  /* Talos's own spacing is written gap-(--slag-space-5), which cn can tell
+   * replaces shadcn's. Names like gap-s5 would leave both. */
+  --container-page: var(--slag-container);
+  --container-measure: var(--slag-measure);
+
+  --default-transition-duration: var(--slag-dur-fast);
+  --default-transition-timing-function: var(--slag-ease);
 }
 
+/* Light mode is in Slag's colors. What shadcn calls accent is only a hover
+ * background; brand is for hover on the main button and where you are. */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --radius: var(--slag-radius-md);
+  --background: var(--slag-surface);
+  --foreground: var(--slag-fg);
+  --card: var(--slag-surface);
+  --card-foreground: var(--slag-fg);
+  --popover: var(--slag-surface);
+  --popover-foreground: var(--slag-fg);
+  --primary: var(--slag-fg);
+  --primary-foreground: var(--slag-surface);
+  --secondary: var(--slag-layer-1);
+  --secondary-foreground: var(--slag-fg);
+  --muted: var(--slag-layer-1);
+  --muted-foreground: var(--slag-fg-muted);
+  --accent: var(--slag-layer-1);
+  --accent-foreground: var(--slag-fg);
+  --destructive: var(--slag-danger);
+  --border: var(--slag-border);
+  --input: var(--slag-layer-3);
+  --ring: var(--slag-accent);
+  --sidebar: var(--slag-surface);
+  --sidebar-foreground: var(--slag-fg);
+  --sidebar-primary: var(--slag-fg);
+  --sidebar-primary-foreground: var(--slag-surface);
+  --sidebar-accent: var(--slag-layer-1);
+  --sidebar-accent-foreground: var(--slag-fg);
+  --sidebar-border: var(--slag-border);
+  --sidebar-ring: var(--slag-accent);
+  --brand: var(--slag-accent);
+  --on-brand: var(--slag-on-accent);
+  --success: var(--slag-success);
+  --warning: var(--slag-warning);
+  --info: var(--slag-info);
+  --selection: var(--slag-selection);
 }
 
+/* Dark mode is neutral: no color but a state's. It keeps Slag's type, spacing
+ * and shapes, and needs every color set here, or light mode's would show. */
 .dark {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
+  --card: oklch(0.145 0 0);
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
@@ -94,27 +138,126 @@
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
+  --ring: oklch(0.708 0 0);
+  --sidebar: oklch(0.145 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.922 0 0);
+  --sidebar-primary-foreground: oklch(0.205 0 0);
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  --brand: oklch(0.985 0 0);
+  --on-brand: oklch(0.145 0 0);
+  --success: oklch(0.723 0.219 149.579);
+  --warning: oklch(0.769 0.188 70.08);
+  --info: oklch(0.623 0.214 259.815);
+  --selection: oklch(0.371 0 0);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background font-sans text-base text-foreground antialiased;
+    letter-spacing: var(--slag-tracking-normal);
   }
+  ::selection {
+    background: var(--selection);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 1ms !important;
+    }
+  }
+}
+
+/* shadcn's close button is 16 pixels, and its file can't be changed, so the
+ * space around it can be tapped too. */
+[data-slot="dialog-close"].absolute::after {
+  content: "";
+  position: absolute;
+  inset: -14px;
+}
+
+/* Slag has no bold: medium is as heavy as it gets. */
+@layer base {
+  strong,
+  b {
+    font-weight: var(--slag-weight-medium);
+  }
+}
+
+/* Talos's marks (see blocks.tsx): a quarter, half and all of the dots, in the
+ * text's color. ░ has a dot in its top left corner, and ▒ doesn't, so side by
+ * side no two dots join. With an odd number of dots across and down, each is
+ * the same both ways round and no dot is cut. */
+:root {
+  --dot: 2px;
+}
+@utility block-none {
+  background: conic-gradient(from 270deg, currentColor 25%, transparent 0) 0 0 / calc(var(--dot) * 2) calc(var(--dot) * 2);
+}
+@utility block-doing {
+  background: conic-gradient(currentColor 25%, transparent 0 50%, currentColor 0 75%, transparent 0) 0 0 / calc(var(--dot) * 2) calc(var(--dot) * 2);
+}
+@utility block-done {
+  background: currentColor;
+}
+
+/* Each mark becomes the next, one step apart, so they move along the logo. */
+@keyframes block-steps {
+  0% {
+    background: conic-gradient(from 270deg, currentColor 25%, transparent 0) 0 0 / calc(var(--dot) * 2) calc(var(--dot) * 2);
+  }
+  33.33% {
+    background: conic-gradient(currentColor 25%, transparent 0 50%, currentColor 0 75%, transparent 0) 0 0 / calc(var(--dot) * 2) calc(var(--dot) * 2);
+  }
+  66.66%,
+  100% {
+    background: currentColor;
+  }
+}
+.block-loading > * {
+  animation: block-steps 987ms step-end infinite;
+}
+.block-loading > :nth-child(2) {
+  animation-delay: -329ms;
+}
+.block-loading > :nth-child(3) {
+  animation-delay: -658ms;
+}
+
+/* Centered, but never by half a pixel, as auto margins can be: every mark in
+ * the column would blur. A browser without round() gets those instead. */
+@utility centered-measure {
+  width: 100%;
+  max-width: var(--slag-measure);
+  margin-inline: auto;
+  margin-left: max(0px, round(down, (100% - var(--slag-measure)) / 2, 1px));
+}
+@utility centered-page {
+  width: 100%;
+  max-width: var(--slag-container);
+  margin-inline: auto;
+  margin-left: max(0px, round(down, (100% - var(--slag-container)) / 2, 1px));
+}
+
+/* Slag's small capitals: for a tag (a state, a count, what a group is), never
+ * a name in a list, a path, a button or what anyone wrote. */
+@utility tag {
+  font-family: var(--font-mono);
+  font-size: var(--slag-text-label);
+  /* A letter of Geist Mono is 7.8px at this size, so each takes 9px in all,
+   * close to Slag's spacing. Whole pixels, so a mark before a tag is too. */
+  letter-spacing: 1.2px;
+  /* Not Slag's 1.4, which is 18.2px: a mark beside it would land between
+   * pixels and blur. */
+  line-height: 18px;
+  text-transform: uppercase;
 }

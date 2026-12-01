@@ -1,6 +1,8 @@
-import { CircleAlertIcon, CircleStopIcon } from "lucide-react";
-import { useMemo } from "react";
+import { CircleAlertIcon, CircleStopIcon, RepeatIcon } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
 import { isProgressOld, matchWaiting, type HandoffSettings, type LoopChange, type QuestionAnswer, type SessionEntry } from "talos-shared";
+import { ActionMenu } from "@/components/action-menu";
+import { Loading } from "@/components/blocks";
 import { ImageSourceContext, type ImageSource } from "@/components/chat-image";
 import { Conversation } from "@/components/conversation";
 import { DecisionCard } from "@/components/decision-card";
@@ -13,10 +15,10 @@ import { QuestionsCard } from "@/components/questions-card";
 import { MessageComposer } from "@/components/message-composer";
 import { WaitingPromptBubble } from "@/components/session-entry";
 import { ReplyLength } from "@/components/reply-length";
+import { EmptyPage, PageBody } from "@/components/row-list";
 import { SessionStateBadge } from "@/components/session-state-badge";
 import { Marker } from "@/components/ui/marker";
 import { MessageScrollerProvider, useMessageScroller } from "@/components/ui/message-scroller";
-import { Spinner } from "@/components/ui/spinner";
 import type { LoadImage } from "@/image-loader";
 import type { PreparedImage } from "@/images";
 import type { ReturnedMessage } from "@/page-state";
@@ -53,7 +55,13 @@ type SessionViewProps = {
 export const SessionView = (props: SessionViewProps) => {
   const { sessionRow, isLoading, draftKey } = props;
   if (isLoading) return null;
-  if (!sessionRow) return <p className="px-4 text-center text-sm text-muted-foreground lg:px-6">No such session</p>;
+  if (!sessionRow) {
+    return (
+      <PageBody>
+        <EmptyPage>No such session</EmptyPage>
+      </PageBody>
+    );
+  }
   // Each session's own, so opening another starts at its latest message.
   return (
     <MessageScrollerProvider key={draftKey} autoScroll>
@@ -83,21 +91,35 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
   // Not while Claude asks permission: a click then would only wait.
   const openDecision = isOnline && sessionRow.state === "needs-you" && !sessionRow.isPromptShowing ? sessionRow.decision : undefined;
 
+  const [isLoopOpen, setIsLoopOpen] = useState(false);
+  const closeLoop = useCallback(() => setIsLoopOpen(false), []);
+  const isAsking = isOnline && (sessionRow.permissionAsks?.length ?? 0) > 0;
+
   // The newest stays above the conversation, so it isn't shown again in it.
   const { progress } = sessionRow;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 px-4 lg:px-6">
-      <div className="flex items-center justify-end gap-2">
-        {/* Whole, so it's clear which session a request is being allowed for. */}
-        <bdi className="mr-auto min-w-0 font-mono text-xs break-all text-muted-foreground">{sessionRow.path}</bdi>
+    <div className="flex min-h-0 flex-1 flex-col gap-(--slag-space-3) px-(--slag-space-5)">
+      <div className="flex centered-measure flex-wrap items-center justify-end gap-(--slag-space-3) md:flex-nowrap">
+        {/* Whole while a request waits, so it's clear where it would run.
+            Otherwise a phone has it in the menu. */}
+        <bdi className={`mr-auto min-w-0 font-mono text-xs break-all text-muted-foreground ${isAsking ? "w-full md:w-auto" : "hidden md:block"}`}>{sessionRow.path}</bdi>
         <HandoffPopover sessionRow={sessionRow} onHandOff={onHandOff} onChangeSettings={onChangeHandoff} />
-        <LoopDialog sessionRow={sessionRow} notice={notice} onSave={onSaveLoop} onStop={onStopLoop} />
-        {canInterrupt && <IconButton label="Interrupt" icon={<CircleStopIcon />} size="icon" className="size-7" onClick={onInterrupt} />}
+        {/* A phone has it in the menu until there's a loop. */}
+        <IconButton
+          label={sessionRow.loop ? (sessionRow.loop.hasEnded ? "Loop, ended" : "Loop, running") : "Loop"}
+          icon={<RepeatIcon />}
+          variant={sessionRow.loop && !sessionRow.loop.hasEnded ? "secondary" : "ghost"}
+          className={`size-11 md:inline-flex md:size-8 ${sessionRow.loop ? "" : "hidden"}`}
+          onClick={() => setIsLoopOpen(true)}
+        />
+        {isLoopOpen && <LoopDialog sessionRow={sessionRow} notice={notice} onSave={onSaveLoop} onStop={onStopLoop} onClose={closeLoop} />}
+        {canInterrupt && <IconButton label="Interrupt" icon={<CircleStopIcon />} className="size-11 md:size-8" onClick={onInterrupt} />}
         <SessionStateBadge state={sessionRow.state} isMachineConnected={isOnline} link={sessionRow.link} isSelfStarted={sessionRow.isSelfStarted} />
+        <ActionMenu className="md:hidden" label="Session actions" heading={sessionRow.path} actions={[{ label: "Loop", icon: RepeatIcon, onChoose: () => setIsLoopOpen(true) }]} />
       </div>
       {progress && (
-        <div className="mx-auto max-h-[30svh] w-full max-w-3xl shrink-0 overflow-y-auto">
+        <div className="max-h-[30svh] centered-measure shrink-0 overflow-y-auto">
           <ProgressReportView report={progress} atMs={progress.atMs} isOld={isProgressOld(progress, sessionRow.loop, sessionRow.state)} />
         </div>
       )}
@@ -115,14 +137,14 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
           ))}
           {isWorking && (
             <Marker>
-              <Spinner aria-label="Working" />
+              <Loading label="Working" />
             </Marker>
           )}
         </Conversation>
       </ImageSourceContext>
       {/* The box comes first, so Tab goes from it to the buttons drawn above it. */}
       <div className="flex shrink-0 flex-col-reverse gap-2">
-        <div className="mx-auto w-full max-w-3xl shrink-0">
+        <div className="centered-measure shrink-0">
           <MessageComposer
             draftKey={draftKey}
             canSend={isOnline}
@@ -137,7 +159,7 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
           />
         </div>
         {/* Outside the conversation, so what waits on the person shows wherever they've scrolled. */}
-        <div className="mx-auto flex max-h-[40svh] w-full max-w-3xl shrink-0 flex-col gap-2 overflow-y-auto empty:hidden">
+        <div className="flex max-h-[40svh] centered-measure shrink-0 flex-col gap-2 overflow-y-auto empty:hidden">
           {sessionRow.permissionAsks?.map((ask) =>
             ask.questions ? (
               // Kept while offline, so what's been typed isn't lost.

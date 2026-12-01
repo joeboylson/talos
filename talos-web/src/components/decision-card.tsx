@@ -15,7 +15,7 @@ export const DecisionCard = ({ decision, onChoose }: { decision: SessionDecision
         <MessageCircleQuestionIcon role="img" aria-label="Decision" />
       </ItemMedia>
       <ItemContent className="min-w-0">
-        <p id={questionId} className="break-words">
+        <p id={questionId} className="text-base break-words">
           {decision.question}
         </p>
       </ItemContent>
@@ -25,7 +25,7 @@ export const DecisionCard = ({ decision, onChoose }: { decision: SessionDecision
               key={`${choice}:${label}`}
               variant="outline"
               size="sm"
-              className="h-auto min-h-8 py-1.5 whitespace-normal text-left break-words"
+              className="h-auto min-h-11 py-1.5 whitespace-normal md:min-h-8 text-left break-words"
               onClick={() => onChoose(choice)}
             >
               {label}

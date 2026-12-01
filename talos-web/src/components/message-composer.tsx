@@ -123,7 +123,7 @@ export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend,
           event.target.value = "";
         }}
       />
-      <InputGroup className="rounded-xl bg-background">
+      <InputGroup className="rounded-lg bg-background">
         {images.length > 0 && (
           <InputGroupAddon align="block-start">
             <AttachmentGroup>
@@ -157,13 +157,13 @@ export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend,
             icon={<ImagePlusIcon />}
             size="icon-sm"
             type="button"
-            className="rounded-full"
+            className="size-11 rounded-full md:size-8"
             disabled={!canAddImages}
             onClick={() => fileInputRef.current?.click()}
           />
           {controls}
           {problem && <p className="min-w-0 text-xs text-destructive">{problem}</p>}
-          <IconButton label="Send" icon={<ArrowUpIcon />} variant="default" size="icon-sm" type="submit" className="ml-auto rounded-full" disabled={!canSend} />
+          <IconButton label="Send" icon={<ArrowUpIcon />} variant="default" size="icon-sm" type="submit" className="ml-auto size-11 rounded-full md:size-8" disabled={!canSend} />
         </InputGroupAddon>
       </InputGroup>
     </form>

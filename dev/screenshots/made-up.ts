@@ -53,7 +53,7 @@ type MadeUpEntries = { sessionName: string; entries: unknown[] };
 // What a made-up machine does with a list or a start: its answer, sent under
 // the request's id, or null for none.
 export type MadeUpRequest = Extract<ServerToMachine, { type: "list-subfolders" | "start-session" }>;
-const COMMANDS = ["send-waiting-now", "hand-off-session", "set-handoff-settings", "save-loop", "stop-loop", "read-image", "answer-questions", "set-reply-level"] as const;
+const COMMANDS = ["send-waiting-now", "hand-off-session", "set-handoff-settings", "save-loop", "stop-loop", "read-image", "answer-questions", "set-reply-level", "ask-for-output", "stop-session", "answer-permission"] as const;
 export type MadeUpCommand = Extract<ServerToMachine, { type: (typeof COMMANDS)[number] }>;
 export type MadeUpAnswer = (request: MadeUpRequest, socket: WebSocket) => object | null | Promise<object | null>;
 

@@ -1,13 +1,12 @@
-import { ArrowRightLeftIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { LIMITS, changeHandoffSettings, contextPercent, formatTokens, isContextHigh, type HandoffSettings, type HandoffTiming } from "talos-shared";
-import { IconButton } from "@/components/icon-button";
+import { Block, Loading } from "@/components/blocks";
+import { TALL_SELECT } from "@/components/main-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import type { SessionRow } from "@/session-rows";
 
@@ -34,7 +33,7 @@ const PercentField = ({ label, percent, min, isAllowed, onChange }: PercentField
         inputMode="numeric"
         min={min}
         max={LIMITS.maxHandoffPercent}
-        className="w-20"
+        className="h-11 w-20 md:h-9"
         value={typed ?? percent}
         aria-invalid={typed !== null && !isAllowed(Number(typed))}
         onChange={(event) => setTyped(event.target.value)}
@@ -80,9 +79,10 @@ export const HandoffPopover = ({ sessionRow, onHandOff, onChangeSettings }: Hand
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="xs" className="text-muted-foreground tabular-nums" aria-label={`Context ${percent}${handoff ? ", handing off" : ""}`}>
-          {handoff ? <Spinner className="size-3" aria-hidden /> : isContextHigh(context, handoffSettings) && <span className="size-2 rounded-full bg-amber-500" />}
+        <Button variant="ghost" size="xs" className="tag h-11 gap-(--slag-space-3) min-w-11 text-muted-foreground md:h-6 tabular-nums" aria-label={`Context ${percent}${handoff ? ", handing off" : ""}`}>
+          {handoff ? <Loading /> : isContextHigh(context, handoffSettings) && <Block fill="done" className="text-warning" />}
           {percent}
+          <span className="hidden md:inline">full</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -96,18 +96,21 @@ export const HandoffPopover = ({ sessionRow, onHandOff, onChangeSettings }: Hand
         }}
       >
         <div className="flex items-center justify-between text-sm tabular-nums">
-          {formatTokens(context.usedTokens)} / {formatTokens(context.maxTokens)}
-          <IconButton
-            label="Hand off"
-            icon={handoff ? <Spinner aria-hidden /> : <ArrowRightLeftIcon />}
+          <span>
+            {formatTokens(context.usedTokens)} / {formatTokens(context.maxTokens)}
+          </span>
+          <Button
             variant="outline"
-            size="icon-sm"
+            className="h-11 rounded-full md:h-8"
             disabled={!isMachineConnected || handoff !== undefined}
             onClick={() => {
               setIsOpen(false);
               onHandOff();
             }}
-          />
+          >
+            {handoff && <Loading />}
+            Hand off
+          </Button>
         </div>
         <fieldset disabled={!isMachineConnected} className="flex flex-col gap-3" aria-label={`${sessionRow.machineName} handoff settings`}>
           <PercentField
@@ -118,7 +121,7 @@ export const HandoffPopover = ({ sessionRow, onHandOff, onChangeSettings }: Hand
             onChange={(warnPercent) => change({ warnPercent })}
           />
           <div className="flex items-center justify-between gap-4">
-            <Label htmlFor={switchId}>Auto</Label>
+            <Label htmlFor={switchId} className="min-h-11 flex-1 md:min-h-8">Auto</Label>
             <Switch id={switchId} checked={handoffSettings.isAuto} onCheckedChange={(isAuto) => change({ isAuto })} />
           </div>
           {handoffSettings.isAuto && (
@@ -133,7 +136,7 @@ export const HandoffPopover = ({ sessionRow, onHandOff, onChangeSettings }: Hand
           <div className="flex items-center justify-between gap-4">
             <Label htmlFor={timingId}>When</Label>
             <Select value={handoffSettings.timing} onValueChange={(timing) => change({ timing: timing as HandoffTiming })} disabled={!isMachineConnected}>
-              <SelectTrigger id={timingId} size="sm">
+              <SelectTrigger id={timingId} size="sm" className={TALL_SELECT}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

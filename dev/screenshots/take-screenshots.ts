@@ -36,6 +36,12 @@ const clickButton = (label: string) => async (page: Page) => {
   await page.waitForTimeout(SETTLE_MS / 2);
 };
 
+const chooseAction = (menu: string, action: string) => async (page: Page) => {
+  await clickButton(menu)(page);
+  await page.getByRole("menuitem", { name: action, exact: true }).click();
+  await page.waitForTimeout(SETTLE_MS / 2);
+};
+
 console.log("screenshots:");
 await takeShot({ name: "sign-in", path: "/machines", signedIn: false });
 await takeShot({ name: "sign-in-closed", path: "/machines?signIn=closed", signedIn: false });
@@ -264,7 +270,7 @@ const spark = await connectMachine(sparkKey, [{ folderName: "archive", path: "/h
 await Bun.sleep(SETTLE_MS);
 spark.close();
 
-await takeShot({ name: "machines", path: "/machines", before: clickButton("Ping atlas") });
+await takeShot({ name: "machines", path: "/machines", before: clickButton("Ping all") });
 await takeShot({ name: "machines-dark", path: "/machines", dark: true });
 await takeShot({ name: "machines-phone", path: "/machines", viewport: PHONE });
 await takeShot({ name: "pair-machine-dialog", path: "/machines", before: clickButton("Pair a machine") });
@@ -280,7 +286,7 @@ await takeShot({
     await clickButton("Pair")(page);
   },
 });
-await takeShot({ name: "rename-machine-dialog", path: "/machines", before: clickButton("Rename atlas") });
+await takeShot({ name: "rename-machine-dialog", path: "/machines", before: chooseAction("atlas actions", "Rename") });
 await takeShot({ name: "folders", path: "/folders" });
 await takeShot({ name: "folders-dark", path: "/folders", dark: true });
 await takeShot({ name: "rename-folder-dialog", path: "/folders", before: clickButton("Rename talos") });
@@ -306,15 +312,20 @@ await takeShot({
 });
 await takeShot({ name: "sessions", path: "/sessions" });
 await takeShot({ name: "sessions-dark", path: "/sessions", dark: true });
+await takeShot({ name: "sessions-phone", path: "/sessions", viewport: PHONE });
+await takeShot({ name: "sessions-menu", path: "/sessions", viewport: PHONE, before: clickButton("fix-login actions") });
+await takeShot({ name: "stop-session-dialog", path: "/sessions", viewport: PHONE, before: chooseAction("fix-login actions", "Stop") });
 await takeShot({ name: "start-session-dialog", path: "/sessions", before: clickButton("Start a session") });
 await takeShot({ name: "session", path: "/sessions/atlas/fix-login" });
 await takeShot({ name: "session-dark", path: "/sessions/atlas/fix-login", dark: true });
+await takeShot({ name: "session-phone", path: "/sessions/atlas/new-homepage", viewport: PHONE });
 await takeShot({ name: "session-decision", path: "/sessions/atlas/deploy" });
 await takeShot({ name: "session-working", path: "/sessions/atlas/new-homepage" });
 await takeShot({ name: "session-handoff", path: "/sessions/atlas/new-homepage", before: clickButton("Context 68%") });
 await takeShot({ name: "session-loop", path: "/sessions/atlas/fix-login", before: clickButton("Loop, running") });
 await takeShot({ name: "session-image", path: "/sessions/atlas/cleanup", viewport: PHONE });
 await takeShot({ name: "session-permission", path: "/sessions/atlas/migrate" });
+await takeShot({ name: "session-permission-phone", path: "/sessions/atlas/migrate", viewport: PHONE });
 await takeShot({ name: "session-reply-length", path: "/sessions/atlas/levels", viewport: PHONE, before: clickButton("Reply length 5") });
 await takeShot({ name: "session-progress", path: "/sessions/atlas/levels", viewport: PHONE });
 await takeShot({ name: "session-questions", path: "/sessions/atlas/shelf", viewport: PHONE });

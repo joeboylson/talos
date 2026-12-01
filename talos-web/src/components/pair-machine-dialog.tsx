@@ -2,6 +2,8 @@ import { ArrowRightIcon, PlusIcon, SquareTerminalIcon } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import type { MachineSummary } from "talos-shared";
 import { approvePairing } from "@/api";
+import { MAIN_BUTTON } from "@/components/main-button";
+import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/icon-button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -47,13 +49,10 @@ export const PairMachineDialog = ({ machines }: { machines: MachineSummary[] }) 
 
   return (
     <>
-      <IconButton
-        label="Pair a machine"
-        icon={<PlusIcon />}
-        variant="default"
-        size="icon-sm"
-        onClick={() => changeOpen(true)}
-      />
+      <Button className={MAIN_BUTTON} onClick={() => changeOpen(true)}>
+        <PlusIcon />
+        Pair a machine
+      </Button>
       <Dialog open={isOpen} onOpenChange={changeOpen}>
         <DialogContent className="sm:max-w-sm" aria-describedby={undefined}>
           {confirmingName ? (
@@ -74,11 +73,11 @@ export const PairMachineDialog = ({ machines }: { machines: MachineSummary[] }) 
                   onChange={(event) => setUserCode(event.target.value)}
                   placeholder="ABCD-EFGH"
                   autoComplete="off"
-                  className="font-mono uppercase"
+                  className="h-11 font-mono uppercase md:h-9"
                   autoFocus
                   required
                 />
-                <IconButton label="Pair" icon={<ArrowRightIcon />} variant="default" type="submit" disabled={isPairing} />
+                <IconButton label="Pair" icon={<ArrowRightIcon />} variant="default" type="submit" className="size-11 md:size-9" disabled={isPairing} />
               </div>
               {problem && <p className="text-sm text-destructive">{problem}</p>}
             </form>

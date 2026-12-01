@@ -15,10 +15,15 @@ export const ProgressMeter = ({ bar, label, className = "" }: ProgressMeterProps
       aria-valuemax={bar.total}
       aria-valuenow={bar.done}
       aria-valuetext={`${bar.done} done, ${bar.doing} in progress, ${bar.total - bar.done - bar.doing} not started`}
-      className={`flex h-2 overflow-hidden rounded-full bg-muted ${className}`}
+      // Each part starts at the left and covers the one below, so the dots line up.
+      className={`block-none relative h-[calc(var(--dot)*7)] text-foreground/50 ${className}`}
     >
-      <div className="bg-primary" style={widthOf(bar.done)} />
-      <div className="bg-primary/40" style={widthOf(bar.doing)} />
+      {bar.doing > 0 && (
+        <div className="absolute inset-y-0 left-0 min-w-2 bg-background text-foreground" style={widthOf(bar.done + bar.doing)}>
+          <div className="block-doing size-full" />
+        </div>
+      )}
+      {bar.done > 0 && <div className="block-done absolute inset-y-0 left-0 min-w-1 text-foreground" style={widthOf(bar.done)} />}
     </div>
   );
 };
@@ -27,11 +32,11 @@ export const ProgressMeter = ({ bar, label, className = "" }: ProgressMeterProps
 type ProgressReportViewProps = { report: ProgressReport; atMs?: number; isOld?: boolean };
 
 export const ProgressReportView = ({ report, atMs, isOld = false }: ProgressReportViewProps) => (
-  <section aria-label="Progress" className="flex w-full min-w-0 flex-col gap-2 rounded-md border p-3 text-sm">
+  <section aria-label="Progress" className="flex w-full min-w-0 flex-col gap-(--slag-space-4) border-y py-(--slag-space-4) text-sm">
     {(report.counts.length > 0 || atMs !== undefined) && (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
         {report.counts.map(({ label, count }, index) => (
-          <span key={index}>
+          <span key={index} className="tag">
             {count} <bdi>{label}</bdi>
           </span>
         ))}

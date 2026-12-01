@@ -1,7 +1,6 @@
-import { CheckIcon, MessageCircleQuestionIcon, XIcon } from "lucide-react";
+import { CheckIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { LIMITS, type AskedQuestion, type QuestionAnswer } from "talos-shared";
-import { IconButton } from "@/components/icon-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Item, ItemActions, ItemContent, ItemMedia } from "@/components/ui/item";
@@ -13,7 +12,7 @@ const QuestionField = ({ asked, draft, onChange }: QuestionFieldProps) => {
   const questionId = useId();
   return (
     <div role="group" aria-labelledby={questionId} className="flex min-w-0 flex-col gap-2">
-      <p id={questionId} className="break-words">
+      <p id={questionId} className="text-base break-words">
         <bdi>{asked.question}</bdi>
       </p>
       {asked.options.map(({ label, description }, choice) => {
@@ -80,8 +79,12 @@ export const QuestionsCard = ({ questions, isOnline, onAnswer, onDismiss }: Ques
           ))}
         </ItemContent>
         <ItemActions className="w-full justify-end">
-          <IconButton label="Dismiss" icon={<XIcon />} variant="outline" type="button" className="size-11 md:size-8" disabled={!isOnline} onClick={onDismiss} />
-          <IconButton label="Answer" icon={<CheckIcon />} variant="default" type="submit" className="size-11 md:size-8" disabled={!isOnline || !answers} />
+          <Button variant="outline" type="button" className="h-11 rounded-full px-(--slag-space-5) md:h-8" disabled={!isOnline} onClick={onDismiss}>
+            Dismiss
+          </Button>
+          <Button type="submit" className="h-11 rounded-full px-(--slag-space-5) md:h-8" disabled={!isOnline || !answers}>
+            Answer
+          </Button>
         </ItemActions>
       </form>
     </Item>

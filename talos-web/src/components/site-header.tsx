@@ -1,7 +1,9 @@
 import { EllipsisIcon } from "lucide-react";
 import { Fragment, useRef } from "react";
+import type { CurrentUserResponse } from "talos-shared";
+import { Block, Loading } from "@/components/blocks";
 import { IconButton } from "@/components/icon-button";
-import { ModeToggle } from "@/components/mode-toggle";
+import { HeaderAccount } from "@/components/nav-user";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -12,7 +14,6 @@ import {
 } from "@/components/ui/breadcrumb";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -20,7 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 // Every step but the last goes back to that page.
 export type Crumb = { label: string; onOpen?: () => void };
 
-type SiteHeaderProps = { crumbs: Crumb[]; isLive: boolean };
+type SiteHeaderProps = { crumbs: Crumb[]; isLive: boolean; currentUser: CurrentUserResponse; onSignOut: () => void };
 
 // The header is one line, so a deep place keeps its first and last steps, and
 // the rest go in a menu. A phone keeps only the last.
@@ -39,7 +40,7 @@ const CrumbSteps = ({ crumbs }: { crumbs: Crumb[] }) =>
       <BreadcrumbItem className="min-w-0">
         {crumb.onOpen ? (
           <BreadcrumbLink asChild>
-            <button type="button" className="max-w-40 truncate" onClick={crumb.onOpen}>
+            <button type="button" className="min-h-11 max-w-40 truncate md:min-h-8" onClick={crumb.onOpen}>
               <bdi>{crumb.label}</bdi>
             </button>
           </BreadcrumbLink>
@@ -80,15 +81,14 @@ const CrumbMenu = ({ crumbs }: { crumbs: Crumb[] }) => {
   );
 };
 
-export const SiteHeader = ({ crumbs, isLive }: SiteHeaderProps) => {
+export const SiteHeader = ({ crumbs, isLive, currentUser, onSignOut }: SiteHeaderProps) => {
   const { first, inMenu, last } = splitCrumbs(crumbs, useIsMobile());
   return (
-    <header className="flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)">
-      <div className="flex w-full items-center gap-1 px-4 lg:gap-2 lg:px-6">
-        <SidebarTrigger className="-ml-1" />
-        <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-4" />
+    <header className="flex h-(--header-height) shrink-0 items-center border-b">
+      <div className="flex w-full items-center gap-(--slag-space-3) px-(--slag-space-5)">
+        <SidebarTrigger className="-ml-(--slag-space-2) hidden size-8 md:inline-flex" />
         <Breadcrumb className="min-w-0">
-          <BreadcrumbList className="flex-nowrap text-base">
+          <BreadcrumbList className="flex-nowrap text-base text-muted-foreground">
             <CrumbSteps crumbs={first} />
             {first.length > 0 && <BreadcrumbSeparator />}
             {inMenu.length > 0 && <CrumbMenu crumbs={inMenu} />}
@@ -96,18 +96,16 @@ export const SiteHeader = ({ crumbs, isLive }: SiteHeaderProps) => {
             <CrumbSteps crumbs={last} />
           </BreadcrumbList>
         </Breadcrumb>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2 pl-2">
           <Tooltip>
             <TooltipTrigger asChild>
-              <span
-                role="status"
-                aria-label={isLive ? "Live" : "Reconnecting"}
-                className={isLive ? "size-2 rounded-full bg-green-500" : "size-2 animate-pulse rounded-full bg-muted-foreground"}
-              />
+              <span role="status" aria-label={isLive ? "Live" : "Reconnecting"} className="inline-flex">
+                {isLive ? <Block fill="done" className="text-success" /> : <Loading />}
+              </span>
             </TooltipTrigger>
             <TooltipContent>{isLive ? "Live" : "Reconnecting"}</TooltipContent>
           </Tooltip>
-          <ModeToggle />
+          <HeaderAccount currentUser={currentUser} onSignOut={onSignOut} />
         </div>
       </div>
     </header>

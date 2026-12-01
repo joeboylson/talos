@@ -47,7 +47,7 @@ export const Conversation = ({ entries, children }: { entries: SessionEntry[]; c
   return (
     <MessageScroller className="flex-1">
       <MessageScrollerViewport ref={viewport}>
-        <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-5 py-4">
+        <MessageScrollerContent className="centered-measure gap-(--slag-space-5) py-(--slag-space-5)">
           {shown.map((entry, index) => {
             const isNextTool = entry.kind === "tool" && shown[index - 1]?.kind === "tool";
             return (
@@ -66,7 +66,9 @@ export const Conversation = ({ entries, children }: { entries: SessionEntry[]; c
           {children}
         </MessageScrollerContent>
       </MessageScrollerViewport>
-      <MessageScrollerButton />
+      {/* Its own inset-s-1/2 makes no style in this build, so it isn't centered.
+          It sets a border color, but no border. */}
+      <MessageScrollerButton className="left-1/2 border" />
     </MessageScroller>
   );
 };

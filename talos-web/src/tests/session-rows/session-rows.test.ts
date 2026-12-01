@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MachineSummary } from "talos-shared";
-import { buildSessionRows, findSessionRow, removeAnsweredPrompt } from "../../session-rows";
+import { groupSessionRows, buildSessionRows, findSessionRow, removeAnsweredPrompt, type SessionRow } from "../../session-rows";
 
 const machine = (machineName: string, sessions: MachineSummary["sessions"]): MachineSummary => ({
   machineId: `${machineName}-id`,
@@ -90,4 +90,16 @@ test("buildSessionRows carries a session's open decision", () => {
   const openOutputs = [{ id: "d1", kind: "decision", fields: { question: decision.question, choices: decision.choices }, atMs: 2 }];
   const machine = { ...MACHINES[0], sessions: [{ sessionName: "pick-db", folderName: "talos", path: "/work", state: "needs-you" as const, asks: {}, openOutputs }] };
   expect(buildSessionRows([machine])[0]?.decision).toEqual(decision);
+});
+
+test("sessions are grouped with what needs the person first, and an offline machine's on their own", () => {
+  const row = (sessionName: string, state: SessionRow["state"], isMachineConnected = true) => ({ sessionName, state, isMachineConnected }) as SessionRow;
+  const groups = groupSessionRows([row("a", "idle"), row("b", "needs-you"), row("c", "starting"), row("d", "needs-you", false), row("e", "working"), row("f", "needs-you")]);
+  expect(groups.map(({ group, rows }) => [group, rows.map(({ sessionName }) => sessionName)])).toEqual([
+    ["Needs you", ["b", "f"]],
+    ["Working", ["c", "e"]],
+    ["Ready", ["a"]],
+    ["Offline", ["d"]],
+  ]);
+  expect(groupSessionRows([])).toEqual([]);
 });

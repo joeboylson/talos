@@ -1,0 +1,81 @@
+/* Joe's Slag design system: every value from its tokens.css, with "slag-" in
+ * front, since shadcn has its own --accent, --border and sizes. Its element
+ * styles are left out: they'd override shadcn's. Its dark colors
+ * are left out too: Talos has its own (globals.css). To change a value, change it there and copy it here. */
+:root {
+  /* ---- Color: Slag Light ---- */
+  --slag-surface:        #f0f0f0;
+  --slag-layer-1:        #e4e4e4;
+  --slag-layer-2:        #dcdcdc;
+  --slag-layer-3:        #d4d4d4;
+  --slag-border:         #d9d9d9;
+  --slag-fg:             #2a2a2a;
+  --slag-fg-muted:       #666666;
+  --slag-accent:         #b57614;
+  --slag-on-accent:      #1a1a1a;
+  --slag-selection:      #decbae;
+
+  --slag-red:            #9d0006;
+  --slag-green:          #6b670d;
+  --slag-yellow:         #b57614;
+  --slag-blue:           #076678;
+  --slag-magenta:        #8f3f71;
+  --slag-cyan:           #36684a;
+
+  --slag-success:        var(--slag-green);
+  --slag-warning:        #af3a03;
+  --slag-danger:         var(--slag-red);
+  --slag-info:           var(--slag-blue);
+
+  /* ---- Type: five sizes, nothing else ---- */
+  --slag-font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --slag-font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --slag-text-label:   0.8125rem;                         /* 13 */
+  --slag-text-body:    1.0625rem;                         /* 17 */
+  --slag-text-lead:    1.3125rem;                         /* 21 */
+  --slag-text-title:   clamp(1.3125rem, 3vw, 2.125rem);   /* 21 -> 34 */
+  --slag-text-display: clamp(2.125rem, 6vw, 3.4375rem);   /* 34 -> 55 */
+
+  --slag-leading-tight:  1.1;    /* display and titles */
+  --slag-leading-normal: 1.4;    /* short blocks, leads, controls */
+  --slag-leading-prose:  1.618;  /* body copy */
+
+  --slag-tracking-tight: -0.03em;  /* display and titles */
+  --slag-tracking-normal: -0.01em; /* everything else */
+  --slag-tracking-wide:  0.08em;   /* mono labels only */
+
+  --slag-weight-regular: 400;
+  --slag-weight-medium:  500;
+
+  /* ---- Space: Fibonacci pixels ---- */
+  --slag-space-1:  0.1875rem;   /*   3 */
+  --slag-space-2:  0.3125rem;   /*   5 */
+  --slag-space-3:  0.5rem;      /*   8 */
+  --slag-space-4:  0.8125rem;   /*  13 */
+  --slag-space-5:  1.3125rem;   /*  21 */
+  --slag-space-6:  2.125rem;    /*  34 */
+  --slag-space-7:  3.4375rem;   /*  55 */
+  --slag-space-8:  5.5625rem;   /*  89 */
+  --slag-space-9:  9rem;        /* 144 */
+  --slag-space-10: 14.5625rem;  /* 233 */
+
+  /* ---- Layout ---- */
+  --slag-container: 61.6875rem;  /* 987 — page frame */
+  --slag-measure:   38.125rem;   /* 610 — reading column */
+  --slag-gutter:    var(--slag-space-5);
+  --slag-section-y:    clamp(3.4375rem, 9vw, 5.5625rem);  /*  55 ->  89 */
+  --slag-section-y-lg: clamp(5.5625rem, 14vw, 9rem);      /*  89 -> 144 */
+
+  /* ---- Shape ---- */
+  --slag-radius-sm:   3px;
+  --slag-radius-md:   8px;
+  --slag-radius-lg:   13px;
+  --slag-radius-full: 999px;
+  --slag-hairline:    1px solid var(--slag-border);
+
+  /* ---- Motion ---- */
+  --slag-ease:       cubic-bezier(0.2, 0, 0, 1);
+  --slag-dur-fast:   144ms;
+  --slag-dur-normal: 233ms;
+}

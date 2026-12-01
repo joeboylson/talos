@@ -1,16 +1,18 @@
-import { MessageSquareIcon, RefreshCwIcon, RepeatIcon, SquareIcon } from "lucide-react";
+import { RefreshCwIcon, RepeatIcon, SquareIcon } from "lucide-react";
+import { useState } from "react";
 import { contextPercent, isContextHigh, isProgressOld, overallProgress, type MachineSummary } from "talos-shared";
-import { IconButton } from "@/components/icon-button";
+import { ActionMenu } from "@/components/action-menu";
+import { Block, type BlockFill } from "@/components/blocks";
 import { ProgressMeter } from "@/components/progress-report";
-import { SessionStateBadge } from "@/components/session-state-badge";
-import { SessionStatusBadge } from "@/components/session-status-badge";
-import { PageLink } from "@/components/page-link";
+import { EmptyPage, PageBody, Row, Section } from "@/components/row-list";
+import { SessionMarks } from "@/components/session-state-badge";
+import { SessionStatusNote } from "@/components/session-status-badge";
 import { StartSessionDialog, type StartControls } from "@/components/start-session-dialog";
 import { StartTroubles } from "@/components/start-troubles";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { buildLocationPath, folderLocation } from "@/hooks/use-page-path";
+import { StopSessionDialog } from "@/components/stop-session-dialog";
+import { buildLocationPath } from "@/hooks/use-page-path";
+import { buildSessionRows, groupSessionRows, type SessionGroup, type SessionRow } from "@/session-rows";
 import { unseenTrouble } from "@/session-starts";
-import { buildSessionRows, type SessionRow } from "@/session-rows";
 
 // machines: null until the first list arrives, so "No sessions" never flashes.
 type SessionsTableProps = StartControls & {
@@ -21,117 +23,115 @@ type SessionsTableProps = StartControls & {
   onAskUpdate: (sessionRow: SessionRow) => void;
 };
 
-// Where it started, as short as it can be: from its folder down, linked to
-// that place. Just the path if no folder holds it any more.
-const SessionFolder = ({ sessionRow: { folderAddress, path }, onOpenPage }: { sessionRow: SessionRow } & Pick<StartControls, "onOpenPage">) => {
-  if (!folderAddress) return <bdi title={path}>{path}</bdi>;
-  const location = folderLocation(folderAddress);
+const GROUP_MARKS: Record<SessionGroup, { fill: BlockFill; color: string }> = {
+  "Needs you": { fill: "done", color: "text-warning" },
+  Working: { fill: "doing", color: "text-info" },
+  Ready: { fill: "done", color: "text-success" },
+  Offline: { fill: "none", color: "text-muted-foreground" },
+};
+
+// Where it started, as short as it can be: from its folder down, or just its
+// path if no folder holds it any more.
+const placeOf = ({ machineName, folderAddress, path }: SessionRow): string =>
+  [machineName, ...(folderAddress ? [folderAddress.folderName, ...folderAddress.subfolderPath] : [path])].join(" / ");
+
+const ContextUse = ({ sessionRow: { context, handoffSettings } }: { sessionRow: SessionRow }) => {
+  if (!context) return null;
+  const isHigh = isContextHigh(context, handoffSettings);
   return (
-    <PageLink href={buildLocationPath(location)} onOpen={() => onOpenPage(location)} title={path} className="hover:underline">
-      <bdi>{[folderAddress.folderName, ...folderAddress.subfolderPath].join(" / ")}</bdi>
-    </PageLink>
+    // A phone shows it only once it matters.
+    <span className={`tag items-center gap-(--slag-space-2) tabular-nums ${isHigh ? "inline-flex font-medium text-warning" : "hidden md:inline-flex"}`}>
+      {contextPercent(context)}% full
+    </span>
+  );
+};
+
+type SessionItemProps = Pick<SessionsTableProps, "onOpen" | "onAskUpdate"> & { sessionRow: SessionRow; onStop: () => void };
+
+const SessionItem = ({ sessionRow, onOpen, onAskUpdate, onStop }: SessionItemProps) => {
+  const { machineName, sessionName, path, state, isMachineConnected, loop, progress, status, link, isSelfStarted } = sessionRow;
+  return (
+    <Row
+      name={sessionName}
+      href={buildLocationPath({ pageKind: "sessions", machineName, sessionName })}
+      onOpen={() => onOpen(sessionRow)}
+      marks={
+        <span className="inline-flex shrink-0 items-center gap-(--slag-space-3) text-muted-foreground">
+          {loop && !loop.hasEnded && <RepeatIcon role="img" aria-label="Loop running" className="size-3.5" />}
+          <SessionMarks link={link} isSelfStarted={isSelfStarted} />
+        </span>
+      }
+      aside={
+        <>
+          {isMachineConnected && state === "starting" && <span className="tag">Starting</span>}
+          <ContextUse sessionRow={sessionRow} />
+        </>
+      }
+      menu={
+        <ActionMenu
+          label={`${sessionName} actions`}
+          actions={[
+            { label: "Ask for an update", icon: RefreshCwIcon, isDisabled: !isMachineConnected, onChoose: () => onAskUpdate(sessionRow) },
+            { label: "Stop", icon: SquareIcon, isDisabled: !isMachineConnected, isDestructive: true, onChoose: onStop },
+          ]}
+        />
+      }
+    >
+      <bdi className="truncate text-sm text-muted-foreground" title={path}>
+        {placeOf(sessionRow)}
+      </bdi>
+      {status && <SessionStatusNote status={status} />}
+      {progress && (
+        <ProgressMeter
+          bar={overallProgress(progress.bars)}
+          label={`${sessionName} progress`}
+          className={`mt-(--slag-space-2) w-full md:max-w-[233px] ${isProgressOld(progress, loop, state) ? "opacity-50" : ""}`}
+        />
+      )}
+    </Row>
   );
 };
 
 export const SessionsTable = ({ machines, notice, onOpen, onStop, onAskUpdate, ...startControls }: SessionsTableProps) => {
   const sessionRows = buildSessionRows(machines ?? []);
+  const [stopping, setStopping] = useState<SessionRow | null>(null);
 
   return (
-    <div className="flex flex-col gap-4 px-4 lg:px-6">
+    <PageBody
+      actions={
+        <>
+          {notice && (
+            <p role="alert" className="mr-auto text-sm text-destructive">
+              {notice}
+            </p>
+          )}
+          <StartSessionDialog machines={machines ?? []} {...startControls} />
+        </>
+      }
+    >
       <StartTroubles starts={unseenTrouble(startControls.starts)} onDismiss={startControls.onForget} />
-      <div className="flex items-center justify-end gap-2">
-        {notice && <p className="mr-auto text-sm text-destructive">{notice}</p>}
-        <StartSessionDialog machines={machines ?? []} {...startControls} />
-      </div>
-      <div className="overflow-hidden rounded-lg border">
-        <Table>
-          <TableHeader className="bg-muted">
-            <TableRow>
-              <TableHead>Session</TableHead>
-              <TableHead>Machine</TableHead>
-              <TableHead>Folder</TableHead>
-              <TableHead>State</TableHead>
-              <TableHead>Context</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="w-0" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {machines !== null && sessionRows.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
-                  No sessions
-                </TableCell>
-              </TableRow>
-            )}
-            {sessionRows.map((sessionRow) => (
-              <TableRow key={`${sessionRow.machineId}:${sessionRow.sessionName}`}>
-                <TableCell className="font-medium">
-                  <button type="button" className="hover:underline" onClick={() => onOpen(sessionRow)}>
-                    {sessionRow.sessionName}
-                  </button>
-                  {sessionRow.loop && !sessionRow.loop.hasEnded && (
-                    <RepeatIcon role="img" aria-label="Loop running" className="ml-1.5 inline size-3.5 text-muted-foreground" />
-                  )}
-                  {sessionRow.progress && (
-                    <ProgressMeter
-                      bar={overallProgress(sessionRow.progress.bars)}
-                      label={`${sessionRow.sessionName} progress`}
-                      className={`mt-1.5 w-24 ${isProgressOld(sessionRow.progress, sessionRow.loop, sessionRow.state) ? "opacity-50" : ""}`}
-                    />
-                  )}
-                </TableCell>
-                <TableCell>{sessionRow.machineName}</TableCell>
-                <TableCell className="max-w-48 truncate">
-                  <SessionFolder sessionRow={sessionRow} onOpenPage={startControls.onOpenPage} />
-                </TableCell>
-                <TableCell>
-                  <SessionStateBadge
-                    state={sessionRow.state}
-                    isMachineConnected={sessionRow.isMachineConnected}
-                    link={sessionRow.link}
-                    isSelfStarted={sessionRow.isSelfStarted}
-                  />
-                </TableCell>
-                <TableCell className="text-muted-foreground tabular-nums">
-                  {sessionRow.context && (
-                    <span className="inline-flex items-center gap-1.5">
-                      {contextPercent(sessionRow.context)}%
-                      {isContextHigh(sessionRow.context, sessionRow.handoffSettings) && (
-                        <span role="img" aria-label="Getting full" className="size-2 rounded-full bg-amber-500" />
-                      )}
-                    </span>
-                  )}
-                </TableCell>
-                <TableCell className="max-w-xs">
-                  {sessionRow.status && <SessionStatusBadge status={sessionRow.status} />}
-                </TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-1">
-                    <IconButton
-                      label={`Ask ${sessionRow.sessionName} for an update`}
-                      icon={<RefreshCwIcon />}
-                      disabled={!sessionRow.isMachineConnected}
-                      onClick={() => onAskUpdate(sessionRow)}
-                    />
-                    <IconButton
-                      label={`Open ${sessionRow.sessionName}`}
-                      icon={<MessageSquareIcon />}
-                      onClick={() => onOpen(sessionRow)}
-                    />
-                    <IconButton
-                      label={`Stop ${sessionRow.sessionName}`}
-                      icon={<SquareIcon />}
-                      disabled={!sessionRow.isMachineConnected}
-                      onClick={() => onStop(sessionRow)}
-                    />
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </div>
+      {machines !== null && sessionRows.length === 0 && <EmptyPage>No sessions</EmptyPage>}
+      {groupSessionRows(sessionRows).map(({ group, rows }) => (
+        <Section key={group} title={group} count={rows.length} mark={<Block fill={GROUP_MARKS[group].fill} className={GROUP_MARKS[group].color} />}>
+          {rows.map((sessionRow) => (
+            <SessionItem
+              key={`${sessionRow.machineId}:${sessionRow.sessionName}`}
+              sessionRow={sessionRow}
+              onOpen={onOpen}
+              onAskUpdate={onAskUpdate}
+              onStop={() => setStopping(sessionRow)}
+            />
+          ))}
+        </Section>
+      ))}
+      <StopSessionDialog
+        sessionName={stopping?.sessionName ?? null}
+        onClose={() => setStopping(null)}
+        onStop={() => {
+          if (stopping) onStop(stopping);
+          setStopping(null);
+        }}
+      />
+    </PageBody>
   );
 };

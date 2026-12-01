@@ -140,7 +140,7 @@ const atPath = (page: Page, path: string) => waitUntil(() => pathOf(page) === pa
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const row = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
 const see = (page: Page, text: string) => page.getByText(text, { exact: true }).first().waitFor({ timeout: WAIT_MS });
-const focusedLabel = (page: Page) => page.evaluate("document.activeElement?.getAttribute('aria-label')");
+const focusedLabel = (page: Page) => page.evaluate("document.activeElement?.getAttribute('aria-label') ?? (document.activeElement?.matches('button') ? document.activeElement.textContent : null)");
 
 type Check = { name: string; path: string; isPhone?: boolean; run: (page: Page) => Promise<void> };
 const CHECKS: Check[] = [
@@ -149,7 +149,7 @@ const CHECKS: Check[] = [
     path: "/folders",
     run: async (page) => {
       // Anywhere on the row opens it, not only its name.
-      await page.getByRole("cell", { name: CODE_PATH }).click();
+      await page.getByText(CODE_PATH, { exact: true }).click();
       await atPath(page, "/folders/atlas/code");
       await row(page, "apps").click();
       await waitUntil(async () => (await focusedLabel(page)) === "apps", "the focus on the open folder");
@@ -191,8 +191,8 @@ const CHECKS: Check[] = [
     path: "/folders",
     isPhone,
     run: async (page: Page) => {
-      const recent = page.getByRole("list", { name: "Recent folders" });
-      await page.getByRole("table").waitFor();
+      const recent = page.getByRole("list", { name: "Recent" });
+      await page.getByRole("list", { name: "atlas" }).waitFor();
       expectEqual(await recent.count(), 0, "lists with nothing recent");
       reportFolders(FOLDERS, [
         { path: `${CODE_PATH}/apps/web`, startedAtMs: 2 },
@@ -200,7 +200,7 @@ const CHECKS: Check[] = [
       ]);
       await recent.waitFor();
       expectEqual(await recent.getByRole("link").count(), 1, "recent folders shown");
-      expectEqual((await recent.boundingBox())!.y < (await page.getByRole("table").boundingBox())!.y, true, "above the table");
+      expectEqual((await recent.boundingBox())!.y < (await page.getByRole("list", { name: "atlas" }).boundingBox())!.y, true, "above the other folders");
       await recent.getByRole("link").click();
       await atPath(page, "/folders/atlas/code/apps/web");
       reportFolders(FOLDERS);
@@ -449,7 +449,7 @@ const CHECKS: Check[] = [
     },
   },
   {
-    name: "on a phone, the folders above are in a menu, and choosing in the sidebar closes it",
+    name: "on a phone, the folders above are in a menu, and the bottom bar goes to another page",
     path: "/folders/atlas/code/apps/web",
     isPhone: true,
     run: async (page) => {
@@ -457,10 +457,8 @@ const CHECKS: Check[] = [
       await button(page, "Folders above").click();
       await page.getByRole("menuitem", { name: "apps" }).click();
       await atPath(page, "/folders/atlas/code/apps");
-      await button(page, "Toggle Sidebar").click();
-      await button(page, "Sessions").click();
+      await row(page, "Sessions").click();
       await atPath(page, "/sessions");
-      await page.getByRole("dialog").waitFor({ state: "hidden", timeout: WAIT_MS });
     },
   },
   {
@@ -818,10 +816,10 @@ const CHECKS: Check[] = [
       await page.getByRole("textbox", { name: "Message" }).fill("sent from above");
       await page.keyboard.press("Enter");
       await see(page, "sent from above");
-      await page.getByRole("status", { name: "Sending" }).waitFor();
+      await page.getByRole("status", { name: "Sending" }).waitFor({ state: "attached" });
       await waitUntil(async () => (await gapFromEnd(page)) <= 10, "the end, after sending");
       sendChat([{ kind: "prompt", entryId: "sent", position: CHAT_LENGTH + 8, text: "sent from above", imageCount: 0 }]);
-      await waitUntil(async () => (await page.getByRole("status", { name: "Sending" }).count()) === 0, "its spinner to go");
+      await waitUntil(async () => (await page.getByRole("status", { name: "Sending" }).count()) === 0, "its waiting edge to go");
       expectEqual(await page.getByText("sent from above", { exact: true }).count(), 1, "times it shows");
     },
   },
@@ -878,7 +876,7 @@ const CHECKS: Check[] = [
         await page.keyboard.press("Tab");
         order.push(await focusedLabel(page));
       }
-      expectEqual(order, ["Attach image", "Send", "Allow"], "Tab goes from the box to the buttons");
+      expectEqual(order, ["Attach image", "Send", "Deny", "Allow"], "Tab goes from the box to the buttons");
       await button(page, "Allow").click();
       machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, state: "idle" }] }));
       await button(page, "Allow").waitFor({ state: "detached" });
@@ -989,6 +987,27 @@ const CHECKS: Check[] = [
       await waitUntil(async () => (await page.getByText("the long reply").count()) === 0, "the long reply to go");
     },
   })),
+  ...[false, true].map((isPhone) => ({
+    name: `the arrow back to the latest message is whole and in the middle, and goes there${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      await openChat(page);
+      const view = (await page.locator(VIEWPORT).boundingBox())!;
+      await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+      await page.mouse.wheel(0, -1500);
+      const arrow = button(page, "Scroll to end");
+      await waitUntil(async () => (await arrow.getAttribute("data-active")) === "true", "the arrow");
+      // It slides in.
+      await Bun.sleep(500);
+      const box = (await arrow.boundingBox())!;
+      expectEqual(box.x >= view.x && box.x + box.width <= view.x + view.width, true, `inside the conversation (${JSON.stringify({ box, view })})`);
+      expectEqual(Math.abs(box.x + box.width / 2 - (view.x + view.width / 2)) <= 1, true, `in the middle (${JSON.stringify({ box, view })})`);
+      expectEqual(await arrow.evaluate((element) => (globalThis as any).getComputedStyle(element).borderTopWidth), "1px", "its border");
+      await arrow.click();
+      await waitUntil(async () => (await gapFromEnd(page)) <= 1, "the latest message");
+    },
+  })),
   {
     name: "on a touch screen, opening a session or tapping its conversation doesn't open the keyboard",
     path: "/sessions",
@@ -1073,7 +1092,7 @@ const CHECKS: Check[] = [
       report();
       await page.goto(`${SERVER}/sessions/atlas/chat`);
       const context = button(page, "Context 85%");
-      expectEqual(await context.locator(".bg-amber-500").count().then(async (count) => (await context.waitFor(), count)), 0, "warned below the limit");
+      expectEqual(await context.locator(".text-warning").count().then(async (count) => (await context.waitFor(), count)), 0, "warned below the limit");
       await context.click();
       await see(page, "850k / 1M");
       await page.keyboard.press("Enter");
@@ -1100,7 +1119,7 @@ const CHECKS: Check[] = [
       await waitUntil(() => settings.timing === "mid-task", "the timing to be saved");
       expectEqual(settings, { isAuto: true, warnPercent: 70, autoPercent: 90, timing: "mid-task" }, "settings");
       expectEqual(commands.length, 4, "changes sent");
-      await waitUntil(async () => (await context.locator(".bg-amber-500").count()) === 1, "the warning");
+      await waitUntil(async () => (await context.locator(".text-warning").count()) === 1, "the warning");
       await button(page, "Hand off").click();
       await waitUntil(() => commands.at(-1)?.type === "hand-off-session", "the handoff to be asked for");
       report({ state: "working", handoff: "writing" });
@@ -1140,7 +1159,13 @@ const CHECKS: Check[] = [
       await page.goto(`${SERVER}/sessions/atlas/chat`);
       const dialog = page.getByRole("dialog");
       const waitForClosed = () => dialog.waitFor({ state: "hidden" });
-      await button(page, "Loop").click();
+      // A phone keeps it in the menu until there's a loop.
+      await (isPhone ? button(page, "Session actions") : button(page, "Loop")).waitFor();
+      expectEqual(await button(page, "Loop").count(), isPhone ? 0 : 1, "loop buttons without a loop");
+      if (isPhone) {
+        await button(page, "Session actions").click();
+        await page.getByRole("menuitem", { name: "Loop" }).click();
+      } else await button(page, "Loop").click();
       expectEqual(await button(page, "Start loop").isDisabled(), true, "no start without a message");
       await dialog.getByLabel("Message", { exact: true }).fill("check the build");
       await dialog.getByLabel("Schedule (cron)", { exact: true }).fill("hourly");
@@ -1190,7 +1215,242 @@ const CHECKS: Check[] = [
       expectEqual(await button(page, "Save loop").isDisabled(), true, "no save without a message");
       await button(page, "Stop loop").click();
       await waitForClosed();
-      await button(page, "Loop").waitFor();
+      await button(page, "Loop, running").waitFor({ state: "detached" });
+    },
+  })),
+  ...[false, true].map((isPhone) => ({
+    name: `every session's state and actions fit the page, and stopping one asks first${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      const session = (sessionName: string, state: string) => ({
+        sessionName,
+        folderName: "code",
+        path: `${CODE_PATH}/apps/web/components`,
+        state,
+        asks: { status: { state: "answered", atMs: 1, latest: { state: "working", note: "A long note about what this session is doing right now. ".repeat(3).trim() } } },
+        openOutputs: [],
+        context: { usedTokens: 170_000, maxTokens: 200_000 },
+      });
+      machine.send(JSON.stringify({ type: "sessions", sessions: [session("a-session-name-as-long-as-they-can-get", "needs-you"), session("quick", "idle")] }));
+      const fits = async (what: string, box: { x: number; width: number } | null) =>
+        expectEqual(box !== null && box.x >= 0 && box.x + box.width <= page.viewportSize()!.width, true, `${what} on the screen (${JSON.stringify(box)})`);
+      const menu = button(page, "quick actions");
+      await menu.waitFor();
+      await fits("a session's menu", await menu.boundingBox());
+      const groups = page.getByRole("heading", { level: 2 });
+      expectEqual(await groups.allInnerTexts().then((texts) => texts.map((text) => text.replace(/\s+/g, " ").toLowerCase())), ["needs you 1", "ready 1"], "the groups, what needs you first");
+      await fits("its group", await groups.first().boundingBox());
+      expectEqual(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "no sideways scrolling");
+      if (isPhone) expectEqual((await menu.boundingBox())!.width >= 44 && (await menu.boundingBox())!.height >= 44, true, "its menu is big enough to tap");
+
+      await menu.click();
+      await page.getByRole("menuitem", { name: "Ask for an update" }).click();
+      await waitUntil(() => commands.some(({ type }) => type === "ask-for-output"), "the ask");
+      await waitUntil(async () => (await focusedLabel(page)) === "quick actions", "the focus back on the menu");
+      const stop = async () => {
+        await menu.click();
+        await page.getByRole("menuitem", { name: "Stop" }).click();
+        await page.getByRole("heading", { name: "Stop quick?" }).waitFor();
+      };
+      const stops = () => commands.filter(({ type }) => type === "stop-session").length;
+      await stop();
+      await button(page, "Cancel").click();
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      expectEqual(stops(), 0, "stops after Cancel");
+      await waitUntil(async () => (await focusedLabel(page)) === "quick actions", "the focus back after the dialog");
+      await stop();
+      await button(page, "Stop").click();
+      await waitUntil(() => stops() === 1, "one stop");
+      expectEqual(pathOf(page), "/sessions", "the address: none of that opens it");
+      await page.getByText("quick", { exact: true }).locator("xpath=ancestor::li").click({ position: { x: 150, y: 12 } });
+      await atPath(page, "/sessions/atlas/quick");
+    },
+  })),
+  ...[false, true].map((isPhone) => ({
+    name: `every main page is one tap away, and a session has the whole screen${isPhone ? " (phone)" : ""}`,
+    path: "/machines",
+    isPhone,
+    run: async (page: Page) => {
+      for (const [name, path] of [["Sessions", "/sessions"], ["Folders", "/folders"], ["Settings", "/settings"], ["Machines", "/machines"]] as const) {
+        // The page title counts as a link too, though it isn't one to click.
+        const link = page.getByRole("link", { name, exact: true }).and(page.locator("a"));
+        await link.first().waitFor();
+        expectEqual(await link.count(), 1, `links to ${name}`);
+        const box = (await link.boundingBox())!;
+        expectEqual(box.y + box.height <= page.viewportSize()!.height, true, `${name} is on the screen`);
+        if (isPhone) expectEqual(box.height >= 44 && box.width >= 44, true, `${name} is big enough to tap`);
+        await link.click();
+        await atPath(page, path);
+        await waitUntil(async () => (await link.getAttribute("aria-current")) === "page", `${name} marked as open`);
+      }
+      await page.evaluate("document.fonts.ready");
+      expectEqual(await page.evaluate('document.fonts.check("17px Geist Variable") && [...document.fonts].some((font) => font.family.includes("Geist Variable") && font.status === "loaded")'), true, "its own font loaded");
+      if (isPhone) {
+        await button(page, "Account").click();
+        await page.getByRole("menuitemradio", { name: "Dark" }).click();
+        await waitUntil(() => page.evaluate("document.documentElement.classList.contains('dark')") as Promise<boolean>, "dark colors");
+        // Each color the page can use: only a state's has any color in it, and
+        // none is still light mode's, which is Slag's.
+        const colors = (await page.evaluate(`(() => {
+          const read = () => {
+            const style = getComputedStyle(document.documentElement);
+            const names = ["background", "foreground", "card", "popover", "primary", "primary-foreground", "secondary", "muted", "muted-foreground", "accent", "border", "input", "ring", "sidebar", "sidebar-accent", "sidebar-ring", "brand", "on-brand", "selection", "destructive", "success", "warning", "info"];
+            const context = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d");
+            return names.map((name) => {
+              // On black: reading back a see-through color would change it.
+              context.fillStyle = "black";
+              context.fillRect(0, 0, 1, 1);
+              context.fillStyle = style.getPropertyValue("--" + name).trim();
+              context.fillRect(0, 0, 1, 1);
+              return [name, [...context.getImageData(0, 0, 1, 1).data].join()];
+            });
+          };
+          const dark = read();
+          document.documentElement.classList.remove("dark");
+          const light = Object.fromEntries(read());
+          document.documentElement.classList.add("dark");
+          return dark.map(([name, color]) => [name, color, light[name]]);
+        })()`)) as [string, string, string][];
+        const states = ["destructive", "success", "warning", "info"];
+        // A browser can round each part of a see-through gray a little differently.
+        const isGray = (color: string) => {
+          const parts = color.split(",").slice(0, 3).map(Number);
+          return Math.max(...parts) - Math.min(...parts) <= 2;
+        };
+        expectEqual(colors.filter(([name, color]) => !states.includes(name) && !isGray(color)), [], "colors in dark mode that aren't gray");
+        expectEqual(colors.filter(([, dark, light]) => dark === light), [], "light mode's colors left in dark mode");
+        expectEqual(await page.locator('meta[name="theme-color"]').getAttribute("content"), "#0a0a0a", "the browser bar's color");
+      }
+      await openChat(page);
+      expectEqual(await page.getByRole("navigation", { name: "Main" }).count(), 0, "bottom bars in a session");
+      const size = await page.getByText(`reply ${CHAT_LENGTH - 1}`, { exact: true }).first().evaluate((element: any) => (globalThis as any).getComputedStyle(element).fontSize);
+      expectEqual(size, "17px", "the size of what's read");
+    },
+  })),
+  {
+    name: "the logo is the same from top to bottom, with no empty edge",
+    path: "/sessions",
+    run: async (page: Page) => {
+      const logo = page.locator('[data-slot="logo"]');
+      await logo.waitFor();
+      const png = (await logo.screenshot()).toString("base64");
+      const rows = (await page.evaluate(`(async () => {
+        const image = new Image();
+        image.src = "data:image/png;base64,${png}";
+        await image.decode();
+        const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0);
+        const { data } = context.getImageData(0, 0, image.width, image.height);
+        const isInk = (x, y) => data[(y * image.width + x) * 4] < 128;
+        return Array.from({ length: image.height }, (_, y) => Array.from({ length: image.width }, (_, x) => (isInk(x, y) ? "#" : ".")).join(""));
+      })()`)) as string[];
+      expectEqual([rows.length, rows[0]!.length], [18, 30], "its size: 15 by 9 dots of 2 pixels");
+      expectEqual(rows, rows.toReversed(), "upside down");
+      expectEqual([0, 10, 20].map((start) => rows.every((row) => row.slice(start, start + 10) === [...row.slice(start, start + 10)].reverse().join(""))), [true, true, true], "each mark, back to front");
+      expectEqual([rows.some((row) => row.startsWith("#")), rows.some((row) => row.endsWith("#")), rows[0]!.includes("#"), rows.at(-1)!.includes("#")], [true, true, true, true], "ink on its left, right, top and bottom edges");
+    },
+  },
+  ...[false, true].map((isPhone) => ({
+    name: `every mark lands on whole pixels, so its dots are sharp${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      const blurred = async (where: string) => {
+        await page.locator(".block-done").first().waitFor();
+        await Bun.sleep(300);
+        const found = await page.evaluate(`[...document.querySelectorAll("span.block-none, span.block-doing, span.block-done")].map((mark) => [mark, mark.getBoundingClientRect()]).filter(([, box]) => box.width > 0 && [box.x, box.y, box.width, box.height].some((part) => Math.abs(part - Math.round(part)) > 0.01)).map(([mark, box]) => [mark.className.match(/block-\\w+/)[0], (mark.parentElement.textContent || mark.parentElement.getAttribute("aria-label")).slice(0, 24), box.x, box.y, box.width, box.height].join(" "))`);
+        expectEqual(found, [], `marks between pixels on ${where}`);
+      };
+      const session = (sessionName: string, state: string) => ({ sessionName, folderName: "code", path: `${CODE_PATH}/apps`, state, asks: {}, openOutputs: [], context: { usedTokens: 170_000, maxTokens: 200_000 }, handoffSettings: { isAuto: true, warnPercent: 60, autoPercent: 90, timing: "after-task" } });
+      const sessions = [session("asking", "needs-you"), session("chat", "working"), session("quick", "idle")];
+      machine.send(JSON.stringify({ type: "sessions", sessions }));
+      await see(page, "quick");
+      await blurred("Sessions");
+      await page.goto(`${SERVER}/machines`);
+      await see(page, "Connected");
+      await blurred("Machines");
+      sendChat([{ kind: "tool", entryId: "run", position: 0, toolName: "Bash", summary: "run", outcome: "running" }]);
+      await page.goto(`${SERVER}/sessions/atlas/chat`);
+      await page.getByRole("status", { name: "Working" }).waitFor();
+      await blurred("a session");
+      if (isPhone) return;
+      for (const width of [1281, 1366, 1439, 1723]) {
+        await page.setViewportSize({ width, height: 900 });
+        await blurred(`a session ${width} pixels wide`);
+        const middles = (await page.evaluate(`["[data-slot=input-group]", "[data-slot=sidebar-inset]"].map((name) => { const box = document.querySelector(name).getBoundingClientRect(); return box.x + box.width / 2; })`)) as number[];
+        expectEqual(Math.abs(middles[0]! - middles[1]!) <= 1, true, `still in the middle at ${width} (${middles})`);
+      }
+    },
+  })),
+  ...[false, true].map((isPhone) => ({
+    name: `after sending, only Claude's marks move, and they hold still with reduced motion${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      await openChat(page);
+      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, asks: {}, openOutputs: [] };
+      const report = (more: object) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, ...more }] }));
+      // What's moving on and on, by the element it's in.
+      const moving = () =>
+        page.evaluate(`[...new Set(document.getAnimations().filter((one) => one.playState === "running" && one.effect.getTiming().iterations === Infinity).map((one) => one.effect.target.parentElement.getAttribute("aria-label")))]`);
+      await page.getByRole("textbox", { name: "Message" }).fill("what's next?");
+      await button(page, "Send").click();
+      const bubble = page.locator('[data-slot="bubble-content"]').filter({ hasText: "what's next?" });
+      await page.getByRole("status", { name: "Sending" }).waitFor({ state: "attached" });
+      expectEqual(await bubble.locator(".block-none").count(), 1, "the waiting message's edge");
+      expectEqual(await moving(), [], "moving while it's sent");
+      const text = (await bubble.getByText("what's next?", { exact: true }).boundingBox())!;
+      const edge = (await bubble.locator(".block-none").boundingBox())!;
+      expectEqual(text.x + text.width <= edge.x, true, "the edge doesn't cover its words");
+
+      report({ state: "working", isTurnOver: false, waitingMessages: [{ id: "w1", text: "what's next?" }] });
+      await page.getByRole("status", { name: "Working" }).waitFor();
+      await button(page, "Send now").waitFor();
+      expectEqual(await moving(), ["Working"], "moving while Claude works and a message waits");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await waitUntil(async () => Bun.deepEquals(await moving(), []), "it to hold still");
+      const marks = await page.getByRole("status", { name: "Working" }).evaluate((element: any) => [...element.children].map((child: any) => ["none", "doing", "done"].find((fill) => child.classList.contains(`block-${fill}`))));
+      expectEqual(marks, ["none", "doing", "done"], "what it holds still as");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+
+      report({ state: "idle" });
+      sendChat([{ kind: "prompt", entryId: "saved", position: CHAT_LENGTH, text: "what's next?", imageCount: 0 }]);
+      await waitUntil(async () => (await bubble.locator(".block-none").count()) === 0, "the edge to go once Claude has it");
+      const styleOf = (element: any) => { const style = (globalThis as any).getComputedStyle(element); return [style.textTransform, style.fontFamily.includes("Mono")]; };
+      expectEqual(await page.getByText("Ready", { exact: true }).first().evaluate(styleOf), ["uppercase", true], "a tag");
+      expectEqual(await bubble.getByText("what's next?", { exact: true }).evaluate(styleOf), ["none", false], "what someone wrote");
+    },
+  })),
+  ...[false, true].map((isPhone) => ({
+    name: `a permission question shows the whole command and where it would run${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      await openChat(page);
+      const summary = `${"echo one-step-of-many && ".repeat(12)}rm -rf the-part-that-was-cut-off`;
+      const path = `${CODE_PATH}/apps`;
+      const report = (more: object) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ sessionName: "chat", folderName: "code", path, asks: {}, openOutputs: [], ...more }] }));
+      report({ state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "t1", tool: "Bash", summary }] });
+      const allow = button(page, "Allow");
+      await allow.waitFor();
+      const command = page.getByText(summary, { exact: true });
+      expectEqual(await command.evaluate((element: any) => element.scrollWidth <= element.clientWidth + 1 || (globalThis as any).getComputedStyle(element).display === "inline"), true, "the command isn't cut off");
+      const [box, end] = [(await command.boundingBox())!, await command.evaluate((element: any) => { const range = (globalThis as any).document.createRange(); range.selectNodeContents(element); const rect = range.getBoundingClientRect(); return { right: rect.right, height: rect.height }; })];
+      expectEqual(end.right <= page.viewportSize()!.width && end.height > 30 && box.height >= end.height - 1, true, `all its lines show (${JSON.stringify({ box, end })})`);
+      expectEqual(await page.getByText(path, { exact: true }).first().isVisible(), true, "where it would run");
+      if (isPhone) expectEqual((await page.getByText(path, { exact: true }).first().boundingBox())!.height < 30, true, "its path is on one line");
+      const [denyBox, allowBox] = [(await button(page, "Deny").boundingBox())!, (await allow.boundingBox())!];
+      if (isPhone) expectEqual([denyBox, allowBox].every(({ width, height }) => width >= 44 && height >= 44), true, "both are big enough to tap");
+      expectEqual(denyBox.x + denyBox.width <= allowBox.x || denyBox.y + denyBox.height <= allowBox.y, true, "they don't overlap");
+      await allow.click();
+      await waitUntil(() => commands.some((sent) => sent.type === "answer-permission" && sent.isAllowed), "the answer");
+      report({ state: "idle" });
+      await allow.waitFor({ state: "detached" });
+      if (!isPhone) return expectEqual(await page.getByText(path, { exact: true }).first().isVisible(), true, "the path stays");
+      await button(page, "Session actions").click();
+      expectEqual(await page.getByRole("menu").getByText(path, { exact: true }).isVisible(), true, "the path, in the menu");
     },
   })),
   ...[false, true].map((isPhone) => ({

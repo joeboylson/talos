@@ -2,10 +2,10 @@
 // terminal, as a chat, and a box to type into. Pure: what each entry and each
 // state looks like, what a typed message means, and which sent messages still
 // wait. attach-screen.ts draws it; attach.ts ties it to the session.
-import { contextPercent, formatTokens, handoffMessageLabel, isContextHigh, matchWaiting, openDecisionOf, progressPercent, readProgressReport, statusOf, textAsSaved, PROGRESS_KIND_NAME, type ProgressBar, type ProgressReport } from "talos-shared";
+import { callDetailLabel, contextPercent, formatTokens, handoffMessageLabel, isContextHigh, matchWaiting, openDecisionOf, progressPercent, readProgressReport, statusOf, textAsSaved, PROGRESS_KIND_NAME, type ProgressBar, type ProgressReport } from "talos-shared";
 import { STATUS_KIND } from "./session-outputs";
 import { showPath } from "./show-path";
-import type { AskedQuestion, QuestionAnswer, SessionEntry, SessionSummary } from "./talos-sessions";
+import type { AskedQuestion, CallDetail, QuestionAnswer, SessionEntry, SessionSummary } from "./talos-sessions";
 
 export type AttachAction =
   | { do: "send"; text: string }
@@ -102,7 +102,7 @@ export const statusParts = (session: SessionSummary, runningTool: string | null 
   const isAnswerable = decision !== null && session.isTurnOver !== false;
   const [dot, label]: [Part, string] =
     session.state === "needs-you"
-      ? [{ text: "●", color: "yellow" }, ask?.questions ? "answer, or Ctrl-C to stop" : ask ? "allow? y/n" : isAnswerable ? `answer 1-${decision.choices.length}` : "needs you"]
+      ? [{ text: "●", color: "yellow" }, ask?.questions ? "answer, or Ctrl-C to stop" : ask ? (ask.details ? "allow? y/n" : "n to deny") : isAnswerable ? `answer 1-${decision.choices.length}` : "needs you"]
       : session.state === "working"
         ? [{ text: "●", color: "blue" }, runningTool ?? "working"]
         : session.state === "starting"
@@ -118,13 +118,20 @@ export const statusParts = (session: SessionSummary, runningTool: string | null 
   ];
 };
 
-// A permission question. It stays above the message box while it waits.
-export const permissionParts = (tool: string, summary: string): Part[] => [
-  { text: "? ", color: "yellow" },
-  { text: `Allow ${tool}?`, isBold: true },
-  ...(summary ? [dim(` ${summary}`)] : []),
-  { text: " y/n", color: "yellow" },
-];
+// A permission question. It stays above the message box while it waits. What
+// the call would do can be long, so it's in the conversation, which scrolls.
+export const permissionParts = (tool: string, details: readonly CallDetail[] | null): Part[] =>
+  details
+    ? [{ text: "? ", color: "yellow" }, { text: `Allow ${tool}?`, isBold: true }, dim(" all of it is above (Page Up)"), { text: " y/n", color: "yellow" }]
+    : [{ text: "? ", color: "yellow" }, { text: tool, isBold: true }, dim(" can't all be shown, so it can't be allowed."), { text: " n to deny", color: "yellow" }];
+
+export const callBlock = (tool: string, details: readonly CallDetail[]): Block => ({
+  look: "question",
+  parts: [
+    { text: tool, isBold: true },
+    ...details.flatMap(({ name, text }): Part[] => [{ text: `\n${callDetailLabel(tool, name)}\n`, color: "yellow" }, text ? { text } : dim("empty")]),
+  ],
+});
 
 // One of Claude's own questions at a time, until each has an answer.
 export const questionParts = (questions: readonly AskedQuestion[], answered: number): Part[] => {

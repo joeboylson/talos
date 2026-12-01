@@ -44,6 +44,9 @@ docs. Use these and no others.
   or an open question waiting for its answer).
 - **link lost**: a session whose mod is gone. It keeps running and takes
   messages, but talos's tools and asks don't work in it.
+- **call details**: every part of a tool call waiting for permission, shown
+  whole to whoever may allow it. A call whose details can't all be shown can
+  only be denied.
 - **self-started turn**: a turn Claude Code starts on its own, not from a
   message: a sub-agent's, a background task's notice, a scheduled wake-up.
   It's shown as such and never taken for the person's.

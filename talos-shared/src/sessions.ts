@@ -62,8 +62,11 @@ export type SessionSummary = {
 export type LatestOutput = { id: string; fields: OutputFields; atMs: number };
 // A message waiting for the turn to be over, and the id to send it now by.
 export type WaitingMessageShown = { id: string; text: string };
-// questions: Claude asks the person these, rather than whether a tool may run.
-export type PermissionAsk = { id: string; tool: string; summary: string; questions?: AskedQuestion[] };
+// details: everything the call would do, or null if it can't all be shown, and
+// then it can't be allowed. questions: Claude asks the person these, rather
+// than whether a tool may run.
+export type CallDetail = { name: string; text: string };
+export type PermissionAsk = { id: string; tool: string; details: CallDetail[] | null; questions?: AskedQuestion[] };
 
 // A question the session asked the person while working, with the choices it
 // offered. A click answers it by its id and the choice's position; the message
@@ -197,13 +200,28 @@ const readLatestOutputs = (value: unknown): Record<string, LatestOutput> =>
     }),
   );
 
+// An edit's two parts, by what they do. Any other goes by its own name.
+export const callDetailLabel = (tool: string, name: string): string => {
+  if (tool === "Edit" && name === "old_string") return "Replace";
+  if (tool === "Edit" && name === "new_string") return "With";
+  return name;
+};
+
+const readCallDetails = (value: unknown): CallDetail[] | null => {
+  const isDetail = (detail: unknown): detail is CallDetail =>
+    typeof detail === "object" && detail !== null && typeof fieldOf(detail, "name") === "string" && typeof fieldOf(detail, "text") === "string";
+  if (!Array.isArray(value) || !value.every(isDetail)) return null;
+  const details = value.map(({ name, text }) => ({ name, text }));
+  return byteLengthOf(details) <= LIMITS.maxCallDetailsBytes ? details : null;
+};
+
 const readPermissionAsks = (value: unknown): PermissionAsk[] =>
   (Array.isArray(value) ? value.slice(0, LIMITS.maxOpenOutputs) : []).flatMap((ask: unknown) => {
     if (typeof ask !== "object" || ask === null) return [];
-    const [id, tool, summary] = ["id", "tool", "summary"].map((field) => fieldOf(ask, field));
-    const isAsk = isTextUpTo(id, LIMITS.maxIdTextLength) && isTextUpTo(tool, LIMITS.maxNameTextLength) && isTextUpTo(summary, LIMITS.maxToolSummaryLength);
+    const [id, tool] = ["id", "tool"].map((field) => fieldOf(ask, field));
+    const isAsk = isTextUpTo(id, LIMITS.maxIdTextLength) && isTextUpTo(tool, LIMITS.maxNameTextLength);
     const questions = readAskedQuestions(fieldOf(ask, "questions"));
-    return isAsk ? [{ id: id as string, tool: tool as string, summary: summary as string, ...(questions && { questions }) }] : [];
+    return isAsk ? [{ id: id as string, tool: tool as string, details: readCallDetails(fieldOf(ask, "details")), ...(questions && { questions }) }] : [];
   });
 
 const isWaitingMessage = (value: unknown): value is WaitingMessageShown =>

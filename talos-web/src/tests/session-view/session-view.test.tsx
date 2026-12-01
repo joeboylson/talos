@@ -56,7 +56,7 @@ test("messages waiting from other pages show, and this page's own show once", ()
 });
 
 test("a permission prompt shows its tool and what it would do, with Allow and Deny", () => {
-  const html = viewOf({ state: "needs-you", isPromptShowing: true, permissionAsks: [{ id: "t1", tool: "Bash", summary: "rm -rf build" }] });
+  const html = viewOf({ state: "needs-you", isPromptShowing: true, permissionAsks: [{ id: "t1", tool: "Bash", details: [{ name: "command", text: "rm -rf build" }] }] });
   expect(html).toContain("Bash");
   expect(html).toContain("rm -rf build");
   expect(html).toMatch(/>Allow<\/button>/);
@@ -92,7 +92,7 @@ test("each waiting message can be sent now while a turn runs; one still on its w
 
 test("Claude's own questions show whole, not as a permission, and stay while the machine is offline", () => {
   const questions = [{ question: "Which size?", header: "Size", options: [{ label: "Small", description: "Fits the tray" }, { label: "Large", description: "" }], multiSelect: false }];
-  const row = { state: "needs-you", isPromptShowing: true, permissionAsks: [{ id: "t1", tool: "AskUserQuestion", summary: "", questions }] } as Partial<SessionRow>;
+  const row = { state: "needs-you", isPromptShowing: true, permissionAsks: [{ id: "t1", tool: "AskUserQuestion", details: null, questions }] } as Partial<SessionRow>;
   const html = viewOf(row);
   ["Which size?", "Small", "Fits the tray", "Large", ">Answer</button>", ">Dismiss</button>"].forEach((text) => expect(html).toContain(text));
   expect(html).not.toContain(">Allow<");
@@ -122,4 +122,17 @@ test("a message that's only an image shows that it's waiting too", () => {
   const html = viewOf({ state: "idle" }, [{ text: "", imagePreviewUrls: ["blob:shelf"] }]);
   expect(html).toContain("blob:shelf");
   expect(html).toContain("block-none");
+});
+
+test("an edit shows what it replaces and with what, and an empty part says so", () => {
+  const details = [{ name: "file_path", text: "/work/a.ts" }, { name: "old_string", text: "one\n  two" }, { name: "new_string", text: "" }];
+  const html = viewOf({ state: "needs-you", isPromptShowing: true, permissionAsks: [{ id: "t1", tool: "Edit", details }] });
+  for (const shown of ["/work/a.ts", "Replace", "one\n  two", "With", "empty", "Allow"]) expect(html).toContain(shown);
+});
+
+test("a call that can't all be shown can be denied but not allowed", () => {
+  const html = viewOf({ state: "needs-you", isPromptShowing: true, permissionAsks: [{ id: "t1", tool: "Write", details: null }] });
+  expect(html).toContain("can&#x27;t be allowed");
+  expect(html).toContain("Deny</button>");
+  expect(html).not.toContain("Allow</button>");
 });

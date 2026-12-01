@@ -15,6 +15,11 @@ const LEADING_MARKS_AND_SPACES = /^[\p{M}\s]+/u;
 export const cleanLine = (text: string): string =>
   removeControlCharacters(text).replace(INVISIBLE_CHARACTERS, "").replace(/\s+/g, " ").replace(LEADING_MARKS_AND_SPACES, "").trimEnd();
 
+// Text someone decides on, shown as it is: what would hide, reorder or act on
+// it is written out, like \u{202e}. Line breaks and tabs stay.
+const HIDDEN_CHARACTERS = /(?![\n\t])[\p{DI}\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu;
+export const showHidden = (text: string): string => text.replace(HIDDEN_CHARACTERS, (character) => `\\u{${character.codePointAt(0)!.toString(16)}}`);
+
 // Shown text must say something a person can read.
 export const saysSomething = (text: string): boolean => /[\p{L}\p{N}]/u.test(text);
 

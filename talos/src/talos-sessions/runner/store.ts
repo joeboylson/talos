@@ -30,9 +30,8 @@ export type Handoff = {
 };
 
 // A permission question Claude Code put on its stream, waiting for an answer:
-// the stream's request, the tool call it's about, and a line saying what the
-// call would do.
-export type WaitingPermission = { requestId: string; toolUseId: string; tool: string; input: unknown; summary: string };
+// the stream's request, and the whole tool call it's about.
+export type WaitingPermission = { requestId: string; toolUseId: string; tool: string; input: unknown };
 
 // A session's link to its mod (see link-server.ts). The token is good for one
 // check-in, which gives the secret.

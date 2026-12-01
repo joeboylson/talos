@@ -47,6 +47,10 @@ export const LIMITS = {
   maxDecisionChoices: 4,
   maxDecisionChoiceLength: 100,
   maxToolSummaryLength: 1000,
+  // What the calls waiting for permission would do, per session: it's in the
+  // session list, so 50 sessions' worth still fits a message well. Past it, a
+  // call can't be allowed.
+  maxCallDetailsBytes: 64 * 1024,
   maxIdTextLength: 200,
   // A machine's error shown on the page, like a refused answer.
   maxMachineErrorLength: 300,

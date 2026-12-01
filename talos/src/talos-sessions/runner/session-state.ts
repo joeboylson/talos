@@ -263,6 +263,11 @@ export const answerPermission = (sessionName: string, toolUseId: unknown, isAllo
   if (!waiting) return refuse("closed", "That prompt was already answered");
   // Allowed as it is, Claude would be told the person didn't answer.
   if (isAllowed && waiting.tool === QUESTIONS_TOOL) return refuse("not-a-choice", "Claude's questions need answers");
+  // Allow runs the whole call, so whoever allows it has to have been able to
+  // see all of it. Checked here, whatever sent the answer.
+  // (The asks shown are in the same order as the calls waiting.)
+  const shown = session.summary.permissionAsks?.[session.waitingPermissions.indexOf(waiting)];
+  if (isAllowed && !shown?.details) return refuse("not-shown", "Talos can't show all of this, so it can't be allowed");
   return settlePermission(sessionName, session, waiting, isAllowed ? { allow: true, input: waiting.input } : { allow: false, message: DENIED_FROM_PAGE });
 };
 

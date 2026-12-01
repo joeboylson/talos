@@ -864,7 +864,7 @@ const CHECKS: Check[] = [
       await Bun.sleep(200);
       expectEqual(((await page.evaluate("getSelection().toString()")) as string).length > 3, true, "text stays selected");
 
-      const ask = { id: "t1", tool: "Bash", summary: "bun run migrate" };
+      const ask = { id: "t1", tool: "Bash", details: [{ name: "command", text: "bun run migrate" }] };
       const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, asks: {}, openOutputs: [] };
       await page.mouse.click(view.x + 20, view.y + view.height - 20);
       await page.getByRole("textbox", { name: "Message" }).fill("draft");
@@ -895,7 +895,7 @@ const CHECKS: Check[] = [
         { question: "Which colors?", header: "Colors", options: options("Red", "Blue"), multiSelect: true },
       ];
       const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, asks: {}, openOutputs: [] };
-      const asking = { ...session, state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "q1", tool: "AskUserQuestion", summary: "", questions }] };
+      const asking = { ...session, state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "q1", tool: "AskUserQuestion", details: null, questions }] };
       machine.send(JSON.stringify({ type: "sessions", sessions: [asking] }));
       const form = page.getByRole("form", { name: "Questions" });
       await form.waitFor();
@@ -1432,7 +1432,7 @@ const CHECKS: Check[] = [
       const summary = `${"echo one-step-of-many && ".repeat(12)}rm -rf the-part-that-was-cut-off`;
       const path = `${CODE_PATH}/apps`;
       const report = (more: object) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ sessionName: "chat", folderName: "code", path, asks: {}, openOutputs: [], ...more }] }));
-      report({ state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "t1", tool: "Bash", summary }] });
+      report({ state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "t1", tool: "Bash", details: [{ name: "command", text: summary }] }] });
       const allow = button(page, "Allow");
       await allow.waitFor();
       const command = page.getByText(summary, { exact: true });
@@ -1451,6 +1451,42 @@ const CHECKS: Check[] = [
       if (!isPhone) return expectEqual(await page.getByText(path, { exact: true }).first().isVisible(), true, "the path stays");
       await button(page, "Session actions").click();
       expectEqual(await page.getByRole("menu").getByText(path, { exact: true }).isVisible(), true, "the path, in the menu");
+    },
+  })),
+  ...[false, true].map((isPhone) => ({
+    name: `a long edit shows all it replaces and adds, with Allow after it; one that can't be shown has no Allow${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      await openChat(page);
+      const lines = (word: string) => Array.from({ length: 150 }, (_, line) => `  ${word} ${line} ${"wide".repeat(30)}`).join("\n");
+      const [before, after] = [lines("before"), `${lines("after")}\nthe very last line`];
+      const report = (more: object) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ sessionName: "chat", folderName: "code", path: CODE_PATH, asks: {}, openOutputs: [], ...more }] }));
+      const reportAsk = (details: unknown) => report({ state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "t1", tool: "Edit", details }] });
+      reportAsk([{ name: "file_path", text: "/work/a.ts" }, { name: "old_string", text: before }, { name: "new_string", text: after }]);
+      const allow = button(page, "Allow");
+      await allow.waitFor();
+      const card = page.getByRole("group", { name: "Edit", exact: true });
+      expectEqual(await card.locator("dt").allTextContents(), ["file_path", "Replace", "With"], "its parts");
+      expectEqual(await card.locator("dd").evaluateAll((parts: any[]) => parts.map((part) => part.textContent)), ["/work/a.ts", before, after], "all of each part");
+      expectEqual(await card.locator("dd").evaluateAll((parts: any[]) => parts.every((part) => part.scrollWidth <= part.clientWidth + 1 && part.scrollHeight <= part.clientHeight + 1)), true, "no part is cut off or scrolls on its own");
+      const isInView = () => allow.evaluate((element: any) => { const box = element.getBoundingClientRect(); const around = element.closest(".overflow-y-auto").getBoundingClientRect(); return box.top < around.bottom && box.bottom > around.top; });
+      expectEqual(await isInView(), false, "Allow isn't in view before the changes");
+      const lastPart = (await card.locator("dd").last().boundingBox())!;
+      expectEqual((await allow.boundingBox())!.y >= lastPart.y + lastPart.height, true, "Allow comes after all of them");
+      expectEqual(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "the page doesn't scroll sideways");
+      expectEqual(await page.getByRole("textbox").last().isVisible(), true, "the message box stays");
+      await allow.scrollIntoViewIfNeeded();
+      expectEqual(await isInView(), true, "Allow can be scrolled to");
+
+      // null: too big. undefined: a machine that doesn't send them yet.
+      for (const details of [null, undefined]) {
+        reportAsk(details);
+        await see(page, "Talos can't show all of this, so it can't be allowed.");
+        expectEqual([await allow.count(), await button(page, "Deny").count()], [0, 1], `Allow and Deny with details ${details}`);
+      }
+      await button(page, "Deny").click();
+      await waitUntil(() => commands.some((sent) => sent.type === "answer-permission" && !sent.isAllowed), "the answer");
     },
   })),
   ...[false, true].map((isPhone) => ({

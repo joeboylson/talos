@@ -112,6 +112,13 @@ const runTurnSteps = async (text: string): Promise<boolean> => {
   if (text === "go-prompt") await callTool("mcp__talos__ask_question", { question: "Which one?", choices: ["A", "B"] });
   if (text === "slow-prompt") await Bun.sleep(300);
   if (text === "prompt" || text === "go-prompt" || text === "slow-prompt") saveText((await askPermission(`perm-${++toolCount}`)).behavior === "allow" ? "APPROVED" : "REFUSED");
+  // A write of this many characters, or two of them asked about at once.
+  const big = /^prompt-big(-two)? (\d+)$/.exec(text);
+  if (big) {
+    const write = (name: string) => askPermission(`big-${name}`, "Write", { file_path: `/${name}`, content: "x".repeat(Number(big[2])) });
+    const answers = await Promise.all(big[1] ? [write("first"), write("second")] : [write("first")]);
+    saveText(answers.map(({ behavior }) => (behavior === "allow" ? "APPROVED" : "REFUSED")).join(" "));
+  }
   if (text === "questions" || text === "bad-questions") {
     const options = [{ label: "Small", description: "fits" }, { label: "Large", description: "" }];
     const input = { questions: text === "questions" ? [{ question: "Which size?", header: "Size", options, multiSelect: false }] : "none" };

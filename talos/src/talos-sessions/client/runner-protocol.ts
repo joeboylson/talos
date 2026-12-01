@@ -29,6 +29,7 @@ export const REFUSAL_CODES = [
   "already-asking",
   "closed",
   "not-a-choice",
+  "not-shown",
   "not-sendable",
   "too-many-waiting",
   "link-lost",

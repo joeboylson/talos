@@ -159,7 +159,7 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
           />
         </div>
         {/* Outside the conversation, so what waits on the person shows wherever they've scrolled. */}
-        <div className="flex max-h-[40svh] centered-measure shrink-0 flex-col gap-2 overflow-y-auto empty:hidden">
+        <div className={`flex centered-measure shrink-0 flex-col gap-2 overflow-y-auto empty:hidden ${isAsking ? "max-h-[55svh]" : "max-h-[40svh]"}`}>
           {sessionRow.permissionAsks?.map((ask) =>
             ask.questions ? (
               // Kept while offline, so what's been typed isn't lost.

@@ -59,8 +59,11 @@ export type HandoffStage = (typeof HANDOFF_STAGES)[number];
 
 // A message waiting for the turn to be over, and the id to send it now by.
 export type WaitingMessageShown = { id: string; text: string };
-// questions: Claude asks the person these, rather than whether a tool may run.
-export type PermissionAskShown = { id: string; tool: string; summary: string; questions?: AskedQuestion[] };
+// details: everything the call would do, or null if it can't all be shown, and
+// then it can't be allowed. questions: Claude asks the person these, rather
+// than whether a tool may run.
+export type CallDetail = { name: string; text: string };
+export type PermissionAskShown = { id: string; tool: string; details: CallDetail[] | null; questions?: AskedQuestion[] };
 
 // One thing in a session's conversation, read from Claude Code's saved
 // conversation as it grows: a message someone sent, text Claude wrote, or a
@@ -112,7 +115,7 @@ export const isIdentifierName = (value: unknown): value is string =>
   typeof value === "string" && value.length <= LIMITS.maxIdentifierLength && IDENTIFIER_NAME.test(value);
 
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 // A bad ask or open output is left out rather than turning down the whole list.
 // The size cap is on its fields, as the lane checks them, never its wrapper.
@@ -149,13 +152,19 @@ const readLatestOutputs = (value: unknown): Record<string, LatestOutput> =>
     }),
   );
 
+const readCallDetails = (value: unknown): CallDetail[] | null => {
+  if (!Array.isArray(value) || !value.every((detail) => isPlainObject(detail) && typeof detail.name === "string" && typeof detail.text === "string")) return null;
+  const details = value.map(({ name, text }: CallDetail) => ({ name, text }));
+  return jsonByteLength(details) <= LIMITS.maxCallDetailsBytes ? details : null;
+};
+
 const readPermissionAsks = (value: unknown): PermissionAskShown[] =>
   (Array.isArray(value) ? value.slice(0, LIMITS.maxOpenOutputs) : []).flatMap((ask: unknown) => {
     if (!isPlainObject(ask)) return [];
-    const { id, tool, summary } = ask;
-    const isAsk = isTextUpTo(id, LIMITS.maxIdTextLength) && isTextUpTo(tool, LIMITS.maxNameTextLength) && isTextUpTo(summary, LIMITS.maxToolSummaryLength);
+    const { id, tool } = ask;
+    const isAsk = isTextUpTo(id, LIMITS.maxIdTextLength) && isTextUpTo(tool, LIMITS.maxNameTextLength);
     const questions = readAskedQuestions(ask.questions);
-    return isAsk ? [{ id, tool, summary, ...(questions && { questions }) }] : [];
+    return isAsk ? [{ id, tool, details: readCallDetails(ask.details), ...(questions && { questions }) }] : [];
   });
 
 const isWaitingMessage = (value: unknown): value is WaitingMessageShown =>

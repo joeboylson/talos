@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { connectToSessions, type RunnerEvent, type SessionSummary } from "../index";
+import { connectToSessions, COPIED_LIMITS, type RunnerEvent, type SessionSummary } from "../index";
 
 // The real session runner and the fake Claude, which links as talos's mod does.
 const home = mkdtempSync(join(tmpdir(), "talos-link-"));
@@ -199,7 +199,7 @@ test("a permission prompt is listed with what it asks, and the page's Allow answ
   expect(await calls.send("asking", "prompt")).toEqual({ ok: true });
   await waitUntil(() => (summaryOf("asking")?.permissionAsks?.length ?? 0) > 0, "the prompt to be listed");
   const [ask] = summaryOf("asking")!.permissionAsks!;
-  expect(ask).toEqual({ id: expect.any(String), tool: "Bash", summary: "ls" });
+  expect(ask).toEqual({ id: expect.any(String), tool: "Bash", details: [{ name: "command", text: "ls" }] });
   expect(await calls.answerPermission("asking", ask!.id, true)).toEqual({ ok: true });
   await waitUntil(() => readFileSync(join(folder, "transcript.jsonl"), "utf8").includes("APPROVED"), "the prompt to be answered");
   await waitUntil(() => summaryOf("asking")?.permissionAsks === undefined, "the prompt to leave the list");
@@ -213,6 +213,34 @@ test("the page's Deny says no to a prompt", async () => {
   await waitUntil(() => (summaryOf("refusing")?.permissionAsks?.length ?? 0) > 0, "the prompt to be listed");
   expect(await calls.answerPermission("refusing", summaryOf("refusing")!.permissionAsks![0]!.id, false)).toEqual({ ok: true });
   await waitUntil(() => readFileSync(join(folder, "transcript.jsonl"), "utf8").includes("REFUSED"), "the prompt to be refused");
+}, 20_000);
+
+const isListed = (name: string, count: number) => (summaryOf(name)?.permissionAsks?.length ?? 0) === count;
+
+test("a call too big to show can't be allowed, whatever sends the answer, but can be denied", async () => {
+  const folder = await startIn("too-big", "too-big");
+  await waitUntil(() => stateOf("too-big") === "idle", "the session to be ready");
+  expect(await calls.send("too-big", `prompt-big ${COPIED_LIMITS.maxCallDetailsBytes}`)).toEqual({ ok: true });
+  await waitUntil(() => isListed("too-big", 1), "the call to be listed");
+  expect(summaryOf("too-big")!.permissionAsks![0]).toEqual({ id: "big-first", tool: "Write", details: null });
+  expect(await calls.answerPermission("too-big", "big-first", true)).toMatchObject({ ok: false, code: "not-shown" });
+  expect(summaryOf("too-big")!.permissionAsks).toHaveLength(1);
+  expect(await calls.answerPermission("too-big", "big-first", false)).toEqual({ ok: true });
+  await waitUntil(() => readFileSync(join(folder, "transcript.jsonl"), "utf8").includes("REFUSED"), "the call to be refused");
+}, 20_000);
+
+test("a call that doesn't fit beside another is shown, and can be allowed, once that one is answered", async () => {
+  const folder = await startIn("two-big", "two-big");
+  await waitUntil(() => stateOf("two-big") === "idle", "the session to be ready");
+  const size = Math.ceil(COPIED_LIMITS.maxCallDetailsBytes * 0.6);
+  expect(await calls.send("two-big", `prompt-big-two ${size}`)).toEqual({ ok: true });
+  await waitUntil(() => isListed("two-big", 2), "both calls to be listed");
+  expect(summaryOf("two-big")!.permissionAsks!.map(({ details }) => details?.[1]?.text.length ?? null)).toEqual([size, null]);
+  expect(await calls.answerPermission("two-big", "big-second", true)).toMatchObject({ ok: false, code: "not-shown" });
+  expect(await calls.answerPermission("two-big", "big-first", true)).toEqual({ ok: true });
+  await waitUntil(() => isListed("two-big", 1) && summaryOf("two-big")!.permissionAsks![0]!.details !== null, "the second to be shown");
+  expect(await calls.answerPermission("two-big", "big-second", true)).toEqual({ ok: true });
+  await waitUntil(() => readFileSync(join(folder, "transcript.jsonl"), "utf8").includes("APPROVED APPROVED"), "both to be allowed");
 }, 20_000);
 
 const askQuestions = async (name: string, message: string) => {

@@ -10,6 +10,8 @@ export const COPIED_LIMITS = {
   maxKeptEntryTextLength: 200_000,
   maxEntryTextLength: 20_000,
   maxToolSummaryLength: 1000,
+  // What the calls waiting for permission would do, per session.
+  maxCallDetailsBytes: 64 * 1024,
   maxIdTextLength: 200,
   maxNameTextLength: 100,
   maxImagesPerMessage: 4,

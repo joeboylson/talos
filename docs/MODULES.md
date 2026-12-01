@@ -83,7 +83,7 @@ Each block below is listed as what goes in → what comes out.
     entries in conversation order (outputs and dropped markers included),
     how full its conversation is and how far a handoff has got, the handoff
     settings, its waiting messages (each with its id), the permission questions it waits on (each with
-    its tool and what it would do, or Claude's own questions and their
+    its tool and all it would do, unless that's too big to show, or Claude's own questions and their
     options), notices like a dropped answer, and each
     waiting message given back (with the request id it was sent with) when
     an interrupt means it won't go in.
@@ -91,7 +91,8 @@ Each block below is listed as what goes in → what comes out.
     `folder-not-allowed`, `folder-missing`, `folder-unreadable`,
     `folder-slow`, `folder-busy` and `folder-failed` (the folder check's own
     reasons), `already-asking`,
-    `closed` (that question has closed, or that message isn't waiting any more), `not-a-choice`, `not-sendable` (a
+    `closed` (that question has closed, or that message isn't waiting any more), `not-a-choice`, `not-shown` (a
+    call that can't all be shown can't be allowed), `not-sendable` (a
     choice that would act as a command), `too-many-waiting` (it already has
     as many messages waiting for their turn as it takes), `link-lost` (its
     mod is gone, so asks can't work) and `no-claude-code` (the machine hasn't the

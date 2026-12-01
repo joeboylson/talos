@@ -1,5 +1,7 @@
 // Following a session's stream: each line Claude Code writes changes the
 // session (see stream/stream-lines.ts for what a line can be).
+import { describeCalls } from "../call-details";
+import { showHidden } from "../clean";
 import { COPIED_LIMITS, SESSION_LIMITS } from "../limits";
 import { QUESTIONS_TOOL, readAskedQuestions } from "../questions";
 import { readStreamLine, type StreamEvent } from "../stream/stream-lines";
@@ -13,20 +15,15 @@ import { broadcastSessions, heldSessions, updateHeldSession, type HeldSession, t
 // The control request a session's start is, answered once Claude Code is ready.
 export const START_REQUEST_ID = "talos-start";
 
-// What a tool call would do, in a line, for the page to ask about: its
-// command, its file or its address.
-const SUMMARY_FIELDS = ["command", "file_path", "path", "url", "pattern", "description", "prompt"];
-export const summaryOf = (input: unknown): string => {
-  if (typeof input !== "object" || input === null) return "";
-  const telling = SUMMARY_FIELDS.map((field) => Reflect.get(input, field)).find((value): value is string => typeof value === "string" && value.trim() !== "");
-  return (telling ?? "").replace(/\s+/g, " ").trim().slice(0, COPIED_LIMITS.maxToolSummaryLength);
-};
-
 export const showPermissionAsks = (sessionName: string, session: HeldSession, waitingPermissions: WaitingPermission[]): void => {
   const { permissionAsks: _shown, ...summary } = session.summary;
-  const permissionAsks = waitingPermissions.map(({ toolUseId, tool, summary: what, input }) => {
+  // Claude's own questions are shown as questions.
+  const calls = waitingPermissions.filter(({ tool }) => tool !== QUESTIONS_TOOL);
+  const details = describeCalls(calls);
+  const permissionAsks = waitingPermissions.map((waiting) => {
+    const { toolUseId, tool, input } = waiting;
     const questions = tool === QUESTIONS_TOOL && typeof input === "object" && input !== null ? readAskedQuestions(Reflect.get(input, "questions")) : null;
-    return { id: toolUseId, tool: tool.slice(0, COPIED_LIMITS.maxNameTextLength), summary: what, ...(questions && { questions }) };
+    return { id: toolUseId, tool: showHidden(tool).slice(0, COPIED_LIMITS.maxNameTextLength), details: details[calls.indexOf(waiting)] ?? null, ...(questions && { questions }) };
   });
   heldSessions.set(sessionName, { ...session, waitingPermissions, summary: permissionAsks.length > 0 ? { ...summary, permissionAsks } : summary });
   broadcastSessions();
@@ -73,7 +70,7 @@ const applyStreamEvent = (sessionName: string, session: HeldSession, event: Stre
   if (event.type === "turn-over") endTurn(sessionName, session, event.isError);
   if (event.type === "permission-ask") {
     const { requestId, toolUseId, tool, input } = event;
-    showPermissionAsks(sessionName, session, [...session.waitingPermissions, { requestId, toolUseId, tool, input, summary: summaryOf(input) }]);
+    showPermissionAsks(sessionName, session, [...session.waitingPermissions, { requestId, toolUseId, tool, input }]);
     setSessionState(sessionName, "needs-you", false);
   }
   if (event.type === "permission-cancel") {

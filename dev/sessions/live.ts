@@ -110,6 +110,35 @@ const permissionPrompt = async () => {
   await stopSession(name);
 };
 
+// A real edit is asked about with all it changes, and Allow makes just that change.
+const permissionEdit = async () => {
+  const name = "edit-prompt";
+  const path = makeFolder(name, { permissions: { defaultMode: "default", ask: ["Edit"] } });
+  allowFolder(name, path);
+  // Numbered, since Claude can lose count copying the same word many times.
+  const oldLine = Array.from({ length: 150 }, (_, index) => `item-${index + 1}`).join(" ");
+  await Bun.write(`${path}/note.txt`, `first\n${oldLine}\nlast\n`);
+  await startSession(name, name, path);
+  await send(name, "Read note.txt. Then use the Edit tool once, with the whole second line as old_string and exactly `new words` as new_string. Don't use any other tool to change it.");
+  const prompted = await waitFor(name, (session) => session.permissionAsks?.[0]?.tool === "Edit", 120_000);
+  const details = Object.fromEntries((prompted?.permissionAsks?.[0]?.details ?? []).map(({ name: part, text }) => [part, text]));
+  // Claude Code's own record of the call, to compare with what's shown.
+  const calls = (await savedConversation(path)).split("\n").flatMap((line): { name: string; input: Record<string, unknown> }[] => {
+    const content: unknown = line.trim() ? JSON.parse(line).message?.content : null;
+    return Array.isArray(content) ? content.filter(({ type, name: tool }) => type === "tool_use" && tool === "Edit") : [];
+  });
+  const asked = Object.fromEntries(Object.entries(calls.at(-1)?.input ?? {}).map(([part, value]) => [part, typeof value === "string" ? value : JSON.stringify(value)]));
+  check("every part of the edit Claude Code saved is shown, exactly", calls.length === 1 && Object.keys(asked).every((part) => details[part] === asked[part]), JSON.stringify({ shown: details, asked }).slice(0, 600));
+  check("an edit's question has its file", details.file_path?.endsWith("/note.txt") === true);
+  check("and all it replaces, past the old 1,000 character limit", details.old_string?.trim() === oldLine && oldLine.length > 1000, `${details.old_string?.length} of ${oldLine.length} characters`);
+  check("and all it adds", details.new_string === "new words");
+  check("nothing changed before Allow", (await Bun.file(`${path}/note.txt`).text()).includes(oldLine));
+  await answerPrompt(name, true);
+  await waitFor(name, (session) => session.state === "idle", 60_000);
+  check("Allow made the change that was shown", (await Bun.file(`${path}/note.txt`).text()) === "first\nnew words\nlast\n");
+  await stopSession(name);
+};
+
 // Claude's own questions, answered as the page does.
 const claudeQuestions = async () => {
   const name = "questions";
@@ -396,6 +425,7 @@ await runEach([
   ["normal session, asking mode", () => normalSession("ask", { permissions: { defaultMode: "default" } })],
   ["typed answer", typedAnswer],
   ["permission prompt", permissionPrompt],
+  ["permission edit", permissionEdit],
   ["Claude's questions", claudeQuestions],
   ["progress", progress],
   ["reply length", replyLength],

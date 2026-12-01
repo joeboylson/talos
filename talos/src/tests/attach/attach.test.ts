@@ -138,13 +138,32 @@ test("Ctrl+J and pasted lines stay in one message; up and down bring back what w
 
 test("a permission question stays above the box until it's answered", async () => {
   const { show, screen, type, called, sent } = await attach();
-  show({ ...IDLE, state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "tu1", tool: "Bash", summary: "rm -rf build" }] });
-  expect(await screen()).toContain("? Allow Bash? rm -rf build y/n");
+  show({ ...IDLE, state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "tu1", tool: "Bash", details: [{ name: "command", text: "rm -rf build" }] }] });
+  const asking = await screen();
+  expect(asking).toContain("? Allow Bash?");
+  expect(asking).toContain("rm -rf build");
   await type("y");
   await screen();
   expect([called, sent]).toEqual([["permission tu1 true"], []]);
   show(IDLE);
-  expect(await screen()).not.toContain("Allow Bash?");
+  const answered = await screen();
+  expect(answered).not.toContain("Allow Bash?");
+  expect(answered).not.toContain("rm -rf build");
+});
+
+test("a long call can be read from its first line to its last, and the message box stays on screen", async () => {
+  const { show, screen, mockInput } = await attach();
+  const text = Array.from({ length: 80 }, (_, line) => `step ${line};`).join("\n");
+  show({ ...IDLE, state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "tu1", tool: "Bash", details: [{ name: "command", text }] }] });
+  const seen = new Set<string>();
+  for (let page = 0; page < 30; page += 1) {
+    const shown = await screen();
+    expect(shown).toContain("Allow Bash?");
+    expect(shown).toContain("╰");
+    (shown.match(/step \d+;/g) ?? []).forEach((step) => seen.add(step));
+    mockInput.pressKey("\x1b[5~");
+  }
+  expect(seen.size).toBe(80);
 });
 
 test("a new entry doesn't move someone reading further up; sending goes back to the end", async () => {
@@ -365,7 +384,7 @@ test("only attach loads the terminal UI", async () => {
 
 const SIZES = { question: "Which size?", header: "Size", options: [{ label: "Small", description: "fits" }, { label: "Large", description: "" }], multiSelect: false };
 const COLORS = { ...SIZES, question: "Which colors?", options: [{ label: "Red", description: "" }, { label: "Blue", description: "" }], multiSelect: true };
-const asking = (id: string): SessionSummary => ({ ...IDLE, state: "needs-you", isTurnOver: false, permissionAsks: [{ id, tool: "AskUserQuestion", summary: "", questions: [SIZES, COLORS] }] });
+const asking = (id: string): SessionSummary => ({ ...IDLE, state: "needs-you", isTurnOver: false, permissionAsks: [{ id, tool: "AskUserQuestion", details: null, questions: [SIZES, COLORS] }] });
 
 test("Claude's questions are asked one at a time and answered together, by number or in your own words", async () => {
   const { show, screen, type, called, sent } = await attach();

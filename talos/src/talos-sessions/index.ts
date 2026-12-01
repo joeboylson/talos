@@ -8,6 +8,7 @@ export { isIdentifierName, mergeSessionEntries, readSessionEntries, readSessionL
 export { HANDOFF_TIMINGS, readHandoffSettings, type HandoffSettings } from "./handoff-settings";
 export type { HandoffInput, FolderCheckResult, RunnerInputs } from "./runner/inputs";
 export type { AskedQuestion, QuestionAnswer } from "./questions";
+export type { CallDetail, PermissionAskShown } from "./shapes";
 export type { ReplyLengthInput, ReplyLevel } from "./reply-length";
 export { cleanLine, saysSomething } from "./clean";
 export { PROSE, catalogProblems, type OutputKind, type TurnShape } from "./kinds";

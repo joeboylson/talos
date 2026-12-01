@@ -66,10 +66,25 @@ describe("talos-sessions' copies of talos-shared's rules", () => {
   test.each([[[asked]], [[asked, {}]], [[]], ["none"], [Array(LIMITS.maxAskedQuestions + 1).fill(asked)], [[{ ...asked, options: Array(LIMITS.maxQuestionOptions + 1).fill({ label: "A", description: "" }) }]]])(
     "the check of Claude's questions agrees on %#",
     (questions) => {
-      const list = [{ sessionName: "fix", folderName: "talos", path: "/work", state: "needs-you", permissionAsks: [{ id: "t1", tool: "AskUserQuestion", summary: "", questions }] }];
+      const list = [{ sessionName: "fix", folderName: "talos", path: "/work", state: "needs-you", permissionAsks: [{ id: "t1", tool: "AskUserQuestion", details: null, questions }] }];
       expect(readSessionList(list)?.[0]?.permissionAsks as unknown).toEqual(sharedReadSessionList(list)?.[0]?.permissionAsks);
     },
   );
+
+  const detail = { name: "command", text: "ls" };
+  test.each([
+    [[detail], [detail]],
+    [[], []],
+    [[{ ...detail, extra: 1 }], [detail]],
+    [[detail, { name: "command" }], null],
+    [[{ name: "a", text: "é".repeat(LIMITS.maxCallDetailsBytes / 2) }], null],
+    ["ls", null],
+    [undefined, null],
+  ])("the check of what a call would do agrees on %#: all of it, or none", (details, expected) => {
+    const list = [summaryOf({ state: "needs-you", permissionAsks: [{ id: "t1", tool: "Bash", summary: "ls", details }] })];
+    expect(readSessionList(list)?.[0]?.permissionAsks).toEqual([{ id: "t1", tool: "Bash", details: expected }]);
+    expect(sharedReadSessionList(list)?.[0]?.permissionAsks).toEqual([{ id: "t1", tool: "Bash", details: expected }]);
+  });
 
   const latest = { id: "p1", fields: { a: 1 }, atMs: 5 };
   test.each([[{ progress: latest }], [{ progress: { ...latest, atMs: "5" }, other: latest }], [{ progress: { ...latest, fields: { text: "x".repeat(LIMITS.maxOutputFieldsBytes) } } }], [{ progress: null }], [[latest]], ["none"], [null]])(

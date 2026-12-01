@@ -4,9 +4,9 @@
 import { createCliRenderer, type CliRenderer } from "@opentui/core";
 import { openPalette } from "./attach-palette";
 import { createAttachScreen } from "./attach-screen";
-import { entryBlock, isTurnRunning, noteBlock, pendingMessages, permissionParts, questionParts, readTyped, reportedStatus, statusParts, withoutSaved, type AttachAction, type Block, type PendingMessage, type SentMessage } from "./attach-view";
+import { callBlock, entryBlock, isTurnRunning, noteBlock, pendingMessages, permissionParts, questionParts, readTyped, reportedStatus, statusParts, withoutSaved, type AttachAction, type Block, type PendingMessage, type SentMessage } from "./attach-view";
 import { cliError } from "./cli";
-import type { QuestionAnswer, RunnerEvent, SessionEntry, SessionSummary, SessionsConnection } from "./talos-sessions";
+import type { PermissionAskShown, QuestionAnswer, RunnerEvent, SessionEntry, SessionSummary, SessionsConnection } from "./talos-sessions";
 
 type AttachedSessions = Pick<SessionsConnection, "follow" | "send" | "sendNow" | "answer" | "answerPermission" | "answerQuestions" | "interrupt">;
 
@@ -119,10 +119,22 @@ export const runAttach = async (
     isColored,
   );
 
+  // The block for the call being asked about, taken away once it's answered.
+  let shownCallId: string | null = null;
+  const showCall = (ask: PermissionAskShown | undefined) => {
+    const details = ask && !ask.questions ? ask.details : null;
+    const callId = ask && details ? `call-${ask.id}` : null;
+    if (callId === shownCallId) return;
+    if (shownCallId) screen.removeBlock(shownCallId);
+    if (ask && details && callId) screen.addBlocks([callBlock(ask.tool, details)], [callId]);
+    shownCallId = callId;
+  };
+
   const showState = () => {
     if (!session) return;
     const [ask] = session.permissionAsks ?? [];
-    screen.showAsking(ask?.questions ? questionParts(ask.questions, answeredOf(ask.id).length) : ask ? permissionParts(ask.tool, ask.summary) : []);
+    screen.showAsking(ask?.questions ? questionParts(ask.questions, answeredOf(ask.id).length) : ask ? permissionParts(ask.tool, ask.details) : []);
+    showCall(ask);
     showPending();
     const canSendNow = shownPending.some(({ id }) => id !== undefined);
     screen.showStatus(statusParts(session, [...runningTools.values()].at(-1) ?? null, canSendNow));

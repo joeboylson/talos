@@ -6,7 +6,7 @@ import type { SessionEntry, SessionSummary } from "../../talos-sessions";
 
 const session = (changes: Partial<SessionSummary> = {}): SessionSummary => ({ sessionName: "fix", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [], isTurnOver: true, ...changes });
 const decision = { id: "q1", kind: "decision", fields: { question: "Tabs or spaces?", choices: ["Tabs", "Spaces"] }, atMs: 1 };
-const asking = session({ state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "tu1", tool: "Bash", summary: "rm -rf build" }] });
+const asking = session({ state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "tu1", tool: "Bash", details: [{ name: "command", text: "rm -rf build" }] }] });
 const questioned = session({ state: "needs-you", openOutputs: [decision] });
 
 const textOf = (parts: readonly Part[]) => parts.map(({ text }) => text).join("");
@@ -59,7 +59,8 @@ describe("the status line says what it waits on", () => {
     expect(textOf(statusParts(session({ state: "working", isTurnOver: false }), "Bash bun test"))).toBe("● Bash bun test");
   });
   test("a permission question says what it's for", () => {
-    expect(textOf(permissionParts("Bash", "rm -rf build"))).toBe("? Allow Bash? rm -rf build y/n");
+    expect(textOf(permissionParts("Bash", []))).toBe("? Allow Bash? all of it is above (Page Up) y/n");
+    expect(textOf(permissionParts("Write", null))).toBe("? Write can't all be shown, so it can't be allowed. n to deny");
   });
   test("the status last reported shows as the page shows it", () => {
     expect(reportedStatus(session({ asks: { status: { state: "answered", atMs: 1, latest: { state: "done", note: "tests pass" } } } }))).toBe("status: done — tests pass");

@@ -18,7 +18,8 @@ For `talos-web` and anything else people look at.
   or in a menu, popover or dialog? Does it work on a phone? Does it make sense
   without words? What's less used goes in a `⋯` menu, with names
   (`ActionMenu`).
-- **Never cut short what someone approves.** Show all of it and where it would
+- **Never cut short what someone approves.** If it can't all be shown, it
+  can't be allowed. Show all of it, with Allow after it, and where it would
   happen, with words on the buttons. Anything that can't be undone asks first.
 - **shadcn's parts, in Slag's shapes.** Use shadcn components as they come
   (new-york), and add them with `bunx shadcn@4.23.0 add <name>` in

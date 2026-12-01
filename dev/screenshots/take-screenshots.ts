@@ -157,7 +157,31 @@ const atlas = await connectMachine(
       replyLevel: 5,
       isTurnOver: false,
       link: "linked",
-      permissionAsks: [{ id: "toolu_1", tool: "Bash", summary: "bun run migrate --apply" }],
+      permissionAsks: [{ id: "toolu_1", tool: "Bash", details: [{ name: "command", text: "bun run migrate --apply" }, { name: "description", text: "Apply the migration" }] }],
+    },
+    {
+      sessionName: "retry",
+      folderName: "talos",
+      path: "/Users/joe/code/talos",
+      state: "needs-you",
+      asks: {},
+      openOutputs: [],
+      replyLevel: 5,
+      isTurnOver: false,
+      link: "linked",
+      permissionAsks: [
+        {
+          id: "toolu_3",
+          tool: "Edit",
+          details: [
+            { name: "file_path", text: "/Users/joe/code/talos/src/retry.ts" },
+            { name: "old_string", text: "const retry = async () => {\n  await connect();\n};" },
+            { name: "new_string", text: "const retry = async () => {\n  await Bun.sleep(WAIT_MS);\n  await connect();\n};" },
+            { name: "replace_all", text: "false" },
+          ],
+        },
+        { id: "toolu_4", tool: "Write", details: null },
+      ],
     },
     {
       sessionName: "shelf",
@@ -173,7 +197,7 @@ const atlas = await connectMachine(
         {
           id: "toolu_2",
           tool: "AskUserQuestion",
-          summary: "",
+          details: null,
           questions: [
             {
               question: "How should the shelf attach?",
@@ -326,6 +350,8 @@ await takeShot({ name: "session-loop", path: "/sessions/atlas/fix-login", before
 await takeShot({ name: "session-image", path: "/sessions/atlas/cleanup", viewport: PHONE });
 await takeShot({ name: "session-permission", path: "/sessions/atlas/migrate" });
 await takeShot({ name: "session-permission-phone", path: "/sessions/atlas/migrate", viewport: PHONE });
+await takeShot({ name: "session-permission-edit", path: "/sessions/atlas/retry" });
+await takeShot({ name: "session-permission-edit-phone", path: "/sessions/atlas/retry", viewport: PHONE, dark: true });
 await takeShot({ name: "session-reply-length", path: "/sessions/atlas/levels", viewport: PHONE, before: clickButton("Reply length 5") });
 await takeShot({ name: "session-progress", path: "/sessions/atlas/levels", viewport: PHONE });
 await takeShot({ name: "session-questions", path: "/sessions/atlas/shelf", viewport: PHONE });

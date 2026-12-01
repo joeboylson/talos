@@ -4,11 +4,11 @@
 import { createCliRenderer, type CliRenderer } from "@opentui/core";
 import { openPalette } from "./attach-palette";
 import { createAttachScreen } from "./attach-screen";
-import { entryBlock, isTurnRunning, noteBlock, pendingMessages, permissionParts, readTyped, reportedStatus, statusParts, withoutSaved, type AttachAction, type Block, type PendingMessage, type SentMessage } from "./attach-view";
+import { entryBlock, isTurnRunning, noteBlock, pendingMessages, permissionParts, questionParts, readTyped, reportedStatus, statusParts, withoutSaved, type AttachAction, type Block, type PendingMessage, type SentMessage } from "./attach-view";
 import { cliError } from "./cli";
-import type { RunnerEvent, SessionEntry, SessionSummary, SessionsConnection } from "./talos-sessions";
+import type { QuestionAnswer, RunnerEvent, SessionEntry, SessionSummary, SessionsConnection } from "./talos-sessions";
 
-type AttachedSessions = Pick<SessionsConnection, "follow" | "send" | "sendNow" | "answer" | "answerPermission" | "interrupt">;
+type AttachedSessions = Pick<SessionsConnection, "follow" | "send" | "sendNow" | "answer" | "answerPermission" | "answerQuestions" | "interrupt">;
 
 // Runs until the person leaves or the session ends, and says which. Passed
 // its renderer, so a test can read the screen and press keys.
@@ -22,6 +22,8 @@ export const runAttach = async (
   let sent: readonly SentMessage[] = [];
   let shownPending: readonly PendingMessage[] = [];
   let shownStatus: string | null = null;
+  // The answers so far to the questions with this id, sent once there's one for each.
+  let answering: { id: string; answers: readonly QuestionAnswer[] } = { id: "", answers: [] };
   let isMenuOpen = false;
   // A tool shows once it has finished; until then it's the running one.
   const shownEntries = new Set<string>();
@@ -58,9 +60,24 @@ export const runAttach = async (
     const result = await sessions.sendNow(sessionName, id);
     if (!result.ok) problem(result.reason);
   };
+  const answeredOf = (id: string | undefined) => (id === answering.id ? answering.answers : []);
+  const answerQuestion = async (id: string, answer: QuestionAnswer) => {
+    const answers = [...answeredOf(id), answer];
+    answering = { id, answers };
+    showState();
+    const questions = session?.permissionAsks?.find((ask) => ask.id === id)?.questions ?? [];
+    if (answers.length < questions.length) return;
+    const result = await sessions.answerQuestions(sessionName, id, answers).catch((error: unknown) => ({ ok: false as const, reason: String(error) }));
+    if (result.ok) return;
+    problem(result.reason);
+    // Asked again from the first, since none of them got there.
+    if (answering.id === id) answering = { id: "", answers: [] };
+    showState();
+  };
   const act = async (action: AttachAction) => {
     if (action.do === "nothing") return;
     if (action.do === "send") return sendMessage(action.text);
+    if (action.do === "answer-question") return answerQuestion(action.id, action.answer);
     const result =
       action.do === "answer"
         ? await sessions.answer(sessionName, action.outputId, action.choice)
@@ -88,7 +105,7 @@ export const runAttach = async (
       onSubmit: (text) => {
         // Nothing can be sent until the session is known, so it goes back in the box.
         if (!session) return screen.giveBack(text);
-        void act(readTyped(text, session)).catch((error: unknown) => problem(String(error)));
+        void act(readTyped(text, session, answeredOf(session.permissionAsks?.[0]?.id).length)).catch((error: unknown) => problem(String(error)));
       },
       // Ctrl-C stops the running turn; with none running, it leaves, as Ctrl-D does.
       onInterrupt: () => {
@@ -105,21 +122,32 @@ export const runAttach = async (
   const showState = () => {
     if (!session) return;
     const [ask] = session.permissionAsks ?? [];
-    screen.showAsking(ask ? permissionParts(ask.tool, ask.summary) : []);
+    screen.showAsking(ask?.questions ? questionParts(ask.questions, answeredOf(ask.id).length) : ask ? permissionParts(ask.tool, ask.summary) : []);
     showPending();
     const canSendNow = shownPending.some(({ id }) => id !== undefined);
     screen.showStatus(statusParts(session, [...runningTools.values()].at(-1) ?? null, canSendNow));
   };
   const showEntries = (entries: readonly SessionEntry[]) => {
+    // Takes away a reply that a shorter one is replacing. It's forgotten too,
+    // so it's drawn again if the shorter one never comes.
+    entries.forEach((entry) => {
+      if (entry.kind !== "text" || !entry.isReplaced) return;
+      screen.removeBlock(entry.entryId);
+      shownEntries.delete(entry.entryId);
+    });
     const fresh = [...entries].sort((a, b) => a.position - b.position).filter(({ entryId }) => !shownEntries.has(entryId));
     fresh.forEach((entry) => {
       const isRunning = entry.kind === "tool" && entry.outcome === "running";
       if (isRunning) runningTools.set(entry.entryId, `${entry.toolName}${entry.summary ? ` ${entry.summary}` : ""}`);
       else runningTools.delete(entry.entryId);
-      if (!isRunning) shownEntries.add(entry.entryId);
+      if (!isRunning && !(entry.kind === "text" && entry.isReplaced)) shownEntries.add(entry.entryId);
     });
     setSent(withoutSaved(sent, fresh));
-    screen.addBlocks(fresh.map(entryBlock).filter((block): block is Block => block !== null));
+    const drawn = fresh.flatMap((entry) => {
+      const block = entryBlock(entry);
+      return block ? [{ id: entry.entryId, block }] : [];
+    });
+    screen.addBlocks(drawn.map(({ block }) => block), drawn.map(({ id }) => id));
     showState();
   };
   const takeBack = (text: string, requestId: string | undefined) => {

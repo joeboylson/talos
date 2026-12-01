@@ -11,11 +11,14 @@ import {
   type StopAnswer,
   type ToolCallAnswer,
   type ToolCheckAnswer,
+  readStopReply,
+  type PromptAnswer,
 } from "../link/link-protocol";
 import { parseJsonOrNull } from "../json";
 import { SESSION_LIMITS } from "../limits";
 import type { LinkState } from "../shapes";
 import { catalog, linkSilenceMs, log } from "./inputs";
+import { checkReply, replyInstructions } from "./reply";
 import { applyLaneEvent } from "./session-state";
 import { findKindByTool } from "../kinds";
 import { onlyToolOf, stepLane, type LaneEvent } from "../lanes/lane";
@@ -118,9 +121,17 @@ const answerToolCheck = async (session: HeldSession, request: Request): Promise<
   return Response.json((isDenied ? { deny: `Only ${onlyTool} is allowed this turn.` } : {}) satisfies ToolCheckAnswer);
 };
 
-const answerStop = (session: HeldSession): Response => {
-  const reply = applyLaneEvent(session.summary.sessionName, { type: "stop" });
-  return Response.json((reply && "block" in reply ? { block: reply.block } : {}) satisfies StopAnswer);
+const answerStop = async (session: HeldSession, request: Request): Promise<Response> => {
+  const text = readStopReply(await readBody(request));
+  const { sessionName } = session.summary;
+  const reply = applyLaneEvent(sessionName, { type: "stop" });
+  const block = reply && "block" in reply ? reply.block : checkReply(sessionName, text);
+  return Response.json((block === null ? {} : { block }) satisfies StopAnswer);
+};
+
+const answerPrompt = (session: HeldSession): Response => {
+  const context = replyInstructions(session.summary.sessionName);
+  return Response.json((context === null ? {} : { context }) satisfies PromptAnswer);
 };
 
 const answerLinkRequest = async (request: Request): Promise<Response> => {
@@ -134,7 +145,8 @@ const answerLinkRequest = async (request: Request): Promise<Response> => {
   if (request.method === "POST" && pathname === LINK_ROUTES.heartbeat) return new Response(null, { status: 204 });
   if (request.method === "POST" && pathname === LINK_ROUTES.toolCall) return answerToolCall(session, request);
   if (request.method === "POST" && pathname === LINK_ROUTES.toolCheck) return answerToolCheck(session, request);
-  if (request.method === "POST" && pathname === LINK_ROUTES.stop) return answerStop(session);
+  if (request.method === "POST" && pathname === LINK_ROUTES.stop) return answerStop(session, request);
+  if (request.method === "POST" && pathname === LINK_ROUTES.prompt) return answerPrompt(session);
   return new Response(null, { status: 404 });
 };
 

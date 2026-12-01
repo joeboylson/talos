@@ -36,7 +36,7 @@
 // prompting… it starts a turn on its own with a permission question at once.
 import { appendFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { callTalosTool, linkLikeTheMod, mayCallTool } from "./fake-mod";
+import { callTalosTool, contextForPrompt, linkLikeTheMod, mayCallTool, stopWith } from "./fake-mod";
 
 // fake-runner.ts gives the status kind this request.
 const STATUS_REQUEST = "please send status";
@@ -70,10 +70,10 @@ const endTurn = (isError = false) =>
 // Control requests it sends (permission questions) wait for their answer.
 const awaitingAnswers = new Map<string, (response: Record<string, unknown>) => void>();
 let requestCount = 0;
-const askPermission = (toolUseId: string): Promise<boolean> => {
+const askPermission = (toolUseId: string, tool = "Bash", input: object = { command: "ls" }): Promise<Record<string, unknown>> => {
   const requestId = `perm-request-${++requestCount}`;
-  emit({ type: "control_request", request_id: requestId, request: { subtype: "can_use_tool", tool_name: "Bash", tool_use_id: toolUseId, input: { command: "ls" } } });
-  return new Promise((resolve) => awaitingAnswers.set(requestId, (response) => resolve(response.behavior === "allow")));
+  emit({ type: "control_request", request_id: requestId, request: { subtype: "can_use_tool", tool_name: tool, tool_use_id: toolUseId, input } });
+  return new Promise((resolve) => awaitingAnswers.set(requestId, resolve));
 };
 
 // A call to talos's own tool is the runner's to answer; any other is denied
@@ -111,7 +111,12 @@ const runTurnSteps = async (text: string): Promise<boolean> => {
   }
   if (text === "go-prompt") await callTool("mcp__talos__ask_question", { question: "Which one?", choices: ["A", "B"] });
   if (text === "slow-prompt") await Bun.sleep(300);
-  if (text === "prompt" || text === "go-prompt" || text === "slow-prompt") saveText((await askPermission(`perm-${++toolCount}`)) ? "APPROVED" : "REFUSED");
+  if (text === "prompt" || text === "go-prompt" || text === "slow-prompt") saveText((await askPermission(`perm-${++toolCount}`)).behavior === "allow" ? "APPROVED" : "REFUSED");
+  if (text === "questions" || text === "bad-questions") {
+    const options = [{ label: "Small", description: "fits" }, { label: "Large", description: "" }];
+    const input = { questions: text === "questions" ? [{ question: "Which size?", header: "Size", options, multiSelect: false }] : "none" };
+    saveText(`GOT ${JSON.stringify(await askPermission(`perm-${++toolCount}`, "AskUserQuestion", input))}`);
+  }
   const filled = /^fill(-long)? (\d+)$/.exec(text);
   if (filled) tokens = Number(filled[2]);
   if (text === HANDOFF_REQUEST) {
@@ -146,6 +151,34 @@ const runTurnSteps = async (text: string): Promise<boolean> => {
   return text === "rate-limit";
 };
 
+// "replies 20 8": a reply of 20 words, and, each time it's sent back, the next:
+// a number of words (in a folder named waking…, a turn it starts on its own
+// follows, with the same replies), "none" for an empty one, "fail" to end the turn badly, or
+// "wait" for an interrupt. "tool-replies ..." says something and runs a tool first.
+const runReplies = async (text: string): Promise<boolean> => {
+  const [command, ...replies] = text.split(" ");
+  appendFileSync(join(process.cwd(), "context.log"), `${await contextForPrompt()}\n`);
+  if (command === "tool-replies") {
+    saveText("Looking first.");
+    emit({ type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "tool_use", id: "look", name: "Read", input: { file_path: "a.txt" } }] } });
+    emit({ type: "user", parent_tool_use_id: null, message: { content: [{ type: "tool_result", tool_use_id: "look", content: "ok" }] } });
+  }
+  for (const [index, next] of replies.entries()) {
+    if (next === "fail") return true;
+    if (next === "wait") {
+      await new Promise<void>((resolve) => (interruptTurn = resolve));
+      interruptTurn = null;
+      return true;
+    }
+    const reply = next === "none" ? "" : Array.from({ length: Number(next) }, () => `try${index + 1}`).join(" ");
+    if (reply) saveText(reply);
+    const block = await stopWith(reply);
+    if (block === null) return false;
+    emit({ type: "user", isSynthetic: true, parent_tool_use_id: null, message: { role: "user", content: [{ type: "text", text: `Stop hook feedback:\n${block}` }] } });
+  }
+  return false;
+};
+
 let isTurnRunning = false;
 let turns = Promise.resolve();
 let messagesNotStarted = 0;
@@ -164,9 +197,14 @@ const runTurn = async (text: string, content: unknown) => {
     return;
   }
   emit({ type: "user", isReplay: true, parent_tool_use_id: null, message: { role: "user", content } });
-  const isError = await runTurnSteps(text);
-  if (!isError) saveText("done");
+  const isReplies = /^(tool-)?replies /.test(text);
+  const isError = isReplies ? await runReplies(text) : await runTurnSteps(text);
+  if (!isError && !isReplies) saveText("done");
   endTurn(isError);
+  if (isReplies && isFolder("waking")) {
+    await runReplies(text);
+    endTurn();
+  }
   if (text === "wake-later") {
     saveText("a background task finished");
     await Bun.sleep(1000);
@@ -243,7 +281,7 @@ void (async () => {
 // question before it says it's ready.
 const runPromptingTurn = async () => {
   isTurnRunning = true;
-  saveText((await askPermission("perm-0")) ? "APPROVED" : "REFUSED");
+  saveText((await askPermission("perm-0")).behavior === "allow" ? "APPROVED" : "REFUSED");
   endTurn();
   isTurnRunning = false;
 };

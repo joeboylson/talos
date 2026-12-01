@@ -19,6 +19,7 @@ import {
   type MachineSummary,
   type PageToServer,
   type PlaceAnswer,
+  type RecentFolder,
   type ServerToMachine,
   type ServerToPage,
   type SessionEntry,
@@ -49,8 +50,8 @@ type MachineData = Extract<SocketData, { role: "machine" }>;
 // instead of vanishing every time its connection drops.
 // Each is null until it's reported: an empty list would look like a machine
 // whose folders were all removed.
-export type MachineReport = { folders: Folder[] | null; sessions: SessionSummary[] | null };
-const NOTHING_REPORTED: MachineReport = { folders: null, sessions: null };
+export type MachineReport = { folders: Folder[] | null; recentFolders: RecentFolder[] | null; sessions: SessionSummary[] | null };
+const NOTHING_REPORTED: MachineReport = { folders: null, recentFolders: null, sessions: null };
 
 // What a page is waiting to hear back about. An answer has to come from the
 // machine it went to, and be for what was asked.
@@ -75,6 +76,7 @@ export const buildMachineSummaries = (
         isConnected: connectedMachineIds.has(machineId),
         areFoldersReady: readyMachineIds.has(machineId),
         folders: report?.folders ?? null,
+        recentFolders: report?.recentFolders ?? null,
         sessions: report?.sessions ?? null,
       };
     })
@@ -473,6 +475,18 @@ export const createConnections = (
       return machineSocket.send(encode<ServerToMachine>({ type: "answer-permission", sessionName, toolUseId, isAllowed, ...forwarded() }));
     }
 
+    if (message.type === "answer-questions") {
+      const { sessionName, toolUseId, answers } = message;
+      log.detail(`${displayName} answered Claude's questions in session "${sessionName}" on "${machineName}"`);
+      return machineSocket.send(encode<ServerToMachine>({ type: "answer-questions", sessionName, toolUseId, answers, ...forwarded() }));
+    }
+
+    if (message.type === "set-reply-level") {
+      const { sessionName, level } = message;
+      log.event(`${displayName} set session "${sessionName}"'s reply length to ${level} on "${machineName}"`);
+      return machineSocket.send(encode<ServerToMachine>({ type: "set-reply-level", sessionName, level, ...forwarded() }));
+    }
+
     if (message.type === "interrupt-session") {
       log.event(`${displayName} interrupted session "${message.sessionName}" on "${machineName}"`);
       return machineSocket.send(encode<ServerToMachine>({ type: "interrupt-session", sessionName: message.sessionName, ...forwarded() }));
@@ -602,7 +616,7 @@ export const createConnections = (
     if (message.type === "image") return handleImageAnswer(machine, message);
     if (message.type !== "folders") return handlePlaceAnswer(machine, message);
     log.detail(`"${machine.machineName}" has ${message.folders.length} folder(s)`);
-    updateReport(machine, { folders: message.folders });
+    updateReport(machine, { folders: message.folders, recentFolders: message.recentFolders });
   };
 
   // One socket's problem stays that socket's problem: an error here would

@@ -58,7 +58,7 @@ const withoutRefusedPrompt = (state: PageState, requestId: string | undefined): 
 const withLastKnown = (incoming: readonly MachineSummary[], known: readonly MachineSummary[] | null): MachineSummary[] =>
   incoming.map((machine) => {
     const last = known?.find(({ machineId }) => machineId === machine.machineId);
-    return { ...machine, folders: machine.folders ?? last?.folders ?? null, sessions: machine.sessions ?? last?.sessions ?? null };
+    return { ...machine, folders: machine.folders ?? last?.folders ?? null, recentFolders: machine.recentFolders ?? last?.recentFolders ?? null, sessions: machine.sessions ?? last?.sessions ?? null };
   });
 
 // Images go to whatever is showing them, and are never kept here.

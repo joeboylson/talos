@@ -2,6 +2,7 @@ import type { FolderPlace, ListingProblem, StartProblem } from "./folder-place";
 import type { HandoffSettings } from "./handoff";
 import { parseJsonOrNull } from "./json";
 import type { LoopChange } from "./loops";
+import type { QuestionAnswer } from "./questions";
 import type { SentImage, SessionEntry, SessionSummary } from "./sessions";
 
 // A folder a machine allows sessions in. The name is its identifier part
@@ -9,6 +10,9 @@ import type { SentImage, SessionEntry, SessionSummary } from "./sessions";
 // allowsFiles: its file access is on, so a loop set on the page can use a file
 // in it. Only talos on that machine can turn it on; missing means off.
 export type Folder = { folderName: string; path: string; allowsFiles?: true };
+
+// A folder or subfolder a session started in, and when the latest one did.
+export type RecentFolder = { path: string; startedAtMs: number };
 
 // machine-name: the owner renamed this machine on the page.
 // rename-folder: the owner renamed one of its folders; the machine keeps its
@@ -21,6 +25,8 @@ export type Folder = { folderName: string; path: string; allowsFiles?: true };
 // save-loop starts, edits or restarts a session's loop (see loops.ts), and
 // stop-loop ends it; the session goes on.
 // answer-permission answers a permission prompt showing in its terminal.
+// answer-questions answers Claude's own questions, one answer for each.
+// set-reply-level sets how long a session's replies may be (see reply-length.ts).
 // requestId: names the page's request a command came from, so what didn't
 // happen is shown on that page only. The server makes its own for the machine.
 type Request = { requestId?: string };
@@ -54,6 +60,8 @@ export type ServerToMachine =
   | ({ type: "ask-for-output"; sessionName: string; kind: string } & Request)
   | ({ type: "answer-output"; sessionName: string; outputId: string; choice: number } & Request)
   | ({ type: "answer-permission"; sessionName: string; toolUseId: string; isAllowed: boolean } & Request)
+  | ({ type: "answer-questions"; sessionName: string; toolUseId: string; answers: QuestionAnswer[] } & Request)
+  | ({ type: "set-reply-level"; sessionName: string; level: number } & Request)
   | ({ type: "interrupt-session"; sessionName: string } & Request)
   | ({ type: "send-waiting-now"; sessionName: string; messageId: string } & Request)
   | ({ type: "hand-off-session"; sessionName: string } & Request)
@@ -72,7 +80,7 @@ export type MachineToServer =
   | ({ type: "message-returned"; sessionName: string; text: string } & Request)
   | PlaceAnswer
   | ImageAnswer
-  | { type: "folders"; folders: Folder[] }
+  | { type: "folders"; folders: Folder[]; recentFolders: RecentFolder[] }
   | { type: "sessions"; sessions: SessionSummary[] }
   | { type: "session-entries"; sessionName: string; entries: SessionEntry[] };
 
@@ -81,8 +89,8 @@ export type Settings = { allowNewPeople: boolean };
 export type RenameRequest = { name: string };
 export type MachineCheckResponse = { machineName: string };
 
-// folders and sessions are what the machine last reported, kept while it's
-// offline; null when it hasn't reported since the server started.
+// folders, recentFolders and sessions are what the machine last reported, kept
+// while it's offline; null when it hasn't reported since the server started.
 // areFoldersReady: it has reported its folders on the connection it has now, so
 // they can be listed.
 export type MachineSummary = {
@@ -91,6 +99,7 @@ export type MachineSummary = {
   isConnected: boolean;
   areFoldersReady: boolean;
   folders: Folder[] | null;
+  recentFolders: RecentFolder[] | null;
   sessions: SessionSummary[] | null;
 };
 
@@ -105,6 +114,8 @@ export type PageToServer =
   | ({ type: "ask-for-output"; machineId: string; sessionName: string; kind: string } & Request)
   | ({ type: "answer-output"; machineId: string; sessionName: string; outputId: string; choice: number } & Request)
   | ({ type: "answer-permission"; machineId: string; sessionName: string; toolUseId: string; isAllowed: boolean } & Request)
+  | ({ type: "answer-questions"; machineId: string; sessionName: string; toolUseId: string; answers: QuestionAnswer[] } & Request)
+  | ({ type: "set-reply-level"; machineId: string; sessionName: string; level: number } & Request)
   | ({ type: "interrupt-session"; machineId: string; sessionName: string } & Request)
   | ({ type: "send-waiting-now"; machineId: string; sessionName: string; messageId: string } & Request)
   | ({ type: "hand-off-session"; machineId: string; sessionName: string } & Request)

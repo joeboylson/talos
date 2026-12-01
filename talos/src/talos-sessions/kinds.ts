@@ -25,6 +25,8 @@ export type OutputKind = {
   // output is taken. Gives null once saved, or why it wasn't: the call is then
   // turned down with that. The call waits on it (SESSION_LIMITS.saveWaitMs).
   save?: (fields: Record<string, unknown>, output: { sessionName: string; outputId: string }) => Promise<string | null>;
+  // The session's summary keeps its newest one, whatever else the session does.
+  keepsLatest?: true;
   // Set for a kind talos asks for: the text sent into the session to ask.
   requestText?: string;
 };

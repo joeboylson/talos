@@ -5,10 +5,13 @@ import { buildSessionEnv, withOpenFileLimit } from "../claude/session-env";
 import { buildSessionSettings } from "../claude/session-settings";
 import { NO_LANE } from "../lanes/lane";
 import { NO_OUTPUTS, NO_PLACING } from "../lanes/outputs";
-import { checkFolder, claudeCommand, handoffInput, log, onSessionEnd, paths, startLongestWaitMs } from "./inputs";
+import { checkFolder, claudeCommand, handoffInput, log, onSessionEnd, paths, replyLengthInput, startLongestWaitMs } from "./inputs";
+import { maxRewrites } from "../reply-length";
+import { NO_REPLY } from "./reply";
 import { refuse } from "./refuse";
 
 const SESSION_EXIT_WAIT_MS = 5000;
+const SPARE_STOP_BLOCKS = 3;
 import { setSessionState } from "./session-state";
 import { START_REQUEST_ID, followErrors, followStream } from "./stream";
 import { writeLine } from "./submit";
@@ -75,6 +78,7 @@ const startHeldSession = async ({ sessionName, folderName, path }: StartSessionR
   if (runnerState.isStopping) return STOPPING();
 
   const heldId = crypto.randomUUID();
+  const replyLength = replyLengthInput();
   // The mod reads these from its env to reach the session runner; pinned in
   // --settings (below) as well as the spawn env so a project's own settings
   // can't change them.
@@ -84,6 +88,9 @@ const startHeldSession = async ({ sessionName, folderName, path }: StartSessionR
     // change anyway), and the pinned Claude Code never updates itself.
     CLAUDE_CODE_PLUGIN_DIR_WATCH: "0",
     DISABLE_AUTOUPDATER: "1",
+    // Claude Code ends a turn sent back more than 8 times in a row, which is
+    // fewer than a reply can be. The extra ones are for other hooks.
+    ...(replyLength && { CLAUDE_CODE_STOP_HOOK_BLOCK_CAP: String(maxRewrites(replyLength) + SPARE_STOP_BLOCKS) }),
   };
   // In the spawn env only: the mod unsets it once it has checked in.
   const linkToken = crypto.randomUUID();
@@ -126,7 +133,7 @@ const startHeldSession = async ({ sessionName, folderName, path }: StartSessionR
   );
 
   heldSessions.set(sessionName, {
-    summary: { sessionName, folderName, path, state: "starting", asks: {}, openOutputs: [] },
+    summary: { sessionName, folderName, path, state: "starting", asks: {}, openOutputs: [], ...(replyLength && { replyLevel: replyLength.defaultLevel }) },
     child,
     queuedMessages: [],
     entries: [],
@@ -142,6 +149,7 @@ const startHeldSession = async ({ sessionName, folderName, path }: StartSessionR
     startedAtMs: Date.now(),
     isTurnOver: false,
     isInterrupting: false,
+    reply: NO_REPLY,
     handoff: null,
     isAutoHandoffPaused: false,
     hasConversation: false,

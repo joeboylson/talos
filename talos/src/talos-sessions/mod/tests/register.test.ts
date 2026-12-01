@@ -85,7 +85,8 @@ test('the runner says at each call whether a tool may run, and whether a Stop is
   await start($)
   const check = (agentId?: string) => $.tool.check({ tool: 'Bash', input: {}, tool_use_id: 'u1', approver: 'person', ...(agentId && { agentId }) } as never)
   expect(await check()).toMatchObject({ decision: 'deny', reason: 'Only mcp__talos__send_poll is allowed this turn.' })
-  expect(await $.classic.Stop({ stop_hook_active: false } as never)).toEqual({ block: 'Call it before finishing.' })
+  expect(await $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'All done.' } as never)).toEqual({ block: 'Call it before finishing.' })
+  expect(asked.find(({ route }) => route === '/stop')?.body).toEqual({ reply: 'All done.' })
   // A sub-agent's call isn't asked about: it keeps its tools.
   expect(await check('a1')).toMatchObject({ decision: 'allow' })
   expect(asked.filter(({ route }) => route === '/tool-check')).toHaveLength(1)
@@ -104,6 +105,26 @@ test("a runner that doesn't answer leaves each call and Stop to Claude Code", as
   await start($)
   expect(await $.tool.check({ tool: 'Bash', input: {}, tool_use_id: 'u1', approver: 'person' } as never)).toMatchObject({ decision: 'allow' })
   expect(await $.classic.Stop({ stop_hook_active: false } as never)).toEqual({})
+})
+
+test('what the runner says about the reply goes beside a message once, and the message goes in unchanged without it', async ($, on) => {
+  mock.clock(on)
+  linked(on)
+  const answers: Record<string, unknown> = { '/prompt': { context: 'At most 60 words.' } }
+  runner(on, answers)
+  const submitted: { text: string; context?: readonly string[] }[] = []
+  on('prompt.submit', (_, e) => {
+    submitted.push({ text: e.text, ...(e.context && { context: e.context }) })
+    return { text: e.text }
+  })
+  await start($)
+  const submit = (text: string, context?: string[]) => $.prompt.submit({ text, wait: false, ...(context && { context }) } as never)
+  await submit('one', ['kept'])
+  answers['/prompt'] = {}
+  await submit('two')
+  answers['/prompt'] = null
+  await submit('three')
+  expect(submitted).toEqual([{ text: 'one', context: ['kept', 'At most 60 words.'] }, { text: 'two' }, { text: 'three' }])
 })
 
 // Refusing other mods (plugin.register) can't be raised from the kit; it was

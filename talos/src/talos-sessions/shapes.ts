@@ -1,3 +1,4 @@
+import { readAskedQuestions, type AskedQuestion } from "./questions";
 import { readHandoffSettings, type ContextUse, type HandoffSettings } from "./handoff-settings";
 import { COPIED_LIMITS as LIMITS } from "./limits";
 
@@ -18,6 +19,9 @@ export type AskState = (typeof ASK_STATES)[number];
 export type Ask = { state: AskState; atMs: number; latest?: Record<string, unknown> };
 // An output the session sent that waits for the person's answer.
 export type OpenOutput = { id: string; kind: string; fields: Record<string, unknown>; atMs: number };
+// The newest output of a kind that keeps it. atMs is on the wall clock, unlike
+// the others' times, so it can be shown and compared with other events.
+export type LatestOutput = { id: string; fields: Record<string, unknown>; atMs: number };
 
 // The fields are talos's kinds' own; talos's session-bridge.ts checks them.
 export type SessionSummary = {
@@ -28,6 +32,10 @@ export type SessionSummary = {
   state: SessionState;
   asks: Record<string, Ask>;
   openOutputs: OpenOutput[];
+  // How long its replies may be, if that's limited (see reply-length.ts).
+  replyLevel?: number;
+  // By kind, for the kinds that keep their newest.
+  latestOutputs?: Record<string, LatestOutput>;
   // Whether the turn is over: "needs-you" with it over is a question waiting
   // for its answer; with it running, a permission question.
   // Missing (an older sender) counts as over.
@@ -51,7 +59,8 @@ export type HandoffStage = (typeof HANDOFF_STAGES)[number];
 
 // A message waiting for the turn to be over, and the id to send it now by.
 export type WaitingMessageShown = { id: string; text: string };
-export type PermissionAskShown = { id: string; tool: string; summary: string };
+// questions: Claude asks the person these, rather than whether a tool may run.
+export type PermissionAskShown = { id: string; tool: string; summary: string; questions?: AskedQuestion[] };
 
 // One thing in a session's conversation, read from Claude Code's saved
 // conversation as it grows: a message someone sent, text Claude wrote, or a
@@ -61,7 +70,8 @@ export type ToolOutcome = (typeof TOOL_OUTCOMES)[number];
 
 export type UnnumberedEntry =
   | { kind: "prompt"; entryId: string; text: string; imageCount: number }
-  | { kind: "text"; entryId: string; text: string }
+  // isReplaced: too long, so a shorter reply is taking its place. Not shown.
+  | { kind: "text"; entryId: string; text: string; isReplaced?: true }
   | { kind: "tool"; entryId: string; toolName: string; summary: string; outcome: ToolOutcome }
   // A structured output the session sent in a normal turn, like a decision.
   | { kind: "output"; entryId: string; outputKind: string; fields: Record<string, unknown> }
@@ -130,12 +140,22 @@ const readOpenOutputs = (value: unknown): OpenOutput[] =>
     return isOutput ? [{ id, kind, fields, atMs }] : [];
   });
 
+const readLatestOutputs = (value: unknown): Record<string, LatestOutput> =>
+  Object.fromEntries(
+    Object.entries(isPlainObject(value) ? value : {}).flatMap(([kind, output]) => {
+      if (!isPlainObject(output) || !isTextUpTo(kind, LIMITS.maxNameTextLength)) return [];
+      const { id, fields, atMs } = output;
+      return isTextUpTo(id, LIMITS.maxIdTextLength) && isFields(fields) && typeof atMs === "number" ? [[kind, { id, fields, atMs }]] : [];
+    }),
+  );
+
 const readPermissionAsks = (value: unknown): PermissionAskShown[] =>
   (Array.isArray(value) ? value.slice(0, LIMITS.maxOpenOutputs) : []).flatMap((ask: unknown) => {
     if (!isPlainObject(ask)) return [];
     const { id, tool, summary } = ask;
     const isAsk = isTextUpTo(id, LIMITS.maxIdTextLength) && isTextUpTo(tool, LIMITS.maxNameTextLength) && isTextUpTo(summary, LIMITS.maxToolSummaryLength);
-    return isAsk ? [{ id, tool, summary }] : [];
+    const questions = readAskedQuestions(ask.questions);
+    return isAsk ? [{ id, tool, summary, ...(questions && { questions }) }] : [];
   });
 
 const isWaitingMessage = (value: unknown): value is WaitingMessageShown =>
@@ -169,6 +189,8 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
     const isSelfStarted = fieldOf(item as object, "isSelfStarted");
     const waitingMessages = fieldOf(item as object, "waitingMessages");
     const permissionAsks = readPermissionAsks(fieldOf(item as object, "permissionAsks"));
+    const replyLevel = fieldOf(item as object, "replyLevel");
+    const latestOutputs = readLatestOutputs(fieldOf(item as object, "latestOutputs"));
     const context = readContextUse(fieldOf(item as object, "context"));
     const handoff = fieldOf(item as object, "handoff");
     const handoffSettings = readHandoffSettings(fieldOf(item as object, "handoffSettings"));
@@ -188,6 +210,8 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
       ...(isSelfStarted === true && { isSelfStarted }),
       ...(isWaitingList && waitingMessages.length > 0 && { waitingMessages: waitingMessages.map(({ id, text }: WaitingMessageShown) => ({ id, text })) }),
       ...(permissionAsks.length > 0 && { permissionAsks }),
+      ...(Number.isSafeInteger(replyLevel) && Number(replyLevel) >= 1 && { replyLevel: Number(replyLevel) }),
+      ...(Object.keys(latestOutputs).length > 0 && { latestOutputs }),
       ...(context && { context }),
       ...(isOneOf(HANDOFF_STAGES, handoff) && { handoff }),
       ...(handoffSettings && { handoffSettings }),
@@ -222,7 +246,7 @@ const readUnnumberedEntry = (item: object): UnnumberedEntry | null => {
   }
   if (kind === "text") {
     const text = fieldOf(item, "text");
-    return isTextUpTo(text, LIMITS.maxEntryTextLength) ? { kind, entryId, text } : null;
+    return isTextUpTo(text, LIMITS.maxEntryTextLength) ? { kind, entryId, text, ...(fieldOf(item, "isReplaced") === true && { isReplaced: true as const }) } : null;
   }
   if (kind === "tool") {
     const toolName = fieldOf(item, "toolName");

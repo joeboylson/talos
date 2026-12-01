@@ -12,9 +12,10 @@ export const CREDENTIALS_FILE = join(CREDENTIALS_FOLDER, "credentials.json");
 // Copies of the images sessions showed, by session, until each one ends.
 export const IMAGES_FOLDER = join(TALOS_FOLDER, "images");
 export const FOLDERS_FILE = join(CREDENTIALS_FOLDER, "folders.json");
-// Held during each change to the folder list. Not the old lock's name
-// (folders.json.lock), whose leftover file holds text SQLite can't open. A
-// change waits this long for another, then gives up.
+export const RECENT_FOLDERS_FILE = join(CREDENTIALS_FOLDER, "recent-folders.json");
+// Held during each change to the folder list or the recent folders. Not the
+// old lock's name (folders.json.lock), whose leftover file holds text SQLite
+// can't open. A change waits this long for another, then gives up.
 export const FOLDERS_LOCK_FILE = join(CREDENTIALS_FOLDER, "folders.lock");
 export const FOLDERS_LOCK_WAIT_MS = 3000;
 export const FOLDERS_LOCK_TRY_EVERY_MS = 20;
@@ -29,8 +30,8 @@ export const WAITING_PAIRING_FILE = join(CREDENTIALS_FOLDER, "pairing.json");
 export const RETRY_LONGEST_WAIT_MS = 30_000;
 export const PAIRING_BUSY_WAIT_MS = 60_000;
 
-// How often a running talos checks the folders file for a change made by
-// another talos command.
+// How often a running talos checks the folders and recent folders files for a
+// change made by another talos command.
 export const FOLDERS_CHECK_MS = 1000;
 
 // Only this user can read the file: it holds the machine's key.

@@ -12,7 +12,7 @@ export type SharedRunnerEvent =
 
 // The module's summary is the shared one's general shape; its kinds' fields are
 // checked where they're read (talos-shared's statusOf and openDecisionOf).
-const toSharedSummary = ({ sessionName, folderName, path, state, asks, openOutputs, isTurnOver, link, isSelfStarted, waitingMessages, permissionAsks, context, handoff, handoffSettings }: RunnerSummary): SessionSummary => ({
+const toSharedSummary = ({ sessionName, folderName, path, state, asks, openOutputs, isTurnOver, link, isSelfStarted, waitingMessages, permissionAsks, latestOutputs, replyLevel, context, handoff, handoffSettings }: RunnerSummary): SessionSummary => ({
   sessionName,
   folderName,
   path,
@@ -24,6 +24,8 @@ const toSharedSummary = ({ sessionName, folderName, path, state, asks, openOutpu
   ...(isSelfStarted && { isSelfStarted }),
   ...(waitingMessages && { waitingMessages }),
   ...(permissionAsks && { permissionAsks }),
+  ...(latestOutputs && { latestOutputs }),
+  ...(replyLevel && { replyLevel }),
   ...(context && { context }),
   ...(handoff && { handoff }),
   ...(handoffSettings && { handoffSettings }),

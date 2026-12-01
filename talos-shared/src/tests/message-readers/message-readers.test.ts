@@ -180,9 +180,17 @@ describe("every reader turns down empty or out-of-range values", () => {
     expect(readPageToServer(message) as unknown).toEqual(message);
   });
 
-  test.each([[{ type: "pong", id: "p1" }], [{ type: "folders", folders: [{ folderName: "talos", path: "/x" }] }]])("keeps a good machine message %#", (message) => {
+  test.each([[{ type: "pong", id: "p1" }], [{ type: "folders", folders: [{ folderName: "talos", path: "/x" }], recentFolders: [{ path: "/x/web", startedAtMs: 1 }] }]])("keeps a good machine message %#", (message) => {
     expect(readMachineToServer(message) as unknown).toEqual(message);
   });
+});
+
+test("a recent folder that can't be read is left out, and the folders still come", () => {
+  const folders = [{ folderName: "talos", path: "/x" }];
+  const good = { path: "/x/web", startedAtMs: 1 };
+  const bad = [null, { path: 1, startedAtMs: 1 }, { path: "/x", startedAtMs: "1" }, { path: "x".repeat(LIMITS.maxPathLength + 1), startedAtMs: 1 }];
+  expect(readMachineToServer({ type: "folders", folders, recentFolders: [...bad, good, good] }) as unknown).toEqual({ type: "folders", folders, recentFolders: [good] });
+  expect(readMachineToServer({ type: "folders", folders }) as unknown).toEqual({ type: "folders", folders, recentFolders: [] });
 });
 
 test("a request's id travels with its command and its error, and anything else is left off", () => {
@@ -206,4 +214,39 @@ describe("a returned message from a machine", () => {
   ])("drops %s", (_name, message) => {
     expect(readMachineToServer(message)).toBeNull();
   });
+});
+
+describe("answers to Claude's questions", () => {
+  const answer = { type: "answer-questions", machineId: "m1", sessionName: "fix", toolUseId: "t1", answers: [{ choices: [1] }, { choices: [], text: "12 mm" }] };
+
+  test("travel whole, with their request's id", () => {
+    expect(readPageToServer({ ...answer, requestId: "r1" }) as unknown).toEqual({ ...answer, requestId: "r1" });
+    const { machineId: _left, ...forMachine } = answer;
+    expect(readServerToMachine({ ...forMachine, requestId: "r1" }) as unknown).toEqual({ ...forMachine, requestId: "r1" });
+  });
+
+  test.each([
+    ["none", []],
+    ["too many", Array(LIMITS.maxAskedQuestions + 1).fill({ choices: [0] })],
+    ["no choices", [{ text: "x" }]],
+    ["a choice past the most", [{ choices: [LIMITS.maxQuestionOptions] }]],
+    ["a choice that isn't a number", [{ choices: ["0"] }]],
+    ["words that are too long", [{ choices: [], text: "x".repeat(LIMITS.maxOwnAnswerLength + 1) }]],
+  ])("are dropped if they're wrong: %s", (_name, answers) => {
+    expect(readPageToServer({ ...answer, answers })).toBeNull();
+  });
+});
+
+test.each([
+  [1, true],
+  [10, true],
+  [0, false],
+  [11, false],
+  [2.5, false],
+  ["3", false],
+  [undefined, false],
+])("a reply length of %p: allowed is %p", (level, isAllowed) => {
+  const { machineId, ...command } = { type: "set-reply-level", machineId: "m1", sessionName: "fix", level };
+  expect(readPageToServer({ machineId, ...command }) as unknown).toEqual(isAllowed ? { machineId, ...command } : null);
+  expect(readServerToMachine(command) as unknown).toEqual(isAllowed ? command : null);
 });

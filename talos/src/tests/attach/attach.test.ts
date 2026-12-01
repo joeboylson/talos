@@ -40,6 +40,7 @@ const attach = async (colors: Colors = { defaultForeground: null, defaultBackgro
     sendNow: async (_name: string, id: string) => (called.push(`send now ${id}`), id === "gone" ? { ok: false as const, code: "closed" as const, reason: "That message isn't waiting any more" } : { ok: true as const }),
     answer: async (_name: string, outputId: string, choice: number) => (called.push(`answer ${outputId} ${choice}`), { ok: true as const }),
     answerPermission: async (_name: string, id: string, isAllowed: boolean) => (called.push(`permission ${id} ${isAllowed}`), { ok: true as const }),
+    answerQuestions: async (_name: string, id: string, answers: unknown) => (called.push(`questions ${id} ${JSON.stringify(answers)}`), id === "gone" ? { ok: false as const, code: "closed" as const, reason: "Those questions were already answered" } : { ok: true as const }),
     interrupt: async () => (called.push("interrupt"), { ok: true as const }),
   };
   const ended = runAttach(setup.renderer, sessions as unknown as Parameters<typeof runAttach>[1], "fix", { isColored: true, openMenu: async () => null });
@@ -360,4 +361,45 @@ test("only attach loads the terminal UI", async () => {
     console.log(Object.keys(require.cache).some((path) => path.includes("@opentui")));`;
   const child = Bun.spawn([process.execPath, "-e", isLoaded], { stdout: "pipe", stderr: "pipe" });
   expect((await new Response(child.stdout).text()).trim()).toBe("false");
+});
+
+const SIZES = { question: "Which size?", header: "Size", options: [{ label: "Small", description: "fits" }, { label: "Large", description: "" }], multiSelect: false };
+const COLORS = { ...SIZES, question: "Which colors?", options: [{ label: "Red", description: "" }, { label: "Blue", description: "" }], multiSelect: true };
+const asking = (id: string): SessionSummary => ({ ...IDLE, state: "needs-you", isTurnOver: false, permissionAsks: [{ id, tool: "AskUserQuestion", summary: "", questions: [SIZES, COLORS] }] });
+
+test("Claude's questions are asked one at a time and answered together, by number or in your own words", async () => {
+  const { show, screen, type, called, sent } = await attach();
+  show(asking("q1"));
+  const first = await screen();
+  ["Which size? (1 of 2)", "1 Small fits", "2 Large"].forEach((text) => expect(first).toContain(text));
+  expect(first).not.toContain("Which colors?");
+  // There's no option 5, so it's the answer itself. "y" would be too.
+  await type("5");
+  expect(await screen()).toContain("Which colors? (2 of 2)");
+  expect(called).toEqual([]);
+  await type("2, 1");
+  expect(await screen()).not.toContain("Which colors?");
+  expect([called, sent]).toEqual([['questions q1 [{"choices":[],"text":"5"},{"choices":[1,0]}]'], []]);
+});
+
+test("answers that don't get there are asked for again from the first question", async () => {
+  const { show, screen, type } = await attach();
+  show(asking("gone"));
+  await type("1");
+  await screen();
+  await type("1");
+  const shown = await screen();
+  expect(shown).toContain("Those questions were already answered");
+  expect(shown).toContain("Which size? (1 of 2)");
+});
+
+test("a reply a shorter one replaces goes away, and comes back if none does", async () => {
+  const { addEntries, screen } = await attach();
+  const long = reply(0, "The long reply");
+  addEntries(long);
+  expect(await screen()).toContain("The long reply");
+  addEntries({ ...long, isReplaced: true } as SessionEntry);
+  expect(await screen()).not.toContain("The long reply");
+  addEntries(long);
+  expect((await screen()).split("The long reply")).toHaveLength(2);
 });

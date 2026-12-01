@@ -1,8 +1,9 @@
 // talos's mod: checks in with the session runner when the session starts,
 // gives the session talos's tools, and asks the runner about each tool call
-// and each Stop. Everything else talos needs comes on Claude Code's own
-// stream. See talos-sessions/link/link-protocol.ts for the other side; the
-// names here are copies of its.
+// and each Stop, and what to tell the session with each message. Everything
+// else talos needs comes on Claude Code's own stream. See
+// talos-sessions/link/link-protocol.ts for the other side; the names here are
+// copies of its.
 import type { EngineInterface, Register } from 'claude-code'
 
 const ROUTES = {
@@ -11,6 +12,7 @@ const ROUTES = {
   toolCall: 'http://talos/tool-call',
   toolCheck: 'http://talos/tool-check',
   stop: 'http://talos/stop',
+  prompt: 'http://talos/prompt',
 }
 // The runner counts a mod it hasn't heard from in a while as gone: a hook
 // stuck in a loop leaves the mod dead while the session runs on.
@@ -93,9 +95,17 @@ export const register: Register = on => {
   // A call to talos's own tool is the runner's to allow, and one that can't be
   // checked doesn't run.
   on('tool.call', { tool: /^mcp__talos__/ }, ($, e) => answerTalosTool($, e as Record<string, unknown>)).catch(() => ({ deny: NOT_RECORDED }))
-  // An asked-for turn that ends unanswered is sent back once to answer.
+  // What the session is told about its reply goes beside each message, where
+  // the person never sees it. askRunner never fails, and nothing here may run
+  // next a second time: the message would go in twice.
+  on('prompt.submit', async ($, e, next) => {
+    const answer = await askRunner($, ROUTES.prompt, {})
+    return next(typeof answer?.context === 'string' && answer.context ? { ...e, context: [...(e.context ?? []), answer.context] } : e)
+  })
+  // An asked-for turn that ends unanswered is sent back once to answer, and a
+  // reply that's too long to be rewritten.
   on('classic.Stop', async ($, e, next) => {
-    const answer = await askRunner($, ROUTES.stop, {})
+    const answer = await askRunner($, ROUTES.stop, { reply: e.last_assistant_message })
     return typeof answer?.block === 'string' ? { block: answer.block } : next(e)
   }).catch(($, e, next) => next(e))
   // No other mod's code runs in a talos session: any hook of another mod hears

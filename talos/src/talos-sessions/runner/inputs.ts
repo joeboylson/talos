@@ -4,6 +4,7 @@ import { CLAUDE_COMMAND, homePaths, type HomePaths } from "../constants";
 import type { FolderRefusalCode } from "../client/runner-protocol";
 import type { Catalog, OutputKind, TurnShape } from "../kinds";
 import { SESSION_LIMITS } from "../limits";
+import type { ReplyLengthInput } from "../reply-length";
 
 export type SessionsLogger = {
   event: (message: string) => void;
@@ -39,6 +40,8 @@ export type RunnerInputs = {
   // How sessions hand off; without it they don't, and Claude Code compacts a
   // full conversation as usual.
   handoff?: HandoffInput;
+  // How long sessions' replies may be; without it they can be any length.
+  replyLength?: ReplyLengthInput;
   // A session ended, so what its kinds saved can go. Its name may be used again
   // once this returns.
   onSessionEnd?: (sessionName: string) => void;
@@ -79,6 +82,8 @@ export const startLongestWaitMs = (): number => given.startLongestWaitMs ?? SESS
 export const linkSilenceMs = (): number => given.linkSilenceMs ?? SESSION_LIMITS.linkSilenceMs;
 
 export const handoffInput = (): HandoffInput | undefined => given.handoff;
+
+export const replyLengthInput = (): ReplyLengthInput | undefined => given.replyLength;
 
 export const onSessionEnd = (sessionName: string): void => given.onSessionEnd?.(sessionName);
 

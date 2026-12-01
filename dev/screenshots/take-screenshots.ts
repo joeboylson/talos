@@ -81,6 +81,7 @@ const atlas = await connectMachine(
       context: { usedTokens: 212_000, maxTokens: 1_000_000 },
       handoffSettings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" },
       openOutputs: [],
+      replyLevel: 5,
       loop: {
         message: { text: "Check the build, and fix it if it's broken" },
         schedule: "0 * * * *",
@@ -103,11 +104,42 @@ const atlas = await connectMachine(
       state: "working",
       asks: { status: { state: "answered", atMs: 1, latest: { state: "working", note: "Laying out the hero section." } } },
       openOutputs: [],
+      replyLevel: 5,
       link: "linked",
       isSelfStarted: true,
       waitingMessages: [{ id: "w1", text: "Use the blue from the logo for the buttons" }],
       context: { usedTokens: 684_000, maxTokens: 1_000_000 },
       handoffSettings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" },
+    },
+    {
+      sessionName: "levels",
+      folderName: "website",
+      path: "/Users/joe/code/website",
+      state: "idle",
+      asks: {},
+      openOutputs: [],
+      replyLevel: 5,
+      latestOutputs: {
+        progress: {
+          id: "9c1d9f3e-2b4a-4c6d-8e0f-a1b2c3d4e5f6",
+          atMs: LOOP_START_MS,
+          fields: {
+            bars: [
+              { label: "Level 1", done: 79, doing: 0, total: 79 },
+              { label: "Level 2 dev", done: 36, doing: 20, total: 66 },
+              { label: "Level 2 proof", done: 4, doing: 33, total: 66 },
+            ],
+            counts: [
+              { label: "going", count: 9 },
+              { label: "waiting", count: 3 },
+            ],
+            notes: [
+              { label: "Did", text: "Merged #647 and #645" },
+              { label: "Next", text: "Merge #640 when its tests pass" },
+            ],
+          },
+        },
+      },
     },
     {
       sessionName: "migrate",
@@ -116,9 +148,39 @@ const atlas = await connectMachine(
       state: "needs-you",
       asks: {},
       openOutputs: [],
+      replyLevel: 5,
       isTurnOver: false,
       link: "linked",
       permissionAsks: [{ id: "toolu_1", tool: "Bash", summary: "bun run migrate --apply" }],
+    },
+    {
+      sessionName: "shelf",
+      folderName: "website",
+      path: "/Users/joe/code/website",
+      state: "needs-you",
+      asks: {},
+      openOutputs: [],
+      replyLevel: 5,
+      isTurnOver: false,
+      link: "linked",
+      permissionAsks: [
+        {
+          id: "toolu_2",
+          tool: "AskUserQuestion",
+          summary: "",
+          questions: [
+            {
+              question: "How should the shelf attach?",
+              header: "Mount",
+              options: [
+                { label: "Screws", description: "Strongest, but needs holes" },
+                { label: "Hooks", description: "Lifts off the rail" },
+              ],
+              multiSelect: false,
+            },
+          ],
+        },
+      ],
     },
     {
       sessionName: "cleanup",
@@ -127,6 +189,7 @@ const atlas = await connectMachine(
       state: "idle",
       asks: {},
       openOutputs: [],
+      replyLevel: 5,
       link: "lost",
     },
     {
@@ -191,6 +254,11 @@ const atlas = await connectMachine(
     if (command.type !== "read-image") return;
     atlas.send(JSON.stringify({ type: "image", requestId: command.requestId, image: { mediaType: "image/png", dataBase64: shownImage } }));
   },
+  [
+    { path: "/Users/joe/code/talos/talos-web/src", startedAtMs: 3 },
+    { path: "/Users/joe/code/website", startedAtMs: 2 },
+    { path: "/Users/joe/code/talos/docs", startedAtMs: 1 },
+  ],
 );
 const spark = await connectMachine(sparkKey, [{ folderName: "archive", path: "/home/joe/archive" }]);
 await Bun.sleep(SETTLE_MS);
@@ -247,6 +315,9 @@ await takeShot({ name: "session-handoff", path: "/sessions/atlas/new-homepage", 
 await takeShot({ name: "session-loop", path: "/sessions/atlas/fix-login", before: clickButton("Loop, running") });
 await takeShot({ name: "session-image", path: "/sessions/atlas/cleanup", viewport: PHONE });
 await takeShot({ name: "session-permission", path: "/sessions/atlas/migrate" });
+await takeShot({ name: "session-reply-length", path: "/sessions/atlas/levels", viewport: PHONE, before: clickButton("Reply length 5") });
+await takeShot({ name: "session-progress", path: "/sessions/atlas/levels", viewport: PHONE });
+await takeShot({ name: "session-questions", path: "/sessions/atlas/shelf", viewport: PHONE });
 await takeShot({ name: "settings", path: "/settings" });
 // Last, because it replaces atlas's sessions.
 await takeShot({

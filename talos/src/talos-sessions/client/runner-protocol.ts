@@ -59,7 +59,7 @@ export const RUNNER_ROUTES = {
 
 export const sessionRoute = (
   sessionName: string,
-  action: "send" | "send-now" | "hand-off" | "stop" | "interrupt" | "ask" | "answer" | "answer-permission",
+  action: "send" | "send-now" | "hand-off" | "stop" | "interrupt" | "ask" | "answer" | "answer-permission" | "answer-questions" | "reply-level",
 ) =>
   `${RUNNER_ROUTES.sessions}/${encodeURIComponent(sessionName)}/${action}`;
 

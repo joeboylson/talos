@@ -67,6 +67,7 @@ const KEPT: OutputKind = {
   ...NOTE,
   kind: "kept",
   toolName: "send_kept",
+  keepsLatest: true,
   save: async ({ text }, { sessionName, outputId }) => {
     if (text === "refused") return "That can't be kept.";
     if (text === "broken") throw new Error("broken");
@@ -105,6 +106,9 @@ await runSessionRunner({
       noteOf: ({ text }) => String(text),
       resumeText: (_fields, notePath, hasMessagesWaiting) => `pick up ${basename(notePath)} ${hasMessagesWaiting ? "then wait" : "and carry on"}`,
     },
+  }),
+  ...(process.env.FAKE_REPLY_LENGTH === "1" && {
+    replyLength: { defaultLevel: 1, levels: [5, 10, 20, null].map((maxWords, index) => ({ maxWords, instructions: `level ${index + 1}` })) },
   }),
   proseTurn: { output: "prose", optional: ["note", "question", "kept"] },
   onSessionEnd: (sessionName) => appendFileSync(join(home, "kept.log"), `ended ${sessionName}\n`),

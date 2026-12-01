@@ -9,8 +9,9 @@ import { keptHeld, nextToSend, readAnswer, type HeldAnswer } from "../lanes/held
 import { cancelHandoff, stepHandoff, takeNote } from "./handoff";
 import { catalog, handoffInput, log } from "./inputs";
 import { noSuchSession, refuse } from "./refuse";
-import { broadcast, broadcastSessions, heldSessions, updateHeldSession, type HeldSession, type WaitingMessage } from "./store";
+import { broadcast, broadcastSessions, heldSessions, updateHeldSession, type HeldSession, type WaitingMessage, type WaitingPermission } from "./store";
 import { giveBackWaitingMessages, refuseLinkLost, setWaitingMessages } from "./messages";
+import { QUESTIONS_TOOL, withAnswers } from "../questions";
 import { interruptLine, permissionAnswerLine } from "../stream/stream-lines";
 import { writeLine, writeMessage } from "./submit";
 import { showPermissionAsks } from "./stream";
@@ -32,6 +33,9 @@ const withOpenOutputs = (summary: SessionSummary, outputs: Outputs): SessionSumm
   const firstShown = sizes.findIndex((_size, index) => sizes.slice(index).reduce((total, size) => total + size, 0) <= SESSION_LIMITS.maxSummaryOutputsBytes);
   return { ...summary, openOutputs: firstShown === -1 ? [] : shown.slice(firstShown) };
 };
+
+const withLatest = (summary: SessionSummary, { id, kind, fields }: TakenOutput): SessionSummary =>
+  findKind(catalog(), kind)?.keepsLatest ? { ...summary, latestOutputs: { ...summary.latestOutputs, [kind]: { id, fields, atMs: Date.now() } } } : summary;
 
 const toOutputEntry = ({ output: { id, kind, fields }, position }: { output: TakenOutput; position: number }): SessionEntry => ({
   kind: "output",
@@ -107,7 +111,8 @@ export const applyOutputsEvent = (sessionName: string, event: OutputsEvent): voi
   if (!session) return;
   const step = stepOutputs(session.outputs, event);
   if (step.outputs === session.outputs && !step.opened) return;
-  const summary = step.outputs.open === session.outputs.open ? session.summary : withOpenOutputs(session.summary, step.outputs);
+  const openSummary = step.outputs.open === session.outputs.open ? session.summary : withOpenOutputs(session.summary, step.outputs);
+  const summary = step.opened ? withLatest(openSummary, step.opened) : openSummary;
   const heldAnswers = keptHeld(session.heldAnswers, step.closedIds, steadyNow());
   saveSession(sessionName, session, { outputs: step.outputs, summary, heldAnswers });
   // An output sent in a normal turn shows in the conversation too. An asked-for
@@ -240,6 +245,14 @@ export const sendWaitingNow = (sessionName: string, messageId: unknown): Respons
 
 const DENIED_FROM_PAGE = "The person said no from the talos page";
 
+const settlePermission = (sessionName: string, session: HeldSession, waiting: WaitingPermission, answer: Parameters<typeof permissionAnswerLine>[2]): Response => {
+  if (!writeLine(session, permissionAnswerLine(waiting.requestId, waiting.toolUseId, answer))) return noSuchSession(sessionName);
+  const rest = session.waitingPermissions.filter((ask) => ask !== waiting);
+  showPermissionAsks(sessionName, session, rest);
+  if (rest.length === 0) setSessionState(sessionName, "working", false);
+  return new Response(null, { status: 204 });
+};
+
 // Answers a permission question Claude Code is waiting on. One already
 // answered (or ended with its turn) is closed.
 export const answerPermission = (sessionName: string, toolUseId: unknown, isAllowed: unknown): Response => {
@@ -248,10 +261,19 @@ export const answerPermission = (sessionName: string, toolUseId: unknown, isAllo
   if (!session) return noSuchSession(sessionName);
   const waiting = session.waitingPermissions.find((ask) => ask.toolUseId === toolUseId);
   if (!waiting) return refuse("closed", "That prompt was already answered");
-  const answer = isAllowed ? { allow: true as const, input: waiting.input } : { allow: false as const, message: DENIED_FROM_PAGE };
-  if (!writeLine(session, permissionAnswerLine(waiting.requestId, waiting.toolUseId, answer))) return noSuchSession(sessionName);
-  const rest = session.waitingPermissions.filter((ask) => ask !== waiting);
-  showPermissionAsks(sessionName, session, rest);
-  if (rest.length === 0) setSessionState(sessionName, "working", false);
-  return new Response(null, { status: 204 });
+  // Allowed as it is, Claude would be told the person didn't answer.
+  if (isAllowed && waiting.tool === QUESTIONS_TOOL) return refuse("not-a-choice", "Claude's questions need answers");
+  return settlePermission(sessionName, session, waiting, isAllowed ? { allow: true, input: waiting.input } : { allow: false, message: DENIED_FROM_PAGE });
+};
+
+// Answers Claude Code's own questions, one answer for each, in order.
+export const answerQuestions = (sessionName: string, toolUseId: unknown, answers: unknown): Response => {
+  if (typeof toolUseId !== "string" || !Array.isArray(answers)) return new Response("expected a toolUseId and answers", { status: 400 });
+  const session = heldSessions.get(sessionName);
+  if (!session) return noSuchSession(sessionName);
+  const waiting = session.waitingPermissions.find((ask) => ask.toolUseId === toolUseId && ask.tool === QUESTIONS_TOOL);
+  if (!waiting) return refuse("closed", "Those questions were already answered");
+  const input = withAnswers(waiting.input, answers);
+  if (!input) return refuse("not-a-choice", "Those answers don't fit the questions");
+  return settlePermission(sessionName, session, waiting, { allow: true, input });
 };

@@ -2,7 +2,6 @@
 // and holds them, so they keep running when talos restarts. talos starts
 // it (see runner-client.ts) and talks to it through a file socket only this
 // user can open. `talos runner stop` ends it and every session it holds.
-import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { uptime } from "node:os";
 import { chmod, lstat, mkdir, rm } from "node:fs/promises";
 import { checkCatalog } from "../kinds";
@@ -24,17 +23,10 @@ import { controlServeOptions, stopRunner } from "./control-server";
 import { checkHandoffs, loadHandoffSettings } from "./handoff";
 import { log, paths, useRunnerInputs, type RunnerInputs } from "./inputs";
 import { applyLaneEvent } from "./session-state";
+import { LEADER_START_SLACK_MS, holdsLock, startedAtMsOf, takeRunnerLock } from "./runner-lock";
 import { heldSessions, runnerState } from "./store";
 import { SESSION_LIMITS } from "../limits";
-
-const isAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-};
+import { replyLengthProblem } from "../reply-length";
 
 // Process ids start over at boot, so one recorded before it means nothing now.
 // shortcut: the boot time comes from the wall clock, so a clock moved forward by
@@ -42,30 +34,6 @@ const isAlive = (pid: number): boolean => {
 // needs the jump and a second runner start together.
 const BOOT_SLACK_MS = 60_000;
 const bootAtMs = (): number => Date.now() - uptime() * 1000 - BOOT_SLACK_MS;
-
-// Only one runner holds a home: a second one started at the same moment (two
-// programs calling ensureRunning) would delete the first one's sockets. A lock
-// left by a runner that died is taken over, and so is one whose number another
-// process has since: that one started after the lock was written.
-// shortcut: two runners taking over the same dead lock at the same moment can
-// both get it; that needs a crash and a double start together.
-const takeRunnerLock = (lockFile: string, isRetry = false): boolean => {
-  try {
-    writeFileSync(lockFile, String(process.pid), { flag: "wx", mode: 0o600 });
-    return true;
-  } catch (error) {
-    // Only a lock already there is worth looking at; anything else (a home it
-    // can't write) is the real problem, and says so.
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    const holder = Number(readFileSync(lockFile, "utf8"));
-    const isHolderAlive = Number.isInteger(holder) && holder > 0 && isAlive(holder);
-    const holderStartedAtMs = isHolderAlive ? startedAtMsOf(holder) : null;
-    const isLockHolders = holderStartedAtMs === null || holderStartedAtMs <= statSync(lockFile).mtimeMs + LEADER_START_SLACK_MS;
-    if (isRetry || (isHolderAlive && isLockHolders)) return false;
-    rmSync(lockFile, { force: true });
-    return takeRunnerLock(lockFile, true);
-  }
-};
 
 // The home holds the sockets every session reaches, so it must
 // be this user's own folder, closed to everyone else, even if it was made
@@ -77,29 +45,11 @@ const claimHome = async (home: string): Promise<void> => {
   await chmod(home, HOME_MODE);
 };
 
-// A lock that's gone or someone else's means this runner's home was deleted or
-// taken over: it stops, ending its sessions.
-const holdsLock = (lockFile: string): boolean => {
-  try {
-    return Number(readFileSync(lockFile, "utf8")) === process.pid;
-  } catch {
-    return false;
-  }
-};
-
-// When the process with this id started (to the second), or null if there's none.
-const startedAtMsOf = (pid: number): number | null => {
-  const listed = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)]);
-  const startedAtMs = new Date(listed.stdout.toString().trim()).getTime();
-  return listed.exitCode === 0 && Number.isFinite(startedAtMs) ? startedAtMs : null;
-};
-
 // What the sessions of a runner that died outright started is ended now. A
 // group is still that session's when its leader is the process recorded (it
 // started when the session did, as psutil tells processes apart), or the leader
 // is gone and the group lives on: an id isn't handed out again while a group
 // still has it. A process that got the number since is left alone.
-const LEADER_START_SLACK_MS = 5_000;
 const isStillTheSession = (groupId: number, atMs: number): boolean => {
   const leaderStartedAtMs = startedAtMsOf(groupId);
   return leaderStartedAtMs === null || Math.abs(leaderStartedAtMs - atMs) <= LEADER_START_SLACK_MS;
@@ -141,6 +91,8 @@ export const runSessionRunner = async (inputs: RunnerInputs): Promise<void> => {
   if (inputs.handoff && !inputs.kinds.some(({ kind, requestText }) => kind === inputs.handoff?.kind && requestText)) {
     throw new Error(`handoff's kind, ${inputs.handoff.kind}, isn't one that's asked for`);
   }
+  const lengthProblem = inputs.replyLength && replyLengthProblem(inputs.replyLength);
+  if (lengthProblem) throw new Error(lengthProblem);
   useRunnerInputs(inputs);
   const { home, runnerSocket, linkSocket, runnerLock, modSnapshots, pinnedClaudeCode } = paths();
   await claimHome(home);

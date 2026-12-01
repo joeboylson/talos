@@ -61,4 +61,23 @@ describe("talos-sessions' copies of talos-shared's rules", () => {
     expect(readSessionList([summaryOf({ state: "idle", path })])).toEqual([]);
     expect(sharedReadSessionList([summaryOf({ state: "idle", path })])).toEqual([]);
   });
+
+  const asked = { question: "Which?", header: "", options: [{ label: "A", description: "" }], multiSelect: true };
+  test.each([[[asked]], [[asked, {}]], [[]], ["none"], [Array(LIMITS.maxAskedQuestions + 1).fill(asked)], [[{ ...asked, options: Array(LIMITS.maxQuestionOptions + 1).fill({ label: "A", description: "" }) }]]])(
+    "the check of Claude's questions agrees on %#",
+    (questions) => {
+      const list = [{ sessionName: "fix", folderName: "talos", path: "/work", state: "needs-you", permissionAsks: [{ id: "t1", tool: "AskUserQuestion", summary: "", questions }] }];
+      expect(readSessionList(list)?.[0]?.permissionAsks as unknown).toEqual(sharedReadSessionList(list)?.[0]?.permissionAsks);
+    },
+  );
+
+  const latest = { id: "p1", fields: { a: 1 }, atMs: 5 };
+  test.each([[{ progress: latest }], [{ progress: { ...latest, atMs: "5" }, other: latest }], [{ progress: { ...latest, fields: { text: "x".repeat(LIMITS.maxOutputFieldsBytes) } } }], [{ progress: null }], [[latest]], ["none"], [null]])(
+    "the check of the newest outputs agrees on %#",
+    (latestOutputs) => {
+      const list = [summaryOf({ state: "idle", latestOutputs })];
+      expect(readSessionList(list)).toHaveLength(1);
+      expect(readSessionList(list) as unknown).toEqual(sharedReadSessionList(list));
+    },
+  );
 });

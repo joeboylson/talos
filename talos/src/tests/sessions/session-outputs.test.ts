@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HANDOFF_RESUME_START, LIMITS, handoffMessageLabel } from "talos-shared";
-import { DECISION_KIND, HANDOFF, IMAGE_KIND, OUTPUT_KINDS, PROSE_TURN, STATUS_KIND, readDecision, readHandoff, readImageToShow, readStatusReport } from "../../session-outputs";
+import { DECISION_KIND, HANDOFF, IMAGE_KIND, OUTPUT_KINDS, PROGRESS_KIND, PROSE_TURN, STATUS_KIND, readDecision, readHandoff, readImageToShow, readProgress, readStatusReport } from "../../session-outputs";
 import { PROSE, catalogProblems } from "../../talos-sessions";
 
 describe("status", () => {
@@ -70,8 +70,8 @@ describe("limits, at the edge", () => {
 });
 
 describe("talos's kinds, as the session runner gets them", () => {
-  test("a decision or an image may be sent in a normal turn; a status may not", () => {
-    expect(PROSE_TURN).toEqual({ output: PROSE, optional: [DECISION_KIND.kind, IMAGE_KIND.kind] });
+  test("a decision, an image or progress may be sent in a normal turn; a status may not", () => {
+    expect(PROSE_TURN).toEqual({ output: PROSE, optional: [DECISION_KIND.kind, IMAGE_KIND.kind, PROGRESS_KIND.kind] });
   });
   test("a decision waits for its answer; a status doesn't, and is only asked for", () => {
     expect(DECISION_KIND.waits).toBe(true);
@@ -79,7 +79,7 @@ describe("talos's kinds, as the session runner gets them", () => {
     expect(STATUS_KIND.requestText).toContain(STATUS_KIND.toolName);
   });
   test("every kind is passed in, each with its own tool", () => {
-    expect(OUTPUT_KINDS.map(({ kind, toolName }) => [kind, toolName])).toEqual([["status", "report_status"], ["decision", "ask_decision"], ["image", "show_image"], ["handoff", "save_handoff"]]);
+    expect(OUTPUT_KINDS.map(({ kind, toolName }) => [kind, toolName])).toEqual([["status", "report_status"], ["decision", "ask_decision"], ["image", "show_image"], ["progress", "report_progress"], ["handoff", "save_handoff"]]);
   });
 });
 
@@ -128,5 +128,22 @@ describe("an image to show", () => {
     ["a caption that's too long", { ...image, caption: "x".repeat(LIMITS.maxImageCaptionLength + 1) }],
   ])("%s is turned down", (_name, input) => {
     expect(readImageToShow(input)).toBeNull();
+  });
+});
+
+describe("a progress report", () => {
+  const bars = [{ label: "Level 1", done: 1, doing: 1, total: 3 }];
+  test("its texts are cleaned", () => {
+    expect(readProgress({ bars: [{ ...bars[0], label: "Level\n1" }], notes: [{ label: "Did", text: "Merged\nit" }] })).toEqual({ bars, counts: [], notes: [{ label: "Did", text: "Merged it" }] });
+  });
+  test.each([
+    ["wrong numbers", { bars: [{ ...bars[0], done: 4 }] }],
+    ["a label that says nothing once cleaned", { bars: [{ ...bars[0], label: "\u200b" }] }],
+    ["a note that says nothing once cleaned", { bars, notes: [{ label: "Did", text: "\u200b" }] }],
+  ])("%s is turned down", (_name, input) => {
+    expect(readProgress(input)).toBeNull();
+  });
+  test("the newest is kept", () => {
+    expect(PROGRESS_KIND.keepsLatest).toBe(true);
   });
 });

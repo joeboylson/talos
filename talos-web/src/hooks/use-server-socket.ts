@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RECONNECT_DELAY_MS, SERVER_ROUTES, WS_CLOSE_CODES, decode, encode, type HandoffSettings, type LoopChange, type PageToServer, type ServerToPage } from "talos-shared";
+import { RECONNECT_DELAY_MS, SERVER_ROUTES, WS_CLOSE_CODES, decode, encode, type HandoffSettings, type LoopChange, type PageToServer, type QuestionAnswer, type ServerToPage } from "talos-shared";
 import { fetchCurrentUser } from "@/api";
 import { LIST_WAIT_MS, START_ROW_WAIT_MS, START_WAIT_MS } from "@/constants";
 import { NO_FOLDER_LISTS, beginAsk, dropRequests, giveUpAsk, listKey, nextAhead, retryAsk, retryWaitMs, type ListAsk, type PlaceTarget } from "@/folder-lists";
@@ -185,6 +185,17 @@ export const useServerSocket = () => {
     [send],
   );
 
+  const answerQuestions = useCallback(
+    (machineId: string, sessionName: string, toolUseId: string, answers: QuestionAnswer[]) =>
+      send({ type: "answer-questions", machineId, sessionName, toolUseId, answers }),
+    [send],
+  );
+
+  const setReplyLevel = useCallback(
+    (machineId: string, sessionName: string, level: number) => send({ type: "set-reply-level", machineId, sessionName, level }),
+    [send],
+  );
+
   const interruptSession = useCallback(
     (machineId: string, sessionName: string) => send({ type: "interrupt-session", machineId, sessionName }),
     [send],
@@ -248,6 +259,8 @@ export const useServerSocket = () => {
     saveLoop,
     stopLoop,
     answerPermission,
+    answerQuestions,
+    setReplyLevel,
     takeReturned,
     stopSession,
     askForUpdate,

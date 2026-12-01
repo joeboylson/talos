@@ -194,6 +194,10 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
               onAnswerPermission={(toolUseId, isAllowed) =>
                 openSessionRow && serverSocket.answerPermission(openSessionRow.machineId, openSessionRow.sessionName, toolUseId, isAllowed)
               }
+              onAnswerQuestions={(toolUseId, answers) =>
+                openSessionRow && serverSocket.answerQuestions(openSessionRow.machineId, openSessionRow.sessionName, toolUseId, answers)
+              }
+              onSetReplyLevel={(level) => openSessionRow && serverSocket.setReplyLevel(openSessionRow.machineId, openSessionRow.sessionName, level)}
               onLoadImage={serverSocket.loadImage}
               returned={serverSocket.returnedBySession[openSessionKey]}
               onReturnedTaken={takeOpenReturned}

@@ -1,5 +1,5 @@
 import { ArrowUpIcon, ImagePlusIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { IconButton } from "@/components/icon-button";
 import { Attachment, AttachmentActions, AttachmentGroup, AttachmentMedia } from "@/components/ui/attachment";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
@@ -21,6 +21,8 @@ type MessageComposerProps = {
   onSend: (text: string, images: PreparedImage[]) => boolean;
   returned?: ReturnedMessage;
   onReturnedTaken?: () => void;
+  // More controls, beside the attach button.
+  controls?: ReactNode;
 };
 
 const imagesOf = (files: Iterable<File>): File[] => [...files].filter((file) => file.type.startsWith("image/"));
@@ -46,7 +48,7 @@ const saveDraft = (draftKey: string, text: string): void => {
 
 // The box for a new message. Images come from the attach button or from
 // pasting.
-export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend, returned, onReturnedTaken }: MessageComposerProps) => {
+export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend, returned, onReturnedTaken, controls }: MessageComposerProps) => {
   const [typedText, setTypedText] = useState(() => readDraft(draftKey));
   useEffect(() => saveDraft(draftKey, typedText), [draftKey, typedText]);
   const [images, setImages] = useState<PreparedImage[]>([]);
@@ -159,6 +161,7 @@ export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend,
             disabled={!canAddImages}
             onClick={() => fileInputRef.current?.click()}
           />
+          {controls}
           {problem && <p className="min-w-0 text-xs text-destructive">{problem}</p>}
           <IconButton label="Send" icon={<ArrowUpIcon />} variant="default" size="icon-sm" type="submit" className="ml-auto rounded-full" disabled={!canSend} />
         </InputGroupAddon>

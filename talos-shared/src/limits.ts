@@ -35,6 +35,12 @@ export const LIMITS = {
   // the session and isn't kept.
   maxSentTextLength: 100_000,
   maxStatusNoteLength: 280,
+  // How far a session's work has got: its bars, then its counts and its notes
+  // (as many of each).
+  maxProgressBars: 10,
+  maxProgressItems: 6,
+  maxProgressLabelLength: 40,
+  maxProgressNoteLength: 300,
   // A decision a session asks the person: one question and a few short choices.
   maxDecisionQuestionLength: 500,
   minDecisionChoices: 2,
@@ -50,6 +56,12 @@ export const LIMITS = {
   maxOutputFieldsBytes: 8 * 1024,
   // Messages waiting for their session's turn to be over; the summary lists them.
   maxQueuedMessages: 20,
+  // Claude Code's own questions: as many as its tool takes, how much of each
+  // text is shown, and an answer in the person's own words.
+  maxAskedQuestions: 4,
+  maxQuestionOptions: 4,
+  maxQuestionTextLength: 1000,
+  maxOwnAnswerLength: 2000,
   // Handing off, as percents of a conversation's most tokens. The automatic
   // limit has a floor, since a fresh conversation is never empty.
   maxHandoffNoteLength: 7000,
@@ -71,6 +83,8 @@ export const LIMITS = {
   // What a session says an image it shows is.
   maxImageCaptionLength: 200,
   maxFolders: 200,
+  // What each machine keeps, and what the page shows from all of them.
+  maxRecentFolders: 5,
   maxPathLength: 4096,
   maxIdentifierLength: 40,
   // Subfolders: a name can be as long as disks allow, and a list comes this

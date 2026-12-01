@@ -79,7 +79,7 @@ const reportSessions = (...sessionNames: string[]) =>
       sessions: sessionNames.map((sessionName) => ({ sessionName, folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] })),
     }),
   );
-const reportFolders = (folders: object[]) => machine.send(JSON.stringify({ type: "folders", folders }));
+const reportFolders = (folders: object[], recentFolders: object[] = []) => machine.send(JSON.stringify({ type: "folders", folders, recentFolders }));
 
 const CHAT_LENGTH = 300;
 const chatEntry = (position: number) => {
@@ -186,6 +186,26 @@ const CHECKS: Check[] = [
       expectEqual(pathOf(page), "/folders/atlas/code/apps", "after the list");
     },
   },
+  ...[false, true].map((isPhone) => ({
+    name: `recent folders are at the top of Folders, and open with one click${isPhone ? " (phone)" : ""}`,
+    path: "/folders",
+    isPhone,
+    run: async (page: Page) => {
+      const recent = page.getByRole("list", { name: "Recent folders" });
+      await page.getByRole("table").waitFor();
+      expectEqual(await recent.count(), 0, "lists with nothing recent");
+      reportFolders(FOLDERS, [
+        { path: `${CODE_PATH}/apps/web`, startedAtMs: 2 },
+        { path: "/removed", startedAtMs: 1 },
+      ]);
+      await recent.waitFor();
+      expectEqual(await recent.getByRole("link").count(), 1, "recent folders shown");
+      expectEqual((await recent.boundingBox())!.y < (await page.getByRole("table").boundingBox())!.y, true, "above the table");
+      await recent.getByRole("link").click();
+      await atPath(page, "/folders/atlas/code/apps/web");
+      reportFolders(FOLDERS);
+    },
+  })),
   {
     name: "a path in the table can be selected without opening its folder",
     path: "/folders",
@@ -865,6 +885,110 @@ const CHECKS: Check[] = [
       await inBox("once the question is answered");
     },
   },
+  ...[false, true].map((isPhone) => ({
+    name: `Claude's questions are answered together, by option and in your own words${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      await openChat(page);
+      const options = (...labels: string[]) => labels.map((label) => ({ label, description: `About ${label}` }));
+      const questions = [
+        { question: "Which size?", header: "Size", options: options("Small", "Large"), multiSelect: false },
+        { question: "Which colors?", header: "Colors", options: options("Red", "Blue"), multiSelect: true },
+      ];
+      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, asks: {}, openOutputs: [] };
+      const asking = { ...session, state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "q1", tool: "AskUserQuestion", summary: "", questions }] };
+      machine.send(JSON.stringify({ type: "sessions", sessions: [asking] }));
+      const form = page.getByRole("form", { name: "Questions" });
+      await form.waitFor();
+      const option = (name: string) => form.getByRole("button", { name });
+      expectEqual(await button(page, "Answer").isDisabled(), true, "no answer yet");
+      await option("Small").click();
+      await form.getByRole("textbox", { name: "Other: Which size?" }).fill("12 mm");
+      expectEqual(await option("Small").getAttribute("aria-pressed"), "false", "its own words replace the option");
+      await option("Red").click();
+      await option("Blue").click();
+      // A new report doesn't undo what's picked or typed.
+      machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...asking, context: { usedTokens: 1000, maxTokens: 200_000 } }] }));
+      await Bun.sleep(300);
+      expectEqual(await form.getByRole("textbox", { name: "Other: Which size?" }).inputValue(), "12 mm", "still typed");
+      const width = (await form.boundingBox())!.width;
+      expectEqual(width <= page.viewportSize()!.width, true, "fits the screen");
+      const before = commands.length;
+      await button(page, "Answer").click();
+      await waitUntil(() => commands.length > before, "the answers");
+      const { type, ...sent } = commands.at(-1) as Record<string, unknown> & { type: string };
+      expectEqual([type, sent.toolUseId, sent.answers], ["answer-questions", "q1", [{ choices: [], text: "12 mm" }, { choices: [0, 1] }]], "what was sent");
+      machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, state: "idle" }] }));
+      await form.waitFor({ state: "detached" });
+    },
+  })),
+  ...[false, true].map((isPhone) => ({
+    name: `the newest progress stays above the conversation and shows in the sessions list${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      await openChat(page);
+      const reportOf = (done: number) => ({
+        bars: Array.from({ length: 10 }, (_, index) => ({ label: `A long enough label for bar ${index}`, done, doing: 2, total: 10 })),
+        counts: [{ label: "waiting", count: 3 }],
+        notes: [{ label: "Next", text: "One long line of words that has to wrap. ".repeat(5).trim() }],
+      });
+      const [older, newer] = ["0c1d9f3e-2b4a-4c6d-8e0f-a1b2c3d4e5f6", "1c1d9f3e-2b4a-4c6d-8e0f-a1b2c3d4e5f6"];
+      const entryOf = (entryId: string, position: number, done: number) => ({ kind: "output", entryId, position, outputKind: "progress", fields: reportOf(done) });
+      sendChat([entryOf(older, CHAT_LENGTH, 3), entryOf(newer, CHAT_LENGTH + 1, 5)]);
+      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
+      machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, latestOutputs: { progress: { id: newer, atMs: Date.now(), fields: reportOf(5) } } }] }));
+      const inChat = page.locator(VIEWPORT).getByRole("region", { name: "Progress" });
+      const reports = page.getByRole("region", { name: "Progress" });
+      await waitUntil(async () => (await reports.count()) === 2 && (await inChat.count()) === 1, "one above and the older one in the conversation");
+      expectEqual(await inChat.getByRole("progressbar").first().getAttribute("aria-valuenow"), "3", "the older one's bar");
+      expectEqual(await reports.first().getByRole("progressbar").first().getAttribute("aria-valuenow"), "5", "the newest one's bar");
+      const screen = page.viewportSize()!;
+      const box = (await reports.first().locator("..").boundingBox())!;
+      expectEqual(box.height <= screen.height * 0.3 + 1 && box.x + box.width <= screen.width, true, "ten bars leave room for the conversation");
+      await page.goto(`${SERVER}/sessions`);
+      const small = page.getByRole("progressbar", { name: "chat progress" });
+      await small.waitFor();
+      expectEqual([await small.getAttribute("aria-valuenow"), await small.getAttribute("aria-valuemax")], ["50", "100"], "the overall bar");
+    },
+  })),
+  ...[false, true].map((isPhone) => ({
+    name: `a session's reply length is set with its slider, and replaced replies don't show${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      await openChat(page);
+      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
+      const report = (replyLevel: number) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, replyLevel }] }));
+      report(3);
+      await button(page, "Reply length 3").click();
+      const slider = page.getByRole("slider", { name: "Reply length" });
+      await slider.waitFor();
+      await see(page, "60 words");
+      const before = commands.length;
+      await slider.fill("1");
+      await waitUntil(() => commands.length > before, "the new level");
+      const { type, ...sent } = commands.at(-1) as Record<string, unknown> & { type: string };
+      expectEqual([type, sent.sessionName, sent.level], ["set-reply-level", "chat", 1], "what was sent");
+      await see(page, "15 words");
+      report(1);
+      await slider.fill("10");
+      await see(page, "No limit");
+      report(10);
+      const box = (await slider.boundingBox())!;
+      expectEqual(box.x >= 0 && box.x + box.width <= page.viewportSize()!.width, true, "the slider fits the screen");
+      await page.keyboard.press("Escape");
+      await button(page, "Reply length 10").waitFor();
+
+      const long = { kind: "text", entryId: "long", position: CHAT_LENGTH, text: "the long reply" };
+      sendChat([long]);
+      await see(page, "the long reply");
+      sendChat([{ ...long, isReplaced: true }, { kind: "text", entryId: "short", position: CHAT_LENGTH + 1, text: "the short reply" }]);
+      await see(page, "the short reply");
+      await waitUntil(async () => (await page.getByText("the long reply").count()) === 0, "the long reply to go");
+    },
+  })),
   {
     name: "on a touch screen, opening a session or tapping its conversation doesn't open the keyboard",
     path: "/sessions",

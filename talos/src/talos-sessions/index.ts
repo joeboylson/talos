@@ -7,5 +7,7 @@ export { COPIED_LIMITS } from "./limits";
 export { isIdentifierName, mergeSessionEntries, readSessionEntries, readSessionList, type SentImage, type SessionEntry, type SessionSummary } from "./shapes";
 export { HANDOFF_TIMINGS, readHandoffSettings, type HandoffSettings } from "./handoff-settings";
 export type { HandoffInput, FolderCheckResult, RunnerInputs } from "./runner/inputs";
+export type { AskedQuestion, QuestionAnswer } from "./questions";
+export type { ReplyLengthInput, ReplyLevel } from "./reply-length";
 export { cleanLine, saysSomething } from "./clean";
 export { PROSE, catalogProblems, type OutputKind, type TurnShape } from "./kinds";

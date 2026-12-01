@@ -13,7 +13,7 @@ type Socket = ReturnType<typeof fakeSocket>;
 const PLACE = { folderName: "code", folderPath: "/x/code", subfolderPath: ["apps", "Secret Client"] };
 const LIST = { type: "list-subfolders", machineId: "mac", place: PLACE, requestId: "page-list" };
 const START = { type: "start-session", machineId: "mac", place: PLACE, requestId: "page-start" };
-const FOLDERS = { type: "folders", folders: [{ folderName: "code", path: "/x/code" }] };
+const FOLDERS = { type: "folders", folders: [{ folderName: "code", path: "/x/code" }], recentFolders: [{ path: "/x/code/web", startedAtMs: 1 }] };
 const NO_SESSIONS = { type: "sessions", sessions: [] };
 
 const setUp = async ({ reports = [FOLDERS, NO_SESSIONS] as unknown[] } = {}) => {
@@ -104,10 +104,10 @@ test("a report of one thing doesn't make the other look empty, and a reconnect r
   expect(macIn(page)).toMatchObject({ folders: null, sessions: [], areFoldersReady: false });
   send(machine, FOLDERS);
   await Bun.sleep(5);
-  expect(macIn(page)).toMatchObject({ folders: FOLDERS.folders, areFoldersReady: true });
+  expect(macIn(page)).toMatchObject({ folders: FOLDERS.folders, recentFolders: FOLDERS.recentFolders, areFoldersReady: true });
   await open(machineData("mac", "joe"));
   await Bun.sleep(5);
-  expect(macIn(page)).toMatchObject({ folders: FOLDERS.folders, areFoldersReady: false });
+  expect(macIn(page)).toMatchObject({ folders: FOLDERS.folders, recentFolders: FOLDERS.recentFolders, areFoldersReady: false });
 });
 
 test("a start is named after its subfolder; only a sure refusal frees the name", async () => {

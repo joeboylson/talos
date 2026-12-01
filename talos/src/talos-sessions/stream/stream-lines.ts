@@ -3,6 +3,7 @@
 // turn and its permission questions from its output. The shapes follow the
 // Agent SDK's own (claude-agent-sdk-python, _internal/query.py).
 import { parseJsonOrNull } from "../json";
+import { SENT_BACK_START } from "../reply-length";
 import { readTranscriptValue, type TranscriptItem } from "../transcript/transcript-lines";
 
 // What one output line means to the runner. A conversation line is read with
@@ -10,6 +11,8 @@ import { readTranscriptValue, type TranscriptItem } from "../transcript/transcri
 export type StreamEvent =
   | { type: "init"; sessionId: string }
   | { type: "conversation"; items: TranscriptItem[] }
+  // talos sent the reply just before this back (see reply-length.ts).
+  | { type: "reply-sent-back" }
   | { type: "turn-over"; isError: boolean }
   | { type: "permission-ask"; requestId: string; toolUseId: string; tool: string; input: unknown }
   | { type: "permission-cancel"; requestId: string }
@@ -54,6 +57,7 @@ export const readStreamLine = (lineText: string): StreamEvent | null => {
   const { type } = line;
   if (type === "assistant" || type === "user") {
     const isSubagent = line.parent_tool_use_id !== null && line.parent_tool_use_id !== undefined;
+    if (!isSubagent && type === "user" && line.isSynthetic === true && JSON.stringify(line.message ?? null).includes(SENT_BACK_START)) return { type: "reply-sent-back" };
     return isSubagent ? null : { type: "conversation", items: readTranscriptValue(line) };
   }
   if (type === "result") return { type: "turn-over", isError: line.is_error === true };

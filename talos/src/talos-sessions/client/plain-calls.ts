@@ -6,6 +6,7 @@ import { readHandoffSettings, type HandoffSettings } from "../handoff-settings";
 import type { SentImage, SessionSummary } from "../shapes";
 import { readSessionList } from "../shapes";
 import { parseJsonOrNull } from "../json";
+import type { QuestionAnswer } from "../questions";
 import { ensureRunnerRunning, followRunnerEvents, isRunnerRunning, postToRunner, runnerFetch } from "./runner-client";
 import { RUNNER_ROUTES, readRefusal, sessionRoute, type Refusal, type RunnerEvent } from "./runner-protocol";
 
@@ -70,6 +71,12 @@ export const connectToSessions = ({ home, runnerScript }: { home: string; runner
     // session's permissionAsks).
     answerPermission: (sessionName: string, toolUseId: string, isAllowed: boolean) =>
       post(sessionRoute(sessionName, "answer-permission"), { toolUseId, isAllowed }),
+    // Answers Claude's own questions (a permission question that has questions),
+    // one answer for each, in order. Saying no to them is answerPermission.
+    answerQuestions: (sessionName: string, toolUseId: string, answers: QuestionAnswer[]) =>
+      post(sessionRoute(sessionName, "answer-questions"), { toolUseId, answers }),
+    // How long its replies may be, from its next check on (the program's levels, from 1).
+    setReplyLevel: (sessionName: string, level: number) => post(sessionRoute(sessionName, "reply-level"), { level }),
     ask: (sessionName: string, kind: string) => post(sessionRoute(sessionName, "ask"), { kind }),
     answer: (sessionName: string, outputId: string, choice: number) => post(sessionRoute(sessionName, "answer"), { outputId, choice }),
     stop: (sessionName: string) => post(sessionRoute(sessionName, "stop"), {}),

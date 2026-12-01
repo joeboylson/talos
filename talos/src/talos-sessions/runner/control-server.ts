@@ -8,9 +8,10 @@ import { RUNNER_ROUTES, encodeRunnerEvent, sessionNameOf } from "../client/runne
 import { endSession, startSession, waitForStart } from "./lifecycle";
 import { noSuchSession } from "./refuse";
 import { handOffSession, setHandoffSettings } from "./handoff";
+import { setReplyLevel } from "./reply";
 import { log, paths } from "./inputs";
 import { sendToSession } from "./messages";
-import { answerOutput, answerPermission, askForOutput, interruptSession, sendWaitingNow } from "./session-state";
+import { answerOutput, answerPermission, answerQuestions, askForOutput, interruptSession, sendWaitingNow } from "./session-state";
 import { SESSION_LIMITS } from "../limits";
 import { eventListeners, heldSessions, listSessions, runnerState } from "./store";
 
@@ -126,6 +127,15 @@ export const controlServeOptions = (runnerSocket: string) => ({
         const { toolUseId, isAllowed } = await readJson(request);
         return answerPermission(sessionNameOf(request), toolUseId, isAllowed);
       },
+    },
+    [`${RUNNER_ROUTES.sessions}/:sessionName/answer-questions`]: {
+      POST: async (request: BunRequest) => {
+        const { toolUseId, answers } = await readJson(request);
+        return answerQuestions(sessionNameOf(request), toolUseId, answers);
+      },
+    },
+    [`${RUNNER_ROUTES.sessions}/:sessionName/reply-level`]: {
+      POST: async (request: BunRequest) => setReplyLevel(sessionNameOf(request), (await readJson(request)).level),
     },
     [`${RUNNER_ROUTES.sessions}/:sessionName/interrupt`]: {
       POST: (request: BunRequest) => interruptSession(sessionNameOf(request)),

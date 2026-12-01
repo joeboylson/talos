@@ -8,6 +8,7 @@ const machine = (machineName: string, sessions: MachineSummary["sessions"]): Mac
   isConnected: sessions !== null,
   areFoldersReady: false,
   folders: [],
+  recentFolders: [],
   sessions,
 });
 

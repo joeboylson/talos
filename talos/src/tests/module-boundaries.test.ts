@@ -139,6 +139,7 @@ const TALOS_SESSIONS: ModuleLayout = {
       join(SOURCE_ROOT, "talos-sessions", "client", "runner-client.ts"),
       join(SOURCE_ROOT, "talos-sessions", "client", "runner-protocol.ts"),
       join(SOURCE_ROOT, "talos-sessions", "constants.ts"),
+      join(SOURCE_ROOT, "talos-sessions", "reply-length.ts"),
       join(SOURCE_ROOT, "talos-sessions", "runner", "store.ts"),
     ],
   },

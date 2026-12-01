@@ -3,6 +3,7 @@
 // run inside it, since a check can't cross from one process to another.
 import { ENV_KEYS, createLogger, readLogsMode } from "talos-shared";
 import { runLoops } from "./loops";
+import { REPLY_LENGTH } from "./reply-levels";
 import { HANDOFF, OUTPUT_KINDS, PROSE_TURN } from "./session-outputs";
 import { removeAllShownImages, removeShownImages } from "./shown-images";
 import { checkSessionFolder } from "./subfolders";
@@ -20,6 +21,7 @@ await runSessionRunner({
   kinds: OUTPUT_KINDS,
   proseTurn: PROSE_TURN,
   handoff: HANDOFF,
+  replyLength: REPLY_LENGTH,
   onSessionEnd: removeShownImages,
 });
 

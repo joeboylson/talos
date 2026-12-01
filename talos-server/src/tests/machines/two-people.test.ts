@@ -53,6 +53,8 @@ describe("another person's page", () => {
     { type: "send-to-session", machineId: JOE_MACHINE, sessionName: "fix", text: "hi" },
     { type: "ask-for-output", machineId: JOE_MACHINE, sessionName: "fix", kind: "summary" },
     { type: "answer-output", machineId: JOE_MACHINE, sessionName: "fix", outputId: "o1", choice: 0 },
+    { type: "answer-questions", machineId: JOE_MACHINE, sessionName: "fix", toolUseId: "t1", answers: [{ choices: [0] }] },
+    { type: "set-reply-level", machineId: JOE_MACHINE, sessionName: "fix", level: 1 },
   ])("can't $type on Joe's machine", async (command) => {
     const { send, machine, evePage } = await setUp();
     const machineSentBefore = machine.record.sent.length;
@@ -253,4 +255,18 @@ describe("a refusal goes back to the page that asked", () => {
     send(machine, { type: "error", message: "The session runner stopped" });
     expect([lastError(laptop), lastError(phone)]).toEqual([`${JOE_MACHINE}: The session runner stopped`, `${JOE_MACHINE}: The session runner stopped`]);
   });
+});
+
+test("the owner's answers to Claude's questions reach their machine, and no one else hears them", async () => {
+  const { send, machine, joePage, evePage } = await setUp();
+  const answers = [{ choices: [1] }, { choices: [], text: "12 mm" }];
+  send(joePage, { type: "answer-questions", machineId: JOE_MACHINE, sessionName: "fix", toolUseId: "t1", answers, requestId: "r1" });
+  expect(parsedMessages(machine.record.sent).at(-1)).toMatchObject({ type: "answer-questions", sessionName: "fix", toolUseId: "t1", answers });
+  expect(JSON.stringify(parsedMessages(evePage.record.sent))).not.toContain("12 mm");
+});
+
+test("the owner's reply length reaches their machine", async () => {
+  const { send, machine, joePage } = await setUp();
+  send(joePage, { type: "set-reply-level", machineId: JOE_MACHINE, sessionName: "fix", level: 2 });
+  expect(parsedMessages(machine.record.sent).at(-1)).toMatchObject({ type: "set-reply-level", sessionName: "fix", level: 2 });
 });

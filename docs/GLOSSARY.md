@@ -32,6 +32,10 @@ docs. Use these and no others.
 - **subfolder**: any real folder inside a folder, however deep (never a
   symlink). It has no identifier, because its name can be anything.
 - **place**: where to list or start: a folder and the subfolders down to it.
+- **recent folder**: a folder or subfolder a session started in, from the page
+  or the terminal. Each machine keeps its latest five, after their sessions
+  end too. Folders shows the latest five from all the machines at the top,
+  without any that are no longer allowed.
 - **loading ahead**: the page listing one layer more than it shows, so the
   next click shows at once.
 - **session**: a Claude Code conversation that `talos` runs in a folder,
@@ -63,8 +67,24 @@ docs. Use these and no others.
   show_image tool. The machine keeps a copy as it was then, each session's
   newest 50, until the session ends. The page asks for a copy by its id, never
   for a file. It needs no file access.
+- **progress**: how far a session's work has got, as it reported it: **bars**
+  (each one's parts are done, in progress or not started), counts and notes.
+  The session sends numbers; talos draws the bars and adds the time. The
+  newest stays above the conversation, and is **old** once a later run of the
+  session's loop has ended without one.
+- **reply length**: how long a session's final reply each turn may be, as a
+  **level** from 1 (15 words) to 10 (no limit). A new session starts at 5. A
+  reply may go a tenth over, and commands and code don't count. One that's too
+  long is hidden and sent back for a **rewrite** in the same turn: the first at
+  the same level, and each one after at the next level up. One that already
+  fits the next level up is kept. If no rewrite is let through, the last reply
+  shows again.
 - **structured tool**: the tool a session calls to send an output of a kind
-  (report_status, ask_decision, show_image). Its own call isn't shown in the conversation.
+  (report_status, ask_decision, show_image, report_progress). Its own call isn't shown in the conversation.
+- **Claude's questions**: what Claude Code asks the person with its own
+  AskUserQuestion tool: up to four questions, each with options. They're
+  answered together, by option or in the person's own words, or dismissed,
+  which tells Claude no. They wait mid-turn, unlike a decision.
 - **attach**: follow a session's conversation in your terminal and type to
   it (`talos sessions <session> attach`).
 - **command list**: what attach can do besides sending a message, opened with
@@ -160,7 +180,8 @@ something.
   whether those may hold commands), its **choices field** (the list a click
   picks from), whether the session waits after sending one, and the request
   talos sends to ask for one. A kind can also save what its call points to first, and
-  turn the call down if it can't (a shown image).
+  turn the call down if it can't (a shown image), and can keep its newest
+  output in the session's summary (progress).
 - **turn shape**: what a turn must hand back and what else it may send. A
   **prose turn** hands back prose and may send its optional outputs. An
   **asked-for turn** (like a **status turn**) is one talos starts to ask for a

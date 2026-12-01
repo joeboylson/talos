@@ -280,9 +280,12 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
   let isLastSmall = false;
   return {
     input,
-    addBlocks: (blocks: readonly Block[]) => {
-      blocks.forEach((block) => {
+    // ids: one for each block that can be removed later, in the same order.
+    addBlocks: (blocks: readonly Block[], ids: readonly string[] = []) => {
+      blocks.forEach((block, index) => {
         const box = draw(block, isLastSmall);
+        const id = ids[index];
+        if (id !== undefined) box.id = id;
         conversation.insertBefore(box, sending);
         drawn.push(box);
         isLastSmall = isSmall(block);
@@ -292,6 +295,12 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
       if (drawn.length <= MAX_BLOCKS || !isAtEnd) return;
       drawn.slice(0, -MAX_BLOCKS).forEach((box) => box.destroyRecursively());
       drawn = drawn.slice(-MAX_BLOCKS);
+    },
+    removeBlock: (id: string) => {
+      const box = drawn.find((one) => one.id === id);
+      if (!box) return;
+      drawn = drawn.filter((kept) => kept !== box);
+      box.destroyRecursively();
     },
     showPending: (next: readonly PendingMessage[]) => {
       pending = next;

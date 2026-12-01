@@ -21,6 +21,12 @@ export const COPIED_LIMITS = {
   // output's fields are capped too, so the session list stays small.
   maxOpenOutputs: 20,
   maxOutputFieldsBytes: 8 * 1024,
+  // Claude Code's own questions: as many as its tool takes, how much of each
+  // text is shown, and an answer in the person's own words.
+  maxAskedQuestions: 4,
+  maxQuestionOptions: 4,
+  maxQuestionTextLength: 1000,
+  maxOwnAnswerLength: 2000,
   // Messages waiting for their session's turn to be over; the summary lists them.
   maxQueuedMessages: 20,
   // Handing off, as percents of a conversation's most tokens. The automatic

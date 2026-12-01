@@ -1,5 +1,5 @@
 import { isIdentifierName } from "./identifiers";
-import type { Folder } from "./messages";
+import type { Folder, RecentFolder } from "./messages";
 import { LIMITS } from "./limits";
 
 
@@ -14,4 +14,20 @@ export const readFolderList = (value: unknown): Folder[] | null => {
     typeof Reflect.get(item, "path") === "string" &&
     String(Reflect.get(item, "path")).length <= LIMITS.maxPathLength;
   return value.every(isFolder) ? value.map(({ folderName, path, allowsFiles }) => ({ folderName, path, ...(allowsFiles === true && { allowsFiles }) })) : null;
+};
+
+// The recent folders that can be read, newest first. One that can't is left
+// out: they're only shortcuts, so it never costs the folder list they come with.
+export const readRecentFolderList = (value: unknown): RecentFolder[] => {
+  if (!Array.isArray(value)) return [];
+  const isRecentFolder = (item: unknown): item is RecentFolder =>
+    typeof item === "object" &&
+    item !== null &&
+    typeof Reflect.get(item, "path") === "string" &&
+    String(Reflect.get(item, "path")).length <= LIMITS.maxPathLength &&
+    Number.isFinite(Reflect.get(item, "startedAtMs"));
+  return value
+    .slice(0, LIMITS.maxRecentFolders)
+    .filter(isRecentFolder)
+    .map(({ path, startedAtMs }) => ({ path, startedAtMs }));
 };

@@ -1,11 +1,13 @@
 import { LISTING_PROBLEMS, START_PROBLEMS, isSubfolderName, readFolderPlace } from "./folder-place";
-import { readFolderList } from "./folders";
+import { readFolderList, readRecentFolderList } from "./folders";
 import { isIdentifierName, isImageId } from "./identifiers";
 import type { ImageAnswer, MachineToServer, PageToServer, PlaceAnswer, ServerToMachine } from "./messages";
 import { readSentImages, readSessionEntries, readSessionList } from "./sessions";
 import { readHandoffSettings } from "./handoff";
 import { LIMITS } from "./limits";
 import { readLoopChange } from "./loops";
+import { isReplyLevel } from "./reply-length";
+import { readQuestionAnswers, type QuestionAnswer } from "./questions";
 
 // Every message is read field by field before anything acts on it. A message
 // that's wrong in any way is dropped whole: one bad field must never crash a
@@ -32,6 +34,12 @@ const readPermissionAnswer = (message: object): { toolUseId: string; isAllowed: 
   const toolUseId = fieldOf(message, "toolUseId");
   const isAllowed = fieldOf(message, "isAllowed");
   return isShortText(toolUseId, LIMITS.maxIdTextLength) && typeof isAllowed === "boolean" ? { toolUseId, isAllowed } : null;
+};
+
+const readQuestionsAnswer = (message: object): { toolUseId: string; answers: QuestionAnswer[] } | null => {
+  const toolUseId = fieldOf(message, "toolUseId");
+  const answers = readQuestionAnswers(fieldOf(message, "answers"));
+  return isShortText(toolUseId, LIMITS.maxIdTextLength) && answers ? { toolUseId, answers } : null;
 };
 
 const readRequestId = (message: object): string | null => {
@@ -142,6 +150,14 @@ const readPageCommand = (value: unknown): PageToServer | null => {
     const answer = readPermissionAnswer(message);
     return answer ? { type, machineId, sessionName, ...answer } : null;
   }
+  if (type === "answer-questions") {
+    const answer = readQuestionsAnswer(message);
+    return answer ? { type, machineId, sessionName, ...answer } : null;
+  }
+  if (type === "set-reply-level") {
+    const level = fieldOf(message, "level");
+    return isReplyLevel(level) ? { type, machineId, sessionName, level } : null;
+  }
   if (type === "ask-for-output") {
     const kind = fieldOf(message, "kind");
     return isShortText(kind, LIMITS.maxNameTextLength) ? { type, machineId, sessionName, kind } : null;
@@ -203,6 +219,14 @@ const readMachineCommand = (value: unknown): ServerToMachine | null => {
     const answer = readPermissionAnswer(message);
     return answer ? { type, sessionName, ...answer } : null;
   }
+  if (type === "answer-questions") {
+    const answer = readQuestionsAnswer(message);
+    return answer ? { type, sessionName, ...answer } : null;
+  }
+  if (type === "set-reply-level") {
+    const level = fieldOf(message, "level");
+    return isReplyLevel(level) ? { type, sessionName, level } : null;
+  }
   if (type === "ask-for-output") {
     const kind = fieldOf(message, "kind");
     return isShortText(kind, LIMITS.maxNameTextLength) ? { type, sessionName, kind } : null;
@@ -228,7 +252,7 @@ const withRequestId = <T extends object>(message: object, read: T): T => {
   return requestId ? { ...read, requestId } : read;
 };
 const isSessionCommand = (read: { type: string }) =>
-  ["send-to-session", "ask-for-output", "answer-output", "answer-permission", "interrupt-session", "send-waiting-now", "hand-off-session", "set-handoff-settings", "save-loop", "stop-loop", "stop-session"].includes(read.type);
+  ["send-to-session", "ask-for-output", "answer-output", "answer-permission", "answer-questions", "set-reply-level", "interrupt-session", "send-waiting-now", "hand-off-session", "set-handoff-settings", "save-loop", "stop-loop", "stop-session"].includes(read.type);
 
 export const readPageToServer = (value: unknown): PageToServer | null => {
   const read = readPageCommand(value);
@@ -261,7 +285,7 @@ export const readMachineToServer = (value: unknown): MachineToServer | null => {
   }
   if (type === "folders") {
     const folders = readFolderList(fieldOf(message, "folders"));
-    return folders ? { type, folders } : null;
+    return folders ? { type, folders, recentFolders: readRecentFolderList(fieldOf(message, "recentFolders")) } : null;
   }
   if (type === "sessions") {
     const sessions = readSessionList(fieldOf(message, "sessions"));

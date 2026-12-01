@@ -1,10 +1,12 @@
 // Following a session's stream: each line Claude Code writes changes the
 // session (see stream/stream-lines.ts for what a line can be).
 import { COPIED_LIMITS, SESSION_LIMITS } from "../limits";
+import { QUESTIONS_TOOL, readAskedQuestions } from "../questions";
 import { readStreamLine, type StreamEvent } from "../stream/stream-lines";
 import { addConversation } from "./conversation";
 import { askContextUse, noteReset, noteTurnFailed, takeContextUse } from "./handoff";
 import { log } from "./inputs";
+import { hideReply, settleReply } from "./reply";
 import { applyOutputsEvent, setSessionState } from "./session-state";
 import { broadcastSessions, heldSessions, updateHeldSession, type HeldSession, type WaitingPermission } from "./store";
 
@@ -22,7 +24,10 @@ export const summaryOf = (input: unknown): string => {
 
 export const showPermissionAsks = (sessionName: string, session: HeldSession, waitingPermissions: WaitingPermission[]): void => {
   const { permissionAsks: _shown, ...summary } = session.summary;
-  const permissionAsks = waitingPermissions.map(({ toolUseId, tool, summary: what }) => ({ id: toolUseId, tool: tool.slice(0, COPIED_LIMITS.maxNameTextLength), summary: what }));
+  const permissionAsks = waitingPermissions.map(({ toolUseId, tool, summary: what, input }) => {
+    const questions = tool === QUESTIONS_TOOL && typeof input === "object" && input !== null ? readAskedQuestions(Reflect.get(input, "questions")) : null;
+    return { id: toolUseId, tool: tool.slice(0, COPIED_LIMITS.maxNameTextLength), summary: what, ...(questions && { questions }) };
+  });
   heldSessions.set(sessionName, { ...session, waitingPermissions, summary: permissionAsks.length > 0 ? { ...summary, permissionAsks } : summary });
   broadcastSessions();
 };
@@ -30,6 +35,7 @@ export const showPermissionAsks = (sessionName: string, session: HeldSession, wa
 // A turn that ended on an open question waits for the person. One talos
 // interrupted doesn't close a question: it's still worth answering.
 const endTurn = (sessionName: string, session: HeldSession, isError: boolean): void => {
+  settleReply(sessionName);
   if (isError && !session.isInterrupting) noteTurnFailed(sessionName);
   if (!(isError && session.isInterrupting)) applyOutputsEvent(sessionName, { type: "turn-ended" });
   const current = heldSessions.get(sessionName);
@@ -62,6 +68,7 @@ const applyStreamEvent = (sessionName: string, session: HeldSession, event: Stre
     askContextUse(sessionName, true);
   }
   if (event.type === "context-use") takeContextUse(sessionName, { usedTokens: event.usedTokens, maxTokens: event.maxTokens });
+  if (event.type === "reply-sent-back") hideReply(sessionName);
   if (event.type === "reset") noteReset(sessionName);
   if (event.type === "turn-over") endTurn(sessionName, session, event.isError);
   if (event.type === "permission-ask") {

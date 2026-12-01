@@ -1,6 +1,6 @@
 import { CircleAlertIcon, CircleStopIcon } from "lucide-react";
 import { useMemo } from "react";
-import { matchWaiting, type HandoffSettings, type LoopChange, type SessionEntry } from "talos-shared";
+import { isProgressOld, matchWaiting, type HandoffSettings, type LoopChange, type QuestionAnswer, type SessionEntry } from "talos-shared";
 import { ImageSourceContext, type ImageSource } from "@/components/chat-image";
 import { Conversation } from "@/components/conversation";
 import { DecisionCard } from "@/components/decision-card";
@@ -8,8 +8,11 @@ import { HandoffPopover } from "@/components/handoff-popover";
 import { IconButton } from "@/components/icon-button";
 import { LoopDialog } from "@/components/loop-dialog";
 import { PermissionCard } from "@/components/permission-card";
+import { ProgressReportView } from "@/components/progress-report";
+import { QuestionsCard } from "@/components/questions-card";
 import { MessageComposer } from "@/components/message-composer";
 import { WaitingPromptBubble } from "@/components/session-entry";
+import { ReplyLength } from "@/components/reply-length";
 import { SessionStateBadge } from "@/components/session-state-badge";
 import { Marker } from "@/components/ui/marker";
 import { MessageScrollerProvider, useMessageScroller } from "@/components/ui/message-scroller";
@@ -36,6 +39,8 @@ type SessionViewProps = {
   onSaveLoop: (change: LoopChange) => void;
   onStopLoop: () => void;
   onAnswerPermission: (toolUseId: string, isAllowed: boolean) => void;
+  onAnswerQuestions: (toolUseId: string, answers: QuestionAnswer[]) => void;
+  onSetReplyLevel: (level: number) => void;
   onLoadImage: LoadImage;
   returned?: ReturnedMessage;
   onReturnedTaken: () => void;
@@ -58,7 +63,7 @@ export const SessionView = (props: SessionViewProps) => {
 };
 
 const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
-  const { sessionRow, draftKey, entries, waitingPrompts, onSend, onAnswer, onInterrupt, onSendNow, onHandOff, onChangeHandoff, onSaveLoop, onStopLoop, onAnswerPermission, onLoadImage, returned, onReturnedTaken, notice } = props;
+  const { sessionRow, draftKey, entries, waitingPrompts, onSend, onAnswer, onInterrupt, onSendNow, onHandOff, onChangeHandoff, onSaveLoop, onStopLoop, onAnswerPermission, onAnswerQuestions, onSetReplyLevel, onLoadImage, returned, onReturnedTaken, notice } = props;
   const { scrollToEnd } = useMessageScroller();
 
   // Offline, the conversation stays, but nothing can reach the session.
@@ -78,6 +83,9 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
   // Not while Claude asks permission: a click then would only wait.
   const openDecision = isOnline && sessionRow.state === "needs-you" && !sessionRow.isPromptShowing ? sessionRow.decision : undefined;
 
+  // The newest stays above the conversation, so it isn't shown again in it.
+  const { progress } = sessionRow;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 px-4 lg:px-6">
       <div className="flex items-center justify-end gap-2">
@@ -88,8 +96,13 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
         {canInterrupt && <IconButton label="Interrupt" icon={<CircleStopIcon />} size="icon" className="size-7" onClick={onInterrupt} />}
         <SessionStateBadge state={sessionRow.state} isMachineConnected={isOnline} link={sessionRow.link} isSelfStarted={sessionRow.isSelfStarted} />
       </div>
+      {progress && (
+        <div className="mx-auto max-h-[30svh] w-full max-w-3xl shrink-0 overflow-y-auto">
+          <ProgressReportView report={progress} atMs={progress.atMs} isOld={isProgressOld(progress, sessionRow.loop, sessionRow.state)} />
+        </div>
+      )}
       <ImageSourceContext value={imageSource}>
-        <Conversation entries={entries.filter((entry) => entry.entryId !== openDecision?.id)}>
+        <Conversation entries={entries.filter((entry) => entry.entryId !== openDecision?.id && entry.entryId !== progress?.id && !(entry.kind === "text" && entry.isReplaced))}>
           {others.map(({ id, text }) => (
             <WaitingPromptBubble key={id} waitingPrompt={{ text, imagePreviewUrls: [] }} onSendNow={sendNowFor(id)} />
           ))}
@@ -120,13 +133,25 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
             }}
             returned={returned}
             onReturnedTaken={onReturnedTaken}
+            controls={sessionRow.replyLevel && <ReplyLength level={sessionRow.replyLevel} isOnline={isOnline} onChange={onSetReplyLevel} />}
           />
         </div>
         {/* Outside the conversation, so what waits on the person shows wherever they've scrolled. */}
         <div className="mx-auto flex max-h-[40svh] w-full max-w-3xl shrink-0 flex-col gap-2 overflow-y-auto empty:hidden">
-          {isOnline && sessionRow.permissionAsks?.map((ask) => (
-            <PermissionCard key={ask.id} ask={ask} onAnswer={(isAllowed) => onAnswerPermission(ask.id, isAllowed)} />
-          ))}
+          {sessionRow.permissionAsks?.map((ask) =>
+            ask.questions ? (
+              // Kept while offline, so what's been typed isn't lost.
+              <QuestionsCard
+                key={ask.id}
+                questions={ask.questions}
+                isOnline={isOnline}
+                onAnswer={(answers) => onAnswerQuestions(ask.id, answers)}
+                onDismiss={() => onAnswerPermission(ask.id, false)}
+              />
+            ) : (
+              isOnline && <PermissionCard key={ask.id} ask={ask} onAnswer={(isAllowed) => onAnswerPermission(ask.id, isAllowed)} />
+            ),
+          )}
           {isOnline && sessionRow.isPromptShowing && !sessionRow.permissionAsks && (
             <Marker>
               <CircleAlertIcon aria-hidden />

@@ -29,6 +29,7 @@ import {
   FOLDERS_CHECK_MS,
   FOLDERS_FILE,
   PAIRING_BUSY_WAIT_MS,
+  RECENT_FOLDERS_FILE,
   RETRY_LONGEST_WAIT_MS,
   RUNNER_SCRIPT,
   TALOS_FOLDER,
@@ -37,6 +38,7 @@ import { LOOPS_REPORT_MS, changeLoopFromPage, readShownLoops, removeLoop } from 
 import { createStatusLine } from "./status-line";
 import { readCredentials, saveCredentials } from "./credentials";
 import { changeFolders, readFolders, renameFolder } from "./folders";
+import { allowedRecentFolders, readRecentFolders, saveRecentFolder } from "./recent-folders";
 import { readShownImage } from "./shown-images";
 import { checkPlace, listSubfolders, startProblemOf } from "./subfolders";
 import { connectToSessions, type Result } from "./talos-sessions";
@@ -207,7 +209,8 @@ export const runConnect = async (): Promise<void> => {
 
   const sendFolders = async () => {
     const folders = await readFolders();
-    link.keepLatest(FOLDERS_LATEST, { type: "folders", folders });
+    const recentFolders = allowedRecentFolders(await readRecentFolders(), folders);
+    link.keepLatest(FOLDERS_LATEST, { type: "folders", folders, recentFolders });
     log.detail(`talos: told the server about ${folders.length} folder(s)`);
   };
 
@@ -274,7 +277,8 @@ export const runConnect = async (): Promise<void> => {
     });
     if (!result) return sendToServer({ type: "start-failed", requestId, problem: "unknown" });
     if (!result.ok) return sendToServer({ type: "start-failed", requestId, problem: startProblemOf(result.code) });
-    return sendToServer({ type: "session-started", requestId, sessionName });
+    sendToServer({ type: "session-started", requestId, sessionName });
+    return saveRecentFolder(checked.path, log.warn);
   };
 
   // Sent once and never kept, so an old list is never sent again.
@@ -307,6 +311,8 @@ export const runConnect = async (): Promise<void> => {
       const { sessionName, toolUseId, isAllowed, requestId } = message;
       return reportRefusal(await sessions.answerPermission(sessionName, toolUseId, isAllowed), requestId);
     }
+    if (message.type === "answer-questions") return reportRefusal(await sessions.answerQuestions(message.sessionName, message.toolUseId, message.answers), message.requestId);
+    if (message.type === "set-reply-level") return reportRefusal(await sessions.setReplyLevel(message.sessionName, message.level), message.requestId);
     if (message.type === "send-to-session") return reportRefusal(await sessions.send(message.sessionName, message.text, message.images, message.requestId), message.requestId);
     if (message.type === "stop-session") return reportRefusal(await sessions.stop(message.sessionName), message.requestId);
     if (message.type === "ask-for-output") {
@@ -327,15 +333,17 @@ export const runConnect = async (): Promise<void> => {
     log.event(`talos: folder ${message.folderName} is now called ${change.folder.folderName}`);
   };
 
-  // `talos folders add|remove` edits the folders file from another terminal;
-  // this tells the server within a second. The file's details are checked,
-  // not the folder watched: on Linux a folder watch opens each new file in it,
-  // and opening the session runner's sockets fails and crashed talos. It also
-  // follows a file replaced whole.
+  // `talos folders add|remove` and `talos sessions start` edit these files from
+  // another terminal; this tells the server within a second. Their details are
+  // checked, not the folder watched: on Linux a folder watch opens each new
+  // file in it, and opening the session runner's sockets fails and crashed
+  // talos. It also follows a file replaced whole.
   await mkdir(CREDENTIALS_FOLDER, { recursive: true, mode: CREDENTIALS_FOLDER_MODE });
-  watchFile(FOLDERS_FILE, { interval: FOLDERS_CHECK_MS }, (now, before) => {
-    if (now.mtimeMs !== before.mtimeMs) sendFoldersOrWarn();
-  });
+  [FOLDERS_FILE, RECENT_FOLDERS_FILE].forEach((file) =>
+    watchFile(file, { interval: FOLDERS_CHECK_MS }, (now, before) => {
+      if (now.mtimeMs !== before.mtimeMs) sendFoldersOrWarn();
+    }),
+  );
 
   startLocalStatusServer({
     allowedOrigin: serverOrigin,

@@ -1,7 +1,8 @@
 import { BracesIcon, CircleCheckIcon, CircleXIcon, EyeOffIcon, ImageIcon, LoaderCircleIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { Component, type ReactNode } from "react";
-import { handoffMessageLabel, readSessionDecision, type SessionEntry, type ToolOutcome } from "talos-shared";
+import { PROGRESS_KIND_NAME, handoffMessageLabel, readProgressReport, readSessionDecision, type SessionEntry, type ToolOutcome } from "talos-shared";
 import { ChatImage } from "@/components/chat-image";
+import { ProgressReportView } from "@/components/progress-report";
 import { MarkdownText } from "@/components/markdown-text";
 import { Attachment, AttachmentGroup, AttachmentMedia } from "@/components/ui/attachment";
 import { Badge } from "@/components/ui/badge";
@@ -141,6 +142,8 @@ const PlainOutputRow = ({ entry }: { entry: OutputEntry }) => (
 const OutputRow = ({ entry }: { entry: OutputEntry }) => {
   const { caption } = entry.fields;
   if (entry.outputKind === "image" && typeof caption === "string") return <ChatImage imageId={entry.entryId} caption={caption} />;
+  const progress = entry.outputKind === PROGRESS_KIND_NAME ? readProgressReport(entry.fields) : null;
+  if (progress) return <ProgressReportView report={progress} />;
   const decision = entry.outputKind === "decision" ? readSessionDecision({ ...entry.fields, id: entry.entryId, atMs: 0 }) : null;
   return decision ? <DecisionRow question={decision.question} choices={decision.choices} /> : <PlainOutputRow entry={entry} />;
 };

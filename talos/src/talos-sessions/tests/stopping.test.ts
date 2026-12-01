@@ -143,8 +143,10 @@ test(
       const work = folderIn(home, "work");
       expect(await other.start("one", "work", work)).toEqual({ ok: true });
       expect((await calls.sessions()).map(({ sessionName }) => sessionName)).toEqual(["one"]);
-      const runners = Bun.spawnSync(["pgrep", "-f", `fake-runner.ts ${home}`]).stdout.toString().trim().split("\n");
-      expect(runners).toHaveLength(1);
+      // The other one may still be on its way out.
+      const runners = () => Bun.spawnSync(["pgrep", "-f", `fake-runner.ts ${home}`]).stdout.toString().trim().split("\n");
+      await waitUntil(() => runners().length === 1, "one runner to be left");
+      expect(runners()).toEqual([String(pidIn(homePaths(home).runnerLock))]);
       await calls.stopRunner();
     }
   },

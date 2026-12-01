@@ -1,6 +1,7 @@
 import { MessageSquareIcon, RefreshCwIcon, RepeatIcon, SquareIcon } from "lucide-react";
-import { contextPercent, isContextHigh, type MachineSummary } from "talos-shared";
+import { contextPercent, isContextHigh, isProgressOld, overallProgress, type MachineSummary } from "talos-shared";
 import { IconButton } from "@/components/icon-button";
+import { ProgressMeter } from "@/components/progress-report";
 import { SessionStateBadge } from "@/components/session-state-badge";
 import { SessionStatusBadge } from "@/components/session-status-badge";
 import { PageLink } from "@/components/page-link";
@@ -71,6 +72,13 @@ export const SessionsTable = ({ machines, notice, onOpen, onStop, onAskUpdate, .
                   </button>
                   {sessionRow.loop && !sessionRow.loop.hasEnded && (
                     <RepeatIcon role="img" aria-label="Loop running" className="ml-1.5 inline size-3.5 text-muted-foreground" />
+                  )}
+                  {sessionRow.progress && (
+                    <ProgressMeter
+                      bar={overallProgress(sessionRow.progress.bars)}
+                      label={`${sessionRow.sessionName} progress`}
+                      className={`mt-1.5 w-24 ${isProgressOld(sessionRow.progress, sessionRow.loop, sessionRow.state) ? "opacity-50" : ""}`}
+                    />
                   )}
                 </TableCell>
                 <TableCell>{sessionRow.machineName}</TableCell>

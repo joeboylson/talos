@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { SessionEntry } from "talos-shared";
 import { SessionView } from "../../components/session-view";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import type { SessionRow } from "../../session-rows";
@@ -9,26 +10,26 @@ const sessionRow = { machineId: "m1", machineName: "atlas", sessionName: "web", 
 test("what the person couldn't do in a session is shown in it", () => {
   const html = renderToStaticMarkup(
     <TooltipProvider>
-      <SessionView sessionRow={sessionRow} isLoading={false} draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}} onAnswerPermission={() => {}} onLoadImage={async () => ({ problem: "none" })} onReturnedTaken={() => {}} notice="atlas: That question closed" />
+      <SessionView sessionRow={sessionRow} isLoading={false} draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}} onAnswerPermission={() => {}} onAnswerQuestions={() => {}} onSetReplyLevel={() => {}} onLoadImage={async () => ({ problem: "none" })} onReturnedTaken={() => {}} notice="atlas: That question closed" />
     </TooltipProvider>,
   );
   expect(html).toContain("atlas: That question closed");
 });
 
 const decision = { id: "d1", question: "Which one?", choices: ["A", "B"], atMs: 0 };
-const viewOf = (row: Partial<SessionRow>, waitingPrompts: { text: string; imagePreviewUrls: string[] }[] = []) =>
+const viewOf = (row: Partial<SessionRow>, waitingPrompts: { text: string; imagePreviewUrls: string[] }[] = [], entries: SessionEntry[] = []) =>
   renderToStaticMarkup(
     <TooltipProvider>
       <SessionView
         sessionRow={{ ...sessionRow, state: "needs-you", decision, ...row }}
         isLoading={false}
         draftKey="atlas/web"
-        entries={[]}
+        entries={entries}
         waitingPrompts={waitingPrompts}
         onSend={() => true}
         onAnswer={() => {}}
         onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}}
-        onAnswerPermission={() => {}} onLoadImage={async () => ({ problem: "none" })}
+        onAnswerPermission={() => {}} onAnswerQuestions={() => {}} onSetReplyLevel={() => {}} onLoadImage={async () => ({ problem: "none" })}
         onReturnedTaken={() => {}}
         notice={null}
       />
@@ -73,7 +74,7 @@ test("an offline machine's session keeps its conversation, says Offline, and can
 test("while the machine list is still coming, a session isn't called missing", () => {
   const html = renderToStaticMarkup(
     <TooltipProvider>
-      <SessionView sessionRow={null} isLoading draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}} onAnswerPermission={() => {}} onLoadImage={async () => ({ problem: "none" })} onReturnedTaken={() => {}} notice={null} />
+      <SessionView sessionRow={null} isLoading draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}} onAnswerPermission={() => {}} onAnswerQuestions={() => {}} onSetReplyLevel={() => {}} onLoadImage={async () => ({ problem: "none" })} onReturnedTaken={() => {}} notice={null} />
     </TooltipProvider>,
   );
   expect(html).not.toContain("No such session");
@@ -87,4 +88,32 @@ test("each waiting message can be sent now while a turn runs; one still on its w
   expect(countIn(viewOf({ state: "needs-you", isPromptShowing: true, waitingMessages }, own))).toBe(2);
   expect(countIn(viewOf({ state: "idle", waitingMessages }, own))).toBe(0);
   expect(countIn(viewOf({ state: "working", isMachineConnected: false, waitingMessages }, own))).toBe(0);
+});
+
+test("Claude's own questions show whole, not as a permission, and stay while the machine is offline", () => {
+  const questions = [{ question: "Which size?", header: "Size", options: [{ label: "Small", description: "Fits the tray" }, { label: "Large", description: "" }], multiSelect: false }];
+  const row = { state: "needs-you", isPromptShowing: true, permissionAsks: [{ id: "t1", tool: "AskUserQuestion", summary: "", questions }] } as Partial<SessionRow>;
+  const html = viewOf(row);
+  ["Which size?", "Small", "Fits the tray", "Large", 'aria-label="Answer"', 'aria-label="Dismiss"'].forEach((text) => expect(html).toContain(text));
+  expect(html).not.toContain('aria-label="Allow"');
+  expect(viewOf({ ...row, isMachineConnected: false })).toContain("Which size?");
+});
+
+test("a session's newest progress shows each bar's parts and time, and says when it's old", () => {
+  const progress = { id: "p1", atMs: 100, bars: [{ label: "Level 2", done: 36, doing: 20, total: 66 }], counts: [{ label: "waiting", count: 3 }], notes: [{ label: "Next", text: "Merge it" }] };
+  const html = viewOf({ state: "idle", progress });
+  ["Level 2", "36/66 · 55%", 'aria-valuetext="36 done, 20 in progress, 10 not started"', "waiting", "Merge it"].forEach((text) => expect(html).toContain(text));
+  expect(html).not.toContain('aria-label="Old"');
+  const loop = { message: { text: "x" }, schedule: "0 * * * *", limit: { runs: 3 }, startedAtMs: 0, sentRuns: 1, hasEnded: false, nextRunMs: null, recentRuns: [{ atMs: 200, outcome: "sent" as const }] };
+  expect(viewOf({ state: "idle", progress, loop })).toContain('aria-label="Old"');
+});
+
+test("the reply length shows with its level, and a reply a shorter one replaced doesn't show", () => {
+  const html = viewOf({ state: "idle", replyLevel: 3 }, [], [
+    { kind: "text", entryId: "e1", position: 0, text: "the long one", isReplaced: true },
+    { kind: "text", entryId: "e2", position: 1, text: "the short one" },
+  ]);
+  expect(html).toContain('aria-label="Reply length 3"');
+  expect(html).not.toContain("the long one");
+  expect(viewOf({ state: "idle" })).not.toContain("Reply length");
 });

@@ -3,7 +3,7 @@
 // fails if the copies drift (link-protocol.test.ts).
 import { SESSION_LIMITS } from "../limits";
 
-export const LINK_ROUTES = { checkIn: "/check-in", heartbeat: "/heartbeat", toolCall: "/tool-call", toolCheck: "/tool-check", stop: "/stop" } as const;
+export const LINK_ROUTES = { checkIn: "/check-in", heartbeat: "/heartbeat", toolCall: "/tool-call", toolCheck: "/tool-check", stop: "/stop", prompt: "/prompt" } as const;
 
 // Set in the session's env. The token is good for one check-in; the mod
 // unsets it, and swaps it for the secret it sends on every request after.
@@ -34,7 +34,12 @@ export type ToolCallAnswer = { result: string } | { deny: string };
 // now (an asked-for turn allows only its tool), and why.
 export type ToolCheckAsk = { tool: string; isSubagent: boolean };
 export type ToolCheckAnswer = { deny?: string };
-// A Stop: block says to keep going (an asked-for turn not answered yet), and why.
+// A message going in: context is what the session is told beside it, which the
+// person never sees.
+export type PromptAnswer = { context?: string };
+// A Stop, with the reply the turn would end on. block says to keep going (an
+// asked-for turn not answered yet, or a reply that's too long), and why.
+export const readStopReply = (body: unknown): string => (isPlainObject(body) && typeof body.reply === "string" ? body.reply : "");
 export type StopAnswer = { block?: string };
 
 export const readToolCheckAsk = (body: unknown): ToolCheckAsk | null => {

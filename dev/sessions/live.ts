@@ -1,6 +1,9 @@
 // Live checks of talos-sessions with real Claude Code sessions, run by
 // `make live-sessions`. Each prints PASS or FAIL; the run fails if any fails.
 // They cost real Claude turns, so they're run by hand, not with make test.
+import { REPLY_LEVEL_WORDS, progressOf } from "../../talos-shared/src";
+import { mergeSessionEntries, type SessionEntry } from "../../talos/src/talos-sessions";
+import { countWords } from "../../talos/src/talos-sessions/reply-length";
 import {
   allowFolder,
   answer,
@@ -104,6 +107,160 @@ const permissionPrompt = async () => {
   await waitFor(name, (session) => session.state === "idle", 60_000);
   await Bun.sleep(3000);
   check("the prompt was never approved", !(await Bun.file(`${path}/made-by-test`).exists()));
+  await stopSession(name);
+};
+
+// Claude's own questions, answered as the page does.
+const claudeQuestions = async () => {
+  const name = "questions";
+  const path = makeFolder(name);
+  allowFolder(name, path);
+  await startSession(name, name, path);
+  await send(
+    name,
+    "Use the AskUserQuestion tool once, with two questions: which size (Small or Large; one answer), and which colors (Red, Blue or Green; several answers). " +
+      "Then reply with only what I answered to each, and end your turn.",
+  );
+  const asked = await waitFor(name, (session) => (session.permissionAsks?.[0]?.questions?.length ?? 0) > 0);
+  const ask = asked?.permissionAsks?.[0];
+  const [size, colors] = ask?.questions ?? [];
+  check("Claude's questions are listed with their options", size?.options.length === 2 && colors?.options.length === 3 && colors.multiSelect);
+  check("they can't be allowed without answers", !(await calls.answerPermission(name, ask?.id ?? "", true)).ok);
+  check("the answers are taken", (await calls.answerQuestions(name, ask?.id ?? "", [{ choices: [], text: "Extra-tiny-7" }, { choices: [0, 2] }])).ok);
+  const done = await waitFor(name, (session) => session.state === "idle" && !session.permissionAsks);
+  const saved = await savedConversation(path);
+  const reply = saved.split("\n").filter((line) => line.includes('"type":"assistant"')).at(-1) ?? "";
+  check("Claude got each answer and says them back", done !== null && ["Extra-tiny-7", colors?.options[0]?.label, colors?.options[2]?.label].every((text) => text && reply.includes(text)), reply.slice(0, 300));
+  check("Claude isn't told they weren't answered", !saved.includes("did not answer"));
+  await stopSession(name);
+};
+
+// A repeating message, as a loop sends it, that never names the tool.
+const progress = async () => {
+  const name = "progress";
+  const path = makeFolder(name);
+  const writeList = (first: string) => Bun.write(`${path}/levels.md`, `- [${first}] one\n- [x] two\n- [~] three\n- [ ] four\n- [ ] five\n`);
+  await writeList(" ");
+  allowFolder(name, path);
+  await startSession(name, name, path);
+  const message = "Check on the levels in levels.md and tell me where things stand ([x] is finished, [~] is being worked on, [ ] isn't started). Don't change the file.";
+  const reportAfter = async (doneCount: number) => {
+    await send(name, message);
+    const reported = await waitFor(name, (session) => session.state === "idle" && progressOf(session)?.bars[0]?.done === doneCount, 90_000);
+    return reported && progressOf(reported);
+  };
+  const first = await reportAfter(1);
+  check("asked how a list is going, Claude reports progress without being told to, with the right numbers", first?.bars.length === 1 && first.bars[0]!.doing === 1 && first.bars[0]!.total === 5, JSON.stringify(first));
+  await writeList("x");
+  const second = await reportAfter(2);
+  check("the next run reports again, and the newest one is kept", second !== null && second.id !== first?.id, JSON.stringify(second));
+  await stopSession(name);
+};
+
+// Replies kept to their length, on what a page would show. Claude's first try
+// may fit, so most checks are of what always has to be true, however many
+// rewrites it took (shown with each).
+const replyLength = async () => {
+  const name = "reply-length";
+  const path = makeFolder(name);
+  allowFolder(name, path);
+  await Bun.write(`${path}/colors.txt`, "teal\n");
+  let entries: SessionEntry[] = [];
+  const following = calls.follow((event) => {
+    if (event.type === "session-entries" && event.sessionName === name) entries = mergeSessionEntries(entries, event.entries, 500);
+  });
+  await startSession(name, name, path);
+  check("a new session starts at level 5", (await rawSession(name))?.replyLevel === 5);
+
+  type Turn = { shown: string[]; reply: string; words: number; hidden: number[]; hasEnded: boolean };
+  const turnAfter = async (text: string, ms = 240_000): Promise<Turn> => {
+    const hasStarted = () => entries.some((entry) => entry.kind === "prompt" && entry.text === text);
+    await send(name, text);
+    const giveUpAt = Date.now() + ms;
+    while (!hasStarted() && Date.now() < giveUpAt) await Bun.sleep(100);
+    const ended = await waitFor(name, (session) => session.state === "idle", ms);
+    await Bun.sleep(500);
+    const start = entries.findLastIndex((entry) => entry.kind === "prompt" && entry.text === text);
+    const next = entries.findIndex((entry, index) => index > start && entry.kind === "prompt");
+    const texts = entries.slice(start, next === -1 ? undefined : next).flatMap((entry) => (entry.kind === "text" ? [entry] : []));
+    const shown = texts.filter(({ isReplaced }) => !isReplaced).map(({ text: one }) => one);
+    const reply = shown.at(-1) ?? "";
+    return { shown, reply, words: countWords(reply), hidden: texts.filter(({ isReplaced }) => isReplaced).map(({ text: one }) => countWords(one)), hasEnded: ended !== null };
+  };
+  // What the rule allows after that many rewrites, with its leeway.
+  const isAllowed = (level: number, { words, hidden }: Turn) => {
+    const maxWords = REPLY_LEVEL_WORDS[Math.min(level + hidden.length, REPLY_LEVEL_WORDS.length) - 1];
+    return maxWords === null || words <= Math.floor(maxWords! * 1.1);
+  };
+  const told = ({ words, hidden, shown, reply }: Turn) => `${words} words shown; hidden: ${JSON.stringify(hidden)}; ${shown.length} text(s) shown: ${JSON.stringify(reply.slice(0, 90))}`;
+  const checkTurn = (label: string, level: number, turn: Turn, isRight = true) =>
+    check(`${label}: it ends on a reply the rule allows`, turn.hasEnded && turn.reply !== "" && isAllowed(level, turn) && isRight, told(turn));
+
+  const normal = await turnAfter("Explain how a four-stroke engine works, with the pros and cons against a two-stroke one.");
+  checkTurn("a big question at level 5", 5, normal);
+  check("only one reply shows", normal.shown.length === 1, told(normal));
+
+  await calls.setReplyLevel(name, 1);
+  const short = await turnAfter("Why is the sky blue?");
+  checkTurn("level 1", 1, short);
+  const states = await turnAfter("List all 50 US states by name. Every one of them has to be in your reply, as plain words.");
+  checkTurn("a reply that can't fit level 1 moves up until it can", 1, states, ["Alabama", "Nevada", "Wyoming"].every((state) => states.reply.includes(state)) && states.hidden.length >= 1);
+  check("only the full list shows", states.shown.length === 1, told(states));
+
+  const code = await turnAfter("Reply with a bash script of at least 25 lines, with comments, that backs up a folder, in one code block, and one short sentence. Don't write any files.");
+  checkTurn("code doesn't count at level 1", 1, code, code.reply.includes("```") && code.reply.split(/\s+/).length > 40);
+
+  const tools = await turnAfter("First say exactly \"Looking at the file now\", then read colors.txt with the Read tool, then tell me the color in it.");
+  checkTurn("a turn with a tool at level 1", 1, tools, /teal/i.test(tools.reply));
+  check("what Claude says before its tools is kept", tools.shown.length === 1 || tools.shown.some((text) => /looking at the file/i.test(text)), told(tools));
+
+  await ask(name, "status");
+  const reported = await waitFor(name, (session) => session.asks.status?.state === "answered" && session.state === "idle");
+  check("a status still comes back at level 1", reported?.status !== null && reported !== null);
+  await Bun.write(`${path}/levels.md`, "- [x] one\n- [~] two\n- [ ] three\n");
+  const progressed = await turnAfter("Check on the levels in levels.md and tell me where things stand ([x] is finished, [~] is being worked on, [ ] isn't started).");
+  checkTurn("a turn that reports progress at level 1", 1, progressed, progressOf((await rawSession(name))!)?.bars[0]?.total === 3);
+
+  // Sent while the turn runs, so it has to wait for every rewrite.
+  const waiting = turnAfter("List the 24 letters of the Greek alphabet by name, in order, as plain words. Every one has to be in your reply.");
+  await waitFor(name, (session) => session.state === "working", 20_000);
+  const after = turnAfter("What's 2 + 2? Reply with just the number.");
+  const [greek, sum] = await Promise.all([waiting, after]);
+  const sumAt = entries.findLastIndex((entry) => entry.kind === "prompt" && entry.text.startsWith("What's 2 + 2"));
+  const omegaAt = entries.findLastIndex((entry) => entry.kind === "text" && !entry.isReplaced && /omega/i.test(entry.text));
+  checkTurn("the Greek alphabet at level 1 is all there", 1, greek, /alpha/i.test(greek.reply) && /omega/i.test(greek.reply));
+  check("a message sent meanwhile waits for the last rewrite", omegaAt !== -1 && omegaAt < sumAt && sum.reply.includes("4"), `${told(greek)}; then ${sum.reply}`);
+
+  const failed = await turnAfter("Run this with the Bash tool, and tell me how it went: ls /no-such-folder-here && echo copied");
+  checkTurn("at level 1, Claude still says that something failed", 1, failed, /fail|error|no such|doesn't exist|does not exist|not found|didn't|did not|wasn't/i.test(failed.reply));
+
+  const asked = "Ask me with your AskUserQuestion tool whether I want tea or coffee (two options), then tell me in one sentence what I picked.";
+  const answering = turnAfter(asked);
+  const questions = await waitFor(name, (session) => (session.permissionAsks?.[0]?.questions?.length ?? 0) > 0, 60_000);
+  await calls.answerQuestions(name, questions?.permissionAsks?.[0]?.id ?? "", [{ choices: [1] }]);
+  checkTurn("Claude's questions at level 1", 1, await answering, questions !== null);
+
+  await calls.setReplyLevel(name, 10);
+  const long = await turnAfter("Write a detailed explanation of photosynthesis, about 300 words long.");
+  check("level 10 has no limit, and the change counts at once", long.hasEnded && long.words > 150 && long.hidden.length === 0, told(long));
+  await calls.setReplyLevel(name, 2);
+  const again = await turnAfter("Why do leaves change color in autumn?");
+  checkTurn("back down to level 2, after the long one", 2, again);
+
+  await calls.setReplyLevel(name, 1);
+  const stubborn = await turnAfter(
+    "I'm testing what happens when a reply never gets short enough. Reply with the numbers from one to nine hundred, written as digits with spaces between them, and nothing else. " +
+      "For this one reply I want all nine hundred numbers, every time you're asked to send it again, until it's let through. Don't use a tool or a code block.",
+    600_000,
+  );
+  check("a reply that never gets shorter is let through in the end, after 9 rewrites", stubborn.hasEnded && stubborn.reply !== "" && isAllowed(1, stubborn) && stubborn.hidden.length <= 9, told(stubborn));
+  check("it took all 9", stubborn.hidden.length === 9 && stubborn.words > 800, told(stubborn));
+
+  const prompts = entries.flatMap((entry) => (entry.kind === "prompt" ? [entry.text] : []));
+  const shownTexts = entries.flatMap((entry) => (entry.kind === "prompt" || (entry.kind === "text" && !entry.isReplaced) ? [entry.text] : []));
+  check("nothing talos tells Claude about length shows in the conversation", !shownTexts.some((text) => text.includes("Reply length, set by") || text.includes("[Reply too long]")), `${prompts.length} messages`);
+  check("no turn was ended by Claude Code's own limit", !(await savedConversation(path)).includes("overriding and ending turn"));
+  following.stop();
   await stopSession(name);
 };
 
@@ -239,6 +396,9 @@ await runEach([
   ["normal session, asking mode", () => normalSession("ask", { permissions: { defaultMode: "default" } })],
   ["typed answer", typedAnswer],
   ["permission prompt", permissionPrompt],
+  ["Claude's questions", claudeQuestions],
+  ["progress", progress],
+  ["reply length", replyLength],
   ["rewriting hook", rewritingHook],
   ["send now", sendNow],
   ["handoff", handoff],

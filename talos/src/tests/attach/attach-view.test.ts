@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { entryBlock, isTurnRunning, pendingMessages, permissionParts, readTyped, reportedStatus, statusParts, withoutSaved, type Block, type Part } from "../../attach-view";
+import { barText, entryBlock, isTurnRunning, pendingMessages, permissionParts, readTyped, reportedStatus, statusParts, withoutSaved, type Block, type Part } from "../../attach-view";
 import { HANDOFF_REQUEST_TEXT, HANDOFF_RESUME_START } from "talos-shared";
 import { STATUS_KIND } from "../../session-outputs";
 import type { SessionEntry, SessionSummary } from "../../talos-sessions";
@@ -109,4 +109,43 @@ test("Ctrl-C stops a turn that's running, a permission question included", () =>
   expect(isTurnRunning(session({ state: "working", isTurnOver: false }))).toBe(true);
   expect(isTurnRunning(asking)).toBe(true);
   expect(isTurnRunning(questioned)).toBe(false);
+});
+
+describe("progress in the terminal", () => {
+  test.each([
+    ["all done", { done: 79, doing: 0, total: 79 }, "████████████████████████"],
+    ["some of each", { done: 36, doing: 20, total: 66 }, "█████████████▒▒▒▒▒▒▒░░░░"],
+    ["a little done", { done: 4, doing: 33, total: 66 }, "█▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░"],
+    ["none started", { done: 0, doing: 0, total: 5 }, "░".repeat(24)],
+    ["too little for a cell still shows", { done: 1, doing: 1, total: 1000 }, `█▒${"░".repeat(22)}`],
+    ["nearly done isn't full", { done: 999, doing: 0, total: 1000 }, `${"█".repeat(23)}░`],
+    ["the last one being worked on", { done: 999, doing: 1, total: 1000 }, `${"█".repeat(23)}▒`],
+  ])("%s", (_name, bar, text) => {
+    expect(barText(bar)).toBe(text);
+  });
+
+  test("every bar is as wide as the rest, whatever its numbers", () => {
+    const totals = Array.from({ length: 60 }, (_, index) => index + 1);
+    const widths = totals.flatMap((total) =>
+      Array.from({ length: total + 1 }, (_, done) => [0, 1, total - done].filter((doing) => done + doing <= total).map((doing) => barText({ done, doing, total }).length)).flat(),
+    );
+    expect(new Set(widths)).toEqual(new Set([24]));
+  });
+
+  test("a report lines up its labels", () => {
+    const fields = {
+      bars: [{ label: "L1", done: 79, doing: 0, total: 79 }, { label: "L2 proof", done: 4, doing: 33, total: 66 }],
+      counts: [{ label: "going", count: 9 }, { label: "waiting", count: 3 }],
+      notes: [{ label: "Did", text: "Merged #647" }, { label: "Waiting", text: "#642 tests" }],
+    };
+    const block = entryBlock({ kind: "output", entryId: "e", position: 0, outputKind: "progress", fields });
+    expect(block?.look).toBe("progress");
+    expect(textOf((block as { parts: Part[] }).parts).split("\n")).toEqual([
+      "9 going · 3 waiting",
+      "L1       ████████████████████████ 79/79 100%",
+      "L2 proof █▒▒▒▒▒▒▒▒▒▒▒▒░░░░░░░░░░░ 4/66 6%",
+      "Did     Merged #647",
+      "Waiting #642 tests",
+    ]);
+  });
 });

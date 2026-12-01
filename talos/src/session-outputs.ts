@@ -1,6 +1,6 @@
 // Talos's kinds of structured output. talos-sessions runs them without knowing
 // what they are; talos passes this list in when it starts the session runner.
-import { HANDOFF_REQUEST_TEXT, HANDOFF_RESUME_START, LIMITS, REPORTED_STATUSES } from "talos-shared";
+import { HANDOFF_REQUEST_TEXT, HANDOFF_RESUME_START, LIMITS, PROGRESS_KIND_NAME, REPORTED_STATUSES, readProgressReport, type ProgressReport } from "talos-shared";
 import { saveShownImage } from "./shown-images";
 import { TALOS_LIMITS } from "./limits";
 import { PROSE, cleanLine, saysSomething, type HandoffInput, type OutputKind, type TurnShape } from "./talos-sessions";
@@ -121,6 +121,77 @@ export const IMAGE_KIND: OutputKind = {
   save: ({ path }, output) => saveShownImage(String(path), output),
 };
 
+// Checked before cleaning, which only shortens, and each text must still say something.
+export const readProgress = (toolInput: unknown): ProgressReport | null => {
+  const report = readProgressReport(toolInput);
+  if (!report) return null;
+  const cleaned = {
+    bars: report.bars.map((bar) => ({ ...bar, label: cleanLine(bar.label) })),
+    counts: report.counts.map((count) => ({ ...count, label: cleanLine(count.label) })),
+    notes: report.notes.map(({ label, text }) => ({ label: cleanLine(label), text: cleanLine(text) })),
+  };
+  const texts = [...cleaned.bars, ...cleaned.counts, ...cleaned.notes].map(({ label }) => label).concat(cleaned.notes.map(({ text }) => text));
+  return texts.every(saysSomething) ? cleaned : null;
+};
+
+const PROGRESS_TOOL_NAME = "report_progress";
+const progressLabel = { type: "string", description: `a few words, at most ${LIMITS.maxProgressLabelLength} characters` };
+const progressCount = { type: "integer", minimum: 0 };
+export const PROGRESS_KIND: OutputKind = {
+  kind: PROGRESS_KIND_NAME,
+  toolName: PROGRESS_TOOL_NAME,
+  description:
+    "Show the person how far work with parts you can count has got, as progress bars. Call it once, near the end of each turn that works on " +
+    "or checks on it, like each run of a repeating message, even if nothing changed. Skip it for work that has no parts to count. " +
+    "Send only numbers you know, never guesses: the bars, percentages and time are added for you, so don't draw or repeat them in your reply. " +
+    "Notes are for what changed, what's next or what you're waiting for, not for questions.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      bars: {
+        type: "array",
+        description: "one for each kind of work. What's left of total after done and doing hasn't been started",
+        items: {
+          type: "object",
+          properties: {
+            label: progressLabel,
+            done: { ...progressCount, description: "finished" },
+            doing: { ...progressCount, description: "being worked on now (0 if left out)" },
+            total: { type: "integer", minimum: 1, description: "all of them: at least done and doing together" },
+          },
+          required: ["label", "done", "total"],
+        },
+        minItems: 1,
+        maxItems: LIMITS.maxProgressBars,
+      },
+      counts: {
+        type: "array",
+        description: "other numbers worth seeing, like how many are waiting",
+        items: { type: "object", properties: { label: progressLabel, count: progressCount }, required: ["label", "count"] },
+        maxItems: LIMITS.maxProgressItems,
+      },
+      notes: {
+        type: "array",
+        description: 'short lines, with labels like "Did", "Next" or "Waiting"',
+        items: {
+          type: "object",
+          properties: { label: progressLabel, text: { type: "string", description: `one line, at most ${LIMITS.maxProgressNoteLength} characters` } },
+          required: ["label", "text"],
+        },
+        maxItems: LIMITS.maxProgressItems,
+      },
+    },
+    required: ["bars"],
+  },
+  readFields: readProgress,
+  badInputReason:
+    `Call ${PROGRESS_TOOL_NAME} with 1–${LIMITS.maxProgressBars} bars, and at most ${LIMITS.maxProgressItems} counts and ${LIMITS.maxProgressItems} notes, all short. ` +
+    "Use whole numbers, with each bar's done and doing together no more than its total.",
+  typedFields: {},
+  waits: false,
+  keepsLatest: true,
+};
+
 // The note isn't cleaned like a line shown to people: it's only ever written to
 // a file. next: whether there's work left that the person has already asked for.
 export const readHandoff = (toolInput: unknown): { note: string; next: "continue" | "wait" } | null => {
@@ -179,8 +250,9 @@ export const HANDOFF: HandoffInput = {
       : "Then say in one line where things stand, and end your turn."),
 };
 
-export const OUTPUT_KINDS = [STATUS_KIND, DECISION_KIND, IMAGE_KIND, HANDOFF_KIND];
+export const OUTPUT_KINDS = [STATUS_KIND, DECISION_KIND, IMAGE_KIND, PROGRESS_KIND, HANDOFF_KIND];
 
-// A normal turn is prose, and may also ask the person a decision or show
-// images. Status is only ever asked for, so a session can't send one on its own.
-export const PROSE_TURN: TurnShape = { output: PROSE, optional: [DECISION_KIND.kind, IMAGE_KIND.kind] };
+// A normal turn is prose, and may also ask the person a decision, show images
+// or report progress. Status is only ever asked for, so a session can't send
+// one on its own.
+export const PROSE_TURN: TurnShape = { output: PROSE, optional: [DECISION_KIND.kind, IMAGE_KIND.kind, PROGRESS_KIND.kind] };

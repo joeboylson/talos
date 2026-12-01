@@ -1,5 +1,6 @@
 import { parseJsonOrNull } from "../json";
 import { SESSION_LIMITS } from "../limits";
+import { QUESTIONS_TOOL, readAskedQuestions } from "../questions";
 import { STRUCTURED_TOOL_PREFIX } from "../kinds";
 import { capDroppedMarkers, readSessionEntry, toDroppedMarker, type SessionEntry, type UnnumberedEntry } from "../shapes";
 import { TOOL_SUMMARY_SHOWN_LENGTH } from "../constants";
@@ -75,6 +76,11 @@ export const summarizeToolInput = (input: unknown): string => {
   return truncate((firstTellingValue ?? "").replace(/\s+/g, " ").trim(), TOOL_SUMMARY_SHOWN_LENGTH);
 };
 
+// Claude's questions have no field that sums them up.
+const describeQuestions = (input: unknown): unknown => ({
+  description: (readAskedQuestions(typeof input === "object" && input !== null ? Reflect.get(input, "questions") : null) ?? []).map(({ question }) => question).join(" "),
+});
+
 const readPromptLine = (entryId: string, blocks: ContentBlock[]): UnnumberedEntry[] => {
   const typedText = blocks.flatMap((block) => (block.type === "text" && typeof block.text === "string" ? [block.text] : [])).join("\n");
   const imageCount = blocks.filter((block) => block.type === "image").length;
@@ -109,7 +115,7 @@ const readAssistantLine = (lineId: string, blocks: ContentBlock[]): TranscriptIt
     if (block.type === "tool_use" && typeof block.id === "string" && isStructured) return [{ kind: "structured-call", toolUseId: block.id }];
     if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") {
       const toolName = truncate(block.name, SESSION_LIMITS.maxNameTextLength);
-      return [{ kind: "tool", entryId: block.id, toolName, summary: summarizeToolInput(block.input), outcome: "running" }];
+      return [{ kind: "tool", entryId: block.id, toolName, summary: summarizeToolInput(block.name === QUESTIONS_TOOL ? describeQuestions(block.input) : block.input), outcome: "running" }];
     }
     return [];
   });

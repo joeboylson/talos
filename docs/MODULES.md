@@ -63,7 +63,8 @@ Each block below is listed as what goes in → what comes out.
     has a cleared session pick up, which mustn't hold any of the note. A kind
     can save what its call points to before its output is taken, or say why
     it can't, and the program can be told when a session ends, so what was
-    saved can go. Tests can also set the command it
+    saved can go. It can also limit replies: each level's most words and
+    what the session is told, and the level a new session starts at. Tests can also set the command it
     runs as Claude; otherwise it runs the pinned Claude Code, headless (no
     terminal: JSON lines on its input and output).
   - In, through its plain calls (`connectToSessions({ home, runnerScript })`):
@@ -71,17 +72,19 @@ Each block below is listed as what goes in → what comes out.
     turn, waiting while a turn runs), send a waiting one now by its id (it
     stops the turn and goes in next), hand it off, read and set when
     sessions hand off, interrupt its turn, answer a
-    permission question it waits on (allow or deny), stop it, ask it for a
-    kind of output, answer an open output by its id, list the sessions,
+    permission question it waits on (allow or deny), answer Claude's own
+    questions (one answer for each), set how long its replies may be, stop it, ask it for a kind of output, answer an open output by its id, list the sessions,
     follow events, and start, check or stop the session runner itself.
   - Out: results and refusals for each call; each session's state (from its
     stream), the path of the folder it started in, whether its mod's link is up or lost, whether its running
     turn was started by Claude Code on its own, its asks
-    (state and latest answer per kind), its open outputs, its conversation as
+    (state and latest answer per kind), its open outputs, the newest output
+    of each kind that keeps it, its conversation as
     entries in conversation order (outputs and dropped markers included),
     how full its conversation is and how far a handoff has got, the handoff
     settings, its waiting messages (each with its id), the permission questions it waits on (each with
-    its tool and what it would do), notices like a dropped answer, and each
+    its tool and what it would do, or Claude's own questions and their
+    options), notices like a dropped answer, and each
     waiting message given back (with the request id it was sent with) when
     an interrupt means it won't go in.
   - Refusal codes: `no-such-session`, `already-running`, `too-many-sessions`,
@@ -99,6 +102,7 @@ Each block below is listed as what goes in → what comes out.
     (the sessions' mods),
     `mod/<hash>/` (the mod's snapshot), `claude-code/<version>/claude` (the
     pinned Claude Code, a hard link to the installer's copy), `runner.lock` (the one runner holding the home),
+    `runner.lock.turn` (held while a starting runner looks at that lock and takes it),
     `runner.log` (moved to `runner.log.1` past 10 MB when a runner starts),
     `quarantine.log` (dropped items' data), `handoff.json` (the handoff
     settings), `handoffs/<session>/` (each session's newest 50 notes) and `session-groups.json` (what a runner that dies outright leaves to end).

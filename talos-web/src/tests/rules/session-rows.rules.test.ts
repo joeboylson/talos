@@ -21,6 +21,7 @@ const machine = fc.record({
   isConnected: fc.boolean(),
   areFoldersReady: fc.boolean(),
   folders: fc.constant([]),
+  recentFolders: fc.constant([]),
   sessions: fc.option(fc.uniqueArray(session, { selector: (s) => s.sessionName, maxLength: 6 }), { nil: null }),
 }) as fc.Arbitrary<MachineSummary>;
 

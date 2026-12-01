@@ -215,3 +215,32 @@ test(
   },
   30_000,
 );
+
+test(
+  "the summary keeps the newest output of a kind that keeps it, over later turns, and never one turned down",
+  async () => {
+    const work = join(home, "latest");
+    mkdirSync(work);
+    expect(await calls.start("latest", "latest", work)).toEqual({ ok: true });
+    await waitUntil(() => latest.latest?.state === "idle", "the session to be ready");
+    const keptNow = async () => (await calls.sessions()).find(({ sessionName }) => sessionName === "latest")?.latestOutputs;
+    const keep = async (text: string) => {
+      expect(await calls.send("latest", `keep ${text}`)).toEqual({ ok: true });
+      const giveUpAt = Date.now() + 5000;
+      while ((await keptNow())?.kept?.fields.text !== text && Date.now() < giveUpAt) await Bun.sleep(50);
+      return (await keptNow())?.kept;
+    };
+    const startedAtMs = Date.now();
+    expect(await keep("first")).toMatchObject({ id: expect.any(String), fields: { text: "first" } });
+    const kept = await keep("second");
+    expect(kept).toMatchObject({ id: expect.any(String), fields: { text: "second" } });
+    expect(kept!.atMs).toBeGreaterThanOrEqual(startedAtMs);
+    expect(kept!.atMs).toBeLessThanOrEqual(Date.now());
+    expect(await calls.send("latest", "keep refused")).toEqual({ ok: true });
+    await waitUntil(() => texts("latest").some((text) => text.startsWith("DENIED")), "the refusal");
+    expect(await calls.send("latest", "go")).toEqual({ ok: true });
+    await waitUntil(() => latest.latest?.openOutputs.length === 1, "a later turn's question");
+    expect(await keptNow()).toEqual({ kept: kept! });
+  },
+  20_000,
+);

@@ -214,3 +214,38 @@ test("the page's Deny says no to a prompt", async () => {
   expect(await calls.answerPermission("refusing", summaryOf("refusing")!.permissionAsks![0]!.id, false)).toEqual({ ok: true });
   await waitUntil(() => readFileSync(join(folder, "transcript.jsonl"), "utf8").includes("REFUSED"), "the prompt to be refused");
 }, 20_000);
+
+const askQuestions = async (name: string, message: string) => {
+  const folder = await startIn(name, name);
+  await waitUntil(() => stateOf(name) === "idle", "the session to be ready");
+  expect(await calls.send(name, message)).toEqual({ ok: true });
+  await waitUntil(() => (summaryOf(name)?.permissionAsks?.length ?? 0) > 0, "the questions to be listed");
+  return { ask: summaryOf(name)!.permissionAsks![0]!, transcript: () => readFileSync(join(folder, "transcript.jsonl"), "utf8").replaceAll("\\", "") };
+};
+
+test("Claude's own questions are listed whole; they can't be allowed without answers, and the answers get to Claude", async () => {
+  const { ask, transcript } = await askQuestions("questions", "questions");
+  expect(ask).toMatchObject({
+    tool: "AskUserQuestion",
+    questions: [{ question: "Which size?", header: "Size", options: [{ label: "Small", description: "fits" }, { label: "Large", description: "" }], multiSelect: false }],
+  });
+  expect(await calls.answerPermission("questions", ask.id, true)).toMatchObject({ ok: false, code: "not-a-choice" });
+  expect(await calls.answerQuestions("questions", ask.id, [{ choices: [7] }])).toMatchObject({ ok: false, code: "not-a-choice" });
+  expect(summaryOf("questions")?.permissionAsks).toHaveLength(1);
+  expect(await calls.answerQuestions("questions", ask.id, [{ choices: [1] }])).toEqual({ ok: true });
+  await waitUntil(() => transcript().includes('"answers":{"Which size?":"Large"}'), "the answer to get there");
+  await waitUntil(() => summaryOf("questions")?.permissionAsks === undefined, "the questions to leave the list");
+  expect(await calls.answerQuestions("questions", ask.id, [{ choices: [1] }])).toMatchObject({ ok: false, code: "closed" });
+}, 20_000);
+
+test("questions that can't be shown can only be turned down, and answers never allow another tool", async () => {
+  const { ask, transcript } = await askQuestions("bad-questions", "bad-questions");
+  expect(ask.questions).toBeUndefined();
+  expect(await calls.answerPermission("bad-questions", ask.id, true)).toMatchObject({ ok: false, code: "not-a-choice" });
+  expect(await calls.answerPermission("bad-questions", ask.id, false)).toEqual({ ok: true });
+  await waitUntil(() => transcript().includes('"behavior":"deny"'), "the no to get there");
+
+  const bash = await askQuestions("not-questions", "prompt");
+  expect(await calls.answerQuestions("not-questions", bash.ask.id, [{ choices: [0] }])).toMatchObject({ ok: false, code: "closed" });
+  expect(await calls.answerPermission("not-questions", bash.ask.id, false)).toEqual({ ok: true });
+}, 20_000);

@@ -1,5 +1,6 @@
 // The session runner's state: the sessions it holds, one record each, and who is
 // listening for events. Every other runner file reads and changes sessions here.
+import type { ReplyState } from "./reply";
 import type { Subprocess } from "bun";
 import type { HandoffStage, SentImage, SessionEntry, SessionSummary } from "../shapes";
 import { DEFAULT_HANDOFF_SETTINGS } from "../handoff-settings";
@@ -74,6 +75,7 @@ export type HeldSession = {
   isTurnOver: boolean;
   // talos interrupted the running turn: its end doesn't close a question.
   isInterrupting: boolean;
+  reply: ReplyState;
   handoff: Handoff | null;
   // The last one failed or was stopped: none starts by itself until the
   // person's next message.

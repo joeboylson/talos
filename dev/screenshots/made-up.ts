@@ -1,6 +1,6 @@
 // A signed-in admin and made-up machines on the throwaway server, for the
 // screenshots and the page tests: no real talos, and no Claude.
-import type { ContextUse, HandoffSettings, HandoffStage, LoopShown, ServerToMachine } from "../../talos-shared/src";
+import type { ContextUse, HandoffSettings, HandoffStage, LatestOutput, LoopShown, PermissionAsk, RecentFolder, ServerToMachine } from "../../talos-shared/src";
 import { createDocumentClient } from "../../talos-server/src/dynamo";
 import { createSessionToken } from "../../talos-server/src/session";
 import { createSignInsTable } from "../../talos-server/src/sign-ins-table";
@@ -44,14 +44,16 @@ type MadeUpSession = {
   handoffSettings?: HandoffSettings;
   loop?: LoopShown;
   isTurnOver?: boolean;
-  permissionAsks?: { id: string; tool: string; summary: string }[];
+  permissionAsks?: PermissionAsk[];
+  latestOutputs?: Record<string, LatestOutput>;
+  replyLevel?: number;
 };
 type MadeUpEntries = { sessionName: string; entries: unknown[] };
 
 // What a made-up machine does with a list or a start: its answer, sent under
 // the request's id, or null for none.
 export type MadeUpRequest = Extract<ServerToMachine, { type: "list-subfolders" | "start-session" }>;
-const COMMANDS = ["send-waiting-now", "hand-off-session", "set-handoff-settings", "save-loop", "stop-loop", "read-image"] as const;
+const COMMANDS = ["send-waiting-now", "hand-off-session", "set-handoff-settings", "save-loop", "stop-loop", "read-image", "answer-questions", "set-reply-level"] as const;
 export type MadeUpCommand = Extract<ServerToMachine, { type: (typeof COMMANDS)[number] }>;
 export type MadeUpAnswer = (request: MadeUpRequest, socket: WebSocket) => object | null | Promise<object | null>;
 
@@ -64,6 +66,7 @@ export const connectMachine = (
   sessionEntries: MadeUpEntries[] = [],
   answer: MadeUpAnswer = () => null,
   onCommand: (command: MadeUpCommand) => void = () => {},
+  recentFolders: RecentFolder[] = [],
 ) =>
   new Promise<WebSocket>((resolve) => {
     const socket = new WebSocket(`${SOCKET_SERVER}/api/sockets/machine`, {
@@ -78,7 +81,7 @@ export const connectMachine = (
       if (answered && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ ...answered, requestId: message.requestId }));
     };
     socket.onopen = () => {
-      socket.send(JSON.stringify({ type: "folders", folders }));
+      socket.send(JSON.stringify({ type: "folders", folders, recentFolders }));
       socket.send(JSON.stringify({ type: "sessions", sessions }));
       sessionEntries.forEach(({ sessionName, entries }) =>
         socket.send(JSON.stringify({ type: "session-entries", sessionName, entries })),

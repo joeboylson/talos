@@ -14,7 +14,7 @@ const problem = (requestId: string, code: Exclude<ListTrouble, "no-answer">) => 
 const keyOf = (target: PlaceTarget, search = "") => listKey(target, search);
 const listed = (state: FolderLists, target: PlaceTarget, list: string[], hasMore = false) => applyListAnswer(beginAsk(state, askFor(target), "r"), names("r", list, hasMore));
 const machine = (changes: Partial<MachineSummary> = {}): MachineSummary => ({
-  machineId: "m1", machineName: "atlas", isConnected: true, areFoldersReady: true, folders: [{ folderName: "code", path: "/x/code" }], sessions: [], ...changes,
+  machineId: "m1", machineName: "atlas", isConnected: true, areFoldersReady: true, folders: [{ folderName: "code", path: "/x/code" }], recentFolders: [], sessions: [], ...changes,
 });
 
 describe("asking", () => {

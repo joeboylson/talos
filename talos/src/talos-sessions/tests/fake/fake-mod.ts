@@ -33,6 +33,18 @@ export const mayCallTool = async (tool: string): Promise<boolean> => typeof (awa
 // the reply the session reads, or why it's denied.
 export const callTalosTool = (tool: string, toolUseId: string, input: unknown): Promise<Record<string, unknown>> => ask(LINK_ROUTES.toolCall, { tool, toolUseId, input });
 
+// A Stop, with the reply the turn would end on: why it's sent back, if it is.
+export const stopWith = async (reply: string): Promise<string | null> => {
+  const { block } = await ask(LINK_ROUTES.stop, { reply });
+  return typeof block === "string" ? block : null;
+};
+
+// What the session is told beside a message.
+export const contextForPrompt = async (): Promise<string | null> => {
+  const { context } = await ask(LINK_ROUTES.prompt, {});
+  return typeof context === "string" ? context : null;
+};
+
 export const linkLikeTheMod = async (): Promise<void> => {
   if (!socket || !token) return;
   const answer = await checkIn();

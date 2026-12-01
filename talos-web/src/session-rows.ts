@@ -1,4 +1,4 @@
-import { openDecisionOf, statusOf, textAsSaved, type ContextUse, type HandoffSettings, type HandoffStage, type LinkState, type LoopShown, type PermissionAsk, type SentImage, type MachineSummary, type SessionDecision, type SessionEntry, type SessionState, type SessionStatus, type WaitingMessageShown } from "talos-shared";
+import { openDecisionOf, progressOf, statusOf, textAsSaved, type ContextUse, type HandoffSettings, type HandoffStage, type LinkState, type LoopShown, type PermissionAsk, type SentImage, type MachineSummary, type SessionDecision, type SessionEntry, type SessionProgress, type SessionState, type SessionStatus, type WaitingMessageShown } from "talos-shared";
 
 import type { FolderAddress } from "@/folder-lists";
 import { addressOfPath } from "@/folder-rows";
@@ -28,6 +28,8 @@ export type SessionRow = {
   handoff?: HandoffStage;
   handoffSettings?: HandoffSettings;
   loop?: LoopShown;
+  progress?: SessionProgress;
+  replyLevel?: number;
   // Permission questions waiting, answered here.
   permissionAsks?: PermissionAsk[];
 };
@@ -43,7 +45,8 @@ export const buildSessionRows = (machines: MachineSummary[]): SessionRow[] =>
         const { machineId, machineName, isConnected: isMachineConnected } = machine;
         const status = statusOf(session);
         const decision = openDecisionOf(session);
-        const { sessionName, path, state, link, isSelfStarted, waitingMessages, permissionAsks, context, handoff, handoffSettings, loop } = session;
+        const progress = progressOf(session);
+        const { sessionName, path, state, link, isSelfStarted, waitingMessages, permissionAsks, context, handoff, handoffSettings, loop, replyLevel } = session;
         const isPromptShowing = state === "needs-you" && session.isTurnOver === false;
         return {
           machineId,
@@ -64,6 +67,8 @@ export const buildSessionRows = (machines: MachineSummary[]): SessionRow[] =>
           ...(handoff && { handoff }),
           ...(handoffSettings && { handoffSettings }),
           ...(loop && { loop }),
+          ...(progress && { progress }),
+          ...(replyLevel && { replyLevel }),
         };
       }),
     )

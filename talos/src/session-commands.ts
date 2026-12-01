@@ -11,6 +11,7 @@ import { askChoice } from "./ask";
 import { addFolderAt, realFolderPath, resolveFolderPath } from "./folder-commands";
 import { runHandoffSettings } from "./handoff-commands";
 import { openPage, pageAddress } from "./machine-commands";
+import { saveRecentFolder } from "./recent-folders";
 import { quoteForShell, showPath } from "./show-path";
 import { connectToSessions, type Result, type SessionSummary } from "./talos-sessions";
 
@@ -81,6 +82,7 @@ const startSession = async (typed: string, flags: Flags): Promise<void> => {
   succeedOrFail(await sessions.start(sessionName, place.folder.folderName, place.path));
   console.log(`started ${buildIdentifier(["machines", machineName, "sessions", sessionName])}`);
   console.log(pageAddress(["sessions", machineName, sessionName]));
+  await saveRecentFolder(place.path, console.error);
 };
 
 // The text typed after `send`, or, with none, what's piped in.

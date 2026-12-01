@@ -61,7 +61,8 @@ const withLastKnown = (incoming: readonly MachineSummary[], known: readonly Mach
     return { ...machine, folders: machine.folders ?? last?.folders ?? null, sessions: machine.sessions ?? last?.sessions ?? null };
   });
 
-export const applyServerMessage = (state: PageState, message: ServerToPage): PageState => {
+// Images go to whatever is showing them, and are never kept here.
+export const applyServerMessage = (state: PageState, message: Exclude<ServerToPage, { type: "image" }>): PageState => {
   if (message.type === "machines") {
     const machines = withLastKnown(message.machines, state.machines);
     const isKept = isStillThere(machines);

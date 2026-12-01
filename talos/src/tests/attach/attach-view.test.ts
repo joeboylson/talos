@@ -21,6 +21,7 @@ describe("each entry as a block", () => {
     ["Claude's words", { kind: "text", entryId: "e", position: 0, text: "done\nall good" }, "claude", "done\nall good"],
     ["a tool call that finished", { kind: "tool", entryId: "e", position: 0, toolName: "Bash", summary: "ls", outcome: "done" }, "tool", "✓ Bash ls"],
     ["a tool call that failed", { kind: "tool", entryId: "e", position: 0, toolName: "Edit", summary: "a.ts", outcome: "failed" }, "tool", "✗ Edit a.ts"],
+    ["an image, with its path made safe to print", { kind: "output", entryId: "e", position: 0, outputKind: "image", fields: { path: "/w/\u001b.png", caption: "Shelf" } }, "note", "[image] Shelf /w/\\u{1b}.png"],
     ["a question with its choices", { kind: "output", entryId: "e", position: 0, outputKind: "decision", fields: decision.fields }, "question", "? Tabs or spaces?\n1 Tabs\n2 Spaces"],
     ["something dropped", { kind: "dropped", entryId: "e", position: 0, droppedKind: "text", reason: "too long" }, "note", "something here failed its check: too long"],
   ] as [string, SessionEntry, Block["look"], string][])("%s", (_name, entry, look, text) => {

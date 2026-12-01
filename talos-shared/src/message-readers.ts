@@ -1,10 +1,11 @@
 import { LISTING_PROBLEMS, START_PROBLEMS, isSubfolderName, readFolderPlace } from "./folder-place";
 import { readFolderList } from "./folders";
-import { isIdentifierName } from "./identifiers";
-import type { MachineToServer, PageToServer, PlaceAnswer, ServerToMachine } from "./messages";
+import { isIdentifierName, isImageId } from "./identifiers";
+import type { ImageAnswer, MachineToServer, PageToServer, PlaceAnswer, ServerToMachine } from "./messages";
 import { readSentImages, readSessionEntries, readSessionList } from "./sessions";
 import { readHandoffSettings } from "./handoff";
 import { LIMITS } from "./limits";
+import { readLoopChange } from "./loops";
 
 // Every message is read field by field before anything acts on it. A message
 // that's wrong in any way is dropped whole: one bad field must never crash a
@@ -72,6 +73,23 @@ const readPlaceAnswer = (message: object, type: unknown): PlaceAnswer | null => 
   return known ? { type, requestId, problem: known } : null;
 };
 
+const readImageQuery = (message: object): { sessionName: string; imageId: string; requestId: string } | null => {
+  const sessionName = fieldOf(message, "sessionName");
+  const imageId = fieldOf(message, "imageId");
+  const requestId = readRequestId(message);
+  return isIdentifierName(sessionName) && isImageId(imageId) && requestId ? { sessionName, imageId, requestId } : null;
+};
+
+// An image or a problem, never both.
+const readImageAnswer = (message: object): ImageAnswer | null => {
+  const requestId = readRequestId(message);
+  const [image, problem] = ["image", "problem"].map((field) => fieldOf(message, field));
+  if (!requestId) return null;
+  if (problem !== undefined) return image === undefined && isShortText(problem, LIMITS.maxMachineErrorLength) ? { type: "image", requestId, problem } : null;
+  const read = readSentImages([image])?.[0];
+  return read ? { type: "image", requestId, image: read } : null;
+};
+
 const typeOf = (value: unknown): { message: object; type: unknown } | null =>
   typeof value === "object" && value !== null ? { message: value, type: fieldOf(value, "type") } : null;
 
@@ -101,13 +119,21 @@ const readPageCommand = (value: unknown): PageToServer | null => {
       : null;
   }
 
+  if (type === "read-image") {
+    const query = readImageQuery(message);
+    return query && { type, machineId, ...query };
+  }
   if (type === "set-handoff-settings") {
     const settings = readHandoffSettings(fieldOf(message, "settings"));
     return settings && { type, machineId, settings };
   }
   const sessionName = fieldOf(message, "sessionName");
   if (!isIdentifierName(sessionName)) return null;
-  if (type === "stop-session" || type === "interrupt-session" || type === "hand-off-session") return { type, machineId, sessionName };
+  if (type === "stop-session" || type === "interrupt-session" || type === "hand-off-session" || type === "stop-loop") return { type, machineId, sessionName };
+  if (type === "save-loop") {
+    const change = readLoopChange(fieldOf(message, "change"));
+    return change && { type, machineId, sessionName, change };
+  }
   if (type === "send-waiting-now") {
     const messageId = fieldOf(message, "messageId");
     return isShortText(messageId, LIMITS.maxIdTextLength) ? { type, machineId, sessionName, messageId } : null;
@@ -154,13 +180,21 @@ const readMachineCommand = (value: unknown): ServerToMachine | null => {
     return query && { type, ...query };
   }
 
+  if (type === "read-image") {
+    const query = readImageQuery(message);
+    return query && { type, ...query };
+  }
   if (type === "set-handoff-settings") {
     const settings = readHandoffSettings(fieldOf(message, "settings"));
     return settings && { type, settings };
   }
   const sessionName = fieldOf(message, "sessionName");
   if (!isIdentifierName(sessionName)) return null;
-  if (type === "stop-session" || type === "interrupt-session" || type === "hand-off-session") return { type, sessionName };
+  if (type === "stop-session" || type === "interrupt-session" || type === "hand-off-session" || type === "stop-loop") return { type, sessionName };
+  if (type === "save-loop") {
+    const change = readLoopChange(fieldOf(message, "change"));
+    return change && { type, sessionName, change };
+  }
   if (type === "send-waiting-now") {
     const messageId = fieldOf(message, "messageId");
     return isShortText(messageId, LIMITS.maxIdTextLength) ? { type, sessionName, messageId } : null;
@@ -194,7 +228,7 @@ const withRequestId = <T extends object>(message: object, read: T): T => {
   return requestId ? { ...read, requestId } : read;
 };
 const isSessionCommand = (read: { type: string }) =>
-  ["send-to-session", "ask-for-output", "answer-output", "answer-permission", "interrupt-session", "send-waiting-now", "hand-off-session", "set-handoff-settings", "stop-session"].includes(read.type);
+  ["send-to-session", "ask-for-output", "answer-output", "answer-permission", "interrupt-session", "send-waiting-now", "hand-off-session", "set-handoff-settings", "save-loop", "stop-loop", "stop-session"].includes(read.type);
 
 export const readPageToServer = (value: unknown): PageToServer | null => {
   const read = readPageCommand(value);
@@ -233,6 +267,7 @@ export const readMachineToServer = (value: unknown): MachineToServer | null => {
     const sessions = readSessionList(fieldOf(message, "sessions"));
     return sessions ? { type, sessions } : null;
   }
+  if (type === "image") return readImageAnswer(message);
   if (type !== "session-entries") return readPlaceAnswer(message, type);
   const sessionName = fieldOf(message, "sessionName");
   const entries = readSessionEntries(fieldOf(message, "entries"));

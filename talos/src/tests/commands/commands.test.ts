@@ -19,6 +19,8 @@ test("folder commands", () => {
   expect(parseCommand(["folders"])).toEqual({ name: "folders-list" });
   expect(parseCommand(["folders", "add", "~/code/talos"])).toEqual({ name: "folders-add", path: "~/code/talos" });
   expect(parseCommand(["folders", "remove", "talos"])).toEqual({ name: "folders-remove", nameOrPath: "talos" });
+  expect(parseCommand(["folders", "files", "talos", "on"])).toEqual({ name: "folders-files", nameOrPath: "talos", isOn: true });
+  expect(parseCommand(["folders", "files", "talos", "off"])).toEqual({ name: "folders-files", nameOrPath: "talos", isOn: false });
   expect(parseCommand(["folders", "rename", "talos", "main"])).toEqual({ name: "folders-rename", folderName: "talos", newName: "main" });
 });
 
@@ -62,6 +64,8 @@ test.each([
   [["folders", "remove"]],
   [["folders", "rename", "x"]],
   [["folders", "add", "a", "b"]],
+  [["folders", "files", "a"]],
+  [["folders", "files", "a", "yes"]],
   [["folders", "rename", "talos"]],
   [["folders", "remove", "a", "b"]],
   [["folders", "rename", "a", "b", "c"]],

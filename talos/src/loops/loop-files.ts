@@ -1,29 +1,20 @@
 import { appendFile, mkdir, readdir, rm } from "node:fs/promises";
-import { parseJsonOrNull } from "talos-shared";
+import { parseJsonOrNull, readLoopLimit, readLoopRun, type LoopRun } from "talos-shared";
 import { CREDENTIALS_FILE_MODE, CREDENTIALS_FOLDER_MODE } from "../constants";
 import { claimTalosFolder, writePrivately } from "../talos-folder";
 import { LOOPS_FOLDER, historyFile, loopFile } from "./constants";
-import type { Loop, LoopRun } from "./loop";
+import type { Loop } from "./loop";
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 export const readLoopShape = (value: unknown): Loop | null => {
-  if (!isRecord(value) || !isRecord(value.limit)) return null;
+  if (!isRecord(value)) return null;
   const { sessionName, message, schedule, startedAtMs, limit } = value;
   if (typeof sessionName !== "string" || !isRecord(message) || typeof schedule !== "string" || !isNumber(startedAtMs)) return null;
-  const readMessage = typeof message.text === "string" ? { text: message.text } : typeof message.file === "string" ? { file: message.file } : null;
-  const readLimit = isNumber(limit.runs) ? { runs: limit.runs } : isNumber(limit.untilMs) ? { untilMs: limit.untilMs } : null;
+  const readMessage = typeof message.text === "string" ? { text: message.text } : typeof message.file === "string" ? { file: message.file, ...(message.isFromPage === true && { isFromPage: true as const }) } : null;
+  const readLimit = readLoopLimit(limit);
   return readMessage && readLimit && { sessionName, message: readMessage, schedule, startedAtMs, limit: readLimit };
-};
-
-export const readRunShape = (value: unknown): LoopRun | null => {
-  if (!isRecord(value) || !isNumber(value.atMs)) return null;
-  const { atMs, outcome, reason, missedRuns } = value;
-  if (outcome === "sent" || outcome === "ended") return { atMs, outcome };
-  if (outcome !== "skipped") return null;
-  if (reason === "busy" || reason === "unreadable-file") return { atMs, outcome, reason };
-  return reason === "machine-off" && isNumber(missedRuns) ? { atMs, outcome, reason, missedRuns } : null;
 };
 
 const claimLoopsFolder = async (): Promise<void> => {
@@ -50,7 +41,7 @@ export const readHistory = async (sessionName: string): Promise<LoopRun[]> => {
   const file = Bun.file(historyFile(sessionName));
   if (!(await file.exists())) return [];
   const lines = (await file.text()).split("\n").filter((line) => line.trim());
-  const runs = lines.map((line) => readRunShape(parseJsonOrNull(line)));
+  const runs = lines.map((line) => readLoopRun(parseJsonOrNull(line)));
   if (runs.some((run) => run === null)) throw new Error(`${historyFile(sessionName)} has a line that isn't a run; fix or delete it`);
   return runs as LoopRun[];
 };

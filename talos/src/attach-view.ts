@@ -4,6 +4,7 @@
 // wait. attach-screen.ts draws it; attach.ts ties it to the session.
 import { contextPercent, formatTokens, handoffMessageLabel, isContextHigh, matchWaiting, openDecisionOf, statusOf, textAsSaved } from "talos-shared";
 import { STATUS_KIND } from "./session-outputs";
+import { showPath } from "./show-path";
 import type { SessionEntry, SessionSummary } from "./talos-sessions";
 
 export type AttachAction =
@@ -51,6 +52,8 @@ export const entryBlock = (entry: SessionEntry): Block | null => {
     const choiceParts = choices.flatMap((choice, index): Part[] => [{ text: `\n${index + 1}`, color: "yellow" }, { text: ` ${String(choice)}` }]);
     return { look: "question", parts: [{ text: "? ", color: "yellow" }, { text: question, isBold: true }, ...choiceParts] };
   }
+  const { path, caption } = entry.fields;
+  if (entry.outputKind === "image" && typeof path === "string" && typeof caption === "string") return noteBlock(`[image] ${caption} ${showPath(path)}`);
   return noteBlock(`[${entry.outputKind}] ${JSON.stringify(entry.fields)}`);
 };
 

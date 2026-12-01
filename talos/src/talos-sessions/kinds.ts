@@ -21,6 +21,10 @@ export type OutputKind = {
   choicesField?: string;
   // The session ends its turn after sending one and waits for the answer.
   waits: boolean;
+  // Saves what an allowed call points to (like a file to show), before its
+  // output is taken. Gives null once saved, or why it wasn't: the call is then
+  // turned down with that. The call waits on it (SESSION_LIMITS.saveWaitMs).
+  save?: (fields: Record<string, unknown>, output: { sessionName: string; outputId: string }) => Promise<string | null>;
   // Set for a kind talos asks for: the text sent into the session to ask.
   requestText?: string;
 };

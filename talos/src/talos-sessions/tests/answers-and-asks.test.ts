@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectToSessions, mergeSessionEntries, type RunnerEvent, type SessionEntry, type SessionSummary } from "../index";
@@ -188,6 +188,30 @@ test(
     expect(await answerPrompt("send-at-prompt", false)).toEqual({ ok: true });
     await waitUntil(() => texts("send-at-prompt").includes("REFUSED"), "the prompt to be answered");
     await waitUntil(() => userTexts("send-at-prompt").includes("no wait, use git status"), "the message to go in after");
+  },
+  30_000,
+);
+
+test(
+  "an output is saved before it's taken; one that can't be, or takes too long, isn't taken; and the session's end is told",
+  async () => {
+    const work = join(home, "keeper");
+    mkdirSync(work);
+    expect(await calls.start("keeper", "keeper", work)).toEqual({ ok: true });
+    await waitUntil(() => latest.keeper?.state === "idle", "the session to be ready");
+    const kept = () => (entries.keeper ?? []).flatMap((entry) => (entry.kind === "output" ? [entry] : []));
+    const denied = () => texts("keeper").filter((text) => text.startsWith("DENIED")).length;
+    for (const [index, text] of ["refused", "broken", "stuck"].entries()) {
+      expect(await calls.send("keeper", `keep ${text}`)).toEqual({ ok: true });
+      await waitUntil(() => denied() === index + 1 && latest.keeper?.state === "idle", `${text} to be turned down`);
+    }
+    expect(kept()).toEqual([]);
+    await calls.send("keeper", "keep this");
+    await waitUntil(() => kept().length === 1, "the output");
+    const log = () => readFileSync(join(home, "kept.log"), "utf8").split("\n").filter((line) => line.includes("keeper"));
+    expect(log()).toEqual([`saved keeper ${kept()[0]!.entryId}`]);
+    await calls.stop("keeper");
+    await waitUntil(() => log().at(-1) === "ended keeper", "the end to be told");
   },
   30_000,
 );

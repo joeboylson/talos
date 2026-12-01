@@ -47,6 +47,8 @@ describe("another person's page", () => {
     { type: "interrupt-session", machineId: JOE_MACHINE, sessionName: "fix" },
     { type: "hand-off-session", machineId: JOE_MACHINE, sessionName: "fix" },
     { type: "set-handoff-settings", machineId: JOE_MACHINE, settings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" } },
+    { type: "save-loop", machineId: JOE_MACHINE, sessionName: "fix", change: { action: "start", message: { text: "check the build" }, schedule: "0 * * * *", limit: { runs: 24 } } },
+    { type: "stop-loop", machineId: JOE_MACHINE, sessionName: "fix" },
     { type: "send-waiting-now", machineId: JOE_MACHINE, sessionName: "fix", messageId: "w1" },
     { type: "send-to-session", machineId: JOE_MACHINE, sessionName: "fix", text: "hi" },
     { type: "ask-for-output", machineId: JOE_MACHINE, sessionName: "fix", kind: "summary" },

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HANDOFF_RESUME_START, LIMITS, handoffMessageLabel } from "talos-shared";
-import { DECISION_KIND, HANDOFF, OUTPUT_KINDS, PROSE_TURN, STATUS_KIND, readDecision, readHandoff, readStatusReport } from "../../session-outputs";
+import { DECISION_KIND, HANDOFF, IMAGE_KIND, OUTPUT_KINDS, PROSE_TURN, STATUS_KIND, readDecision, readHandoff, readImageToShow, readStatusReport } from "../../session-outputs";
 import { PROSE, catalogProblems } from "../../talos-sessions";
 
 describe("status", () => {
@@ -70,8 +70,8 @@ describe("limits, at the edge", () => {
 });
 
 describe("talos's kinds, as the session runner gets them", () => {
-  test("a decision may be sent in a normal turn; a status may not", () => {
-    expect(PROSE_TURN).toEqual({ output: PROSE, optional: [DECISION_KIND.kind] });
+  test("a decision or an image may be sent in a normal turn; a status may not", () => {
+    expect(PROSE_TURN).toEqual({ output: PROSE, optional: [DECISION_KIND.kind, IMAGE_KIND.kind] });
   });
   test("a decision waits for its answer; a status doesn't, and is only asked for", () => {
     expect(DECISION_KIND.waits).toBe(true);
@@ -79,7 +79,7 @@ describe("talos's kinds, as the session runner gets them", () => {
     expect(STATUS_KIND.requestText).toContain(STATUS_KIND.toolName);
   });
   test("every kind is passed in, each with its own tool", () => {
-    expect(OUTPUT_KINDS.map(({ kind, toolName }) => [kind, toolName])).toEqual([["status", "report_status"], ["decision", "ask_decision"], ["handoff", "save_handoff"]]);
+    expect(OUTPUT_KINDS.map(({ kind, toolName }) => [kind, toolName])).toEqual([["status", "report_status"], ["decision", "ask_decision"], ["image", "show_image"], ["handoff", "save_handoff"]]);
   });
 });
 
@@ -112,4 +112,21 @@ describe("the handoff note", () => {
 
 test("talos's own kinds pass the session runner's start check", () => {
   expect(catalogProblems({ kinds: OUTPUT_KINDS, proseTurn: PROSE_TURN })).toEqual([]);
+});
+
+describe("an image to show", () => {
+  const image = { path: "/work/my  shelf.png", caption: "The shelf" };
+  test("its path is kept exactly, and its caption is cleaned", () => {
+    expect(readImageToShow({ ...image, caption: "The\nshelf" })).toEqual(image);
+  });
+  test.each([
+    ["a path that isn't whole", { ...image, path: "shelf.png" }],
+    ["a path that's too long", { ...image, path: `/${"x".repeat(LIMITS.maxPathLength)}` }],
+    ["a path with a null in it", { ...image, path: "/a\0.png" }],
+    ["no caption", { path: image.path }],
+    ["a blank caption", { ...image, caption: " " }],
+    ["a caption that's too long", { ...image, caption: "x".repeat(LIMITS.maxImageCaptionLength + 1) }],
+  ])("%s is turned down", (_name, input) => {
+    expect(readImageToShow(input)).toBeNull();
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { LOOP_LIMITS } from "../../loops/constants";
-import { checkLoop, hasLoopEnded, loopProblem, nextRunMs, sentRunCount, type Loop, type LoopRun } from "../../loops/loop";
+import { LIMITS, type LoopRun } from "talos-shared";
+import { checkLoop, hasLoopEnded, loopProblem, nextRunMs, sentRunCount, type Loop } from "../../loops/loop";
 
 const at = (text: string): number => new Date(text).getTime();
 const START = at("2026-11-24T10:00:30");
@@ -20,7 +20,7 @@ describe("loopProblem", () => {
     expect(loopProblem(loop({ message: { file: "/home/joe/prompt.md" } }))).toBeNull();
     expect(loopProblem(loop({ schedule: "every hour" }))).toContain("isn't a cron schedule");
     expect(loopProblem(loop({ limit: { runs: 0 } }))).toContain("1 to 999");
-    expect(loopProblem(loop({ limit: { runs: LOOP_LIMITS.maxRuns + 1 } }))).toContain("1 to 999");
+    expect(loopProblem(loop({ limit: { runs: LIMITS.maxLoopRuns + 1 } }))).toContain("1 to 999");
     expect(loopProblem(loop({ limit: { runs: 1.5 } }))).toContain("1 to 999");
     expect(loopProblem(loop({ limit: { untilMs: START - 1 } }))).toContain("already past");
     expect(loopProblem(loop({ limit: { untilMs: START + 7 * DAY_MS + 1 } }))).toContain("at most 7 days");

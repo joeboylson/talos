@@ -9,6 +9,8 @@ export type Command =
   | { name: "folders-add"; path: string }
   | { name: "folders-remove"; nameOrPath: string }
   | { name: "folders-rename"; folderName: string; newName: string }
+  // Whether the page may use its files.
+  | { name: "folders-files"; nameOrPath: string; isOn: boolean }
   | { name: "sessions-list" }
   | { name: "sessions-start"; folder: string }
   | { name: "sessions-send"; sessionName: string; text: string | null }
@@ -73,6 +75,7 @@ const HELP_GROUPS: readonly HelpGroup[] = [
       ["talos folders add <path> [--confirm-path <path>]", "allow sessions anywhere inside a folder, after a warning and questions (for scripts, --confirm-path with its exact real path answers them)"],
       ["talos folders remove <folder|path>", "stop allowing a folder: a name asks first, its full path doesn't; its sessions keep running"],
       ["talos folders rename <folder> <new-name>", "give a folder a new name (its path stays)"],
+      ["talos folders files <folder|path> on|off [--confirm-path <path>]", "let loops set on the page use files in a folder, or stop it (off to start with); on warns and asks first (for scripts, --confirm-path with its exact real path answers)"],
     ],
     examples: ["talos folders add ~/code/website"],
   },
@@ -132,6 +135,7 @@ const parseFoldersCommand = (args: string[], typed: string): Command => {
   if (extraWords.length > 0) return { name: "unknown", typed };
   if (action === undefined) return { name: "folders-list" };
   if (action === "rename" && target && newName) return { name: "folders-rename", folderName: target, newName };
+  if (action === "files" && target && (newName === "on" || newName === "off")) return { name: "folders-files", nameOrPath: target, isOn: newName === "on" };
   if (newName !== undefined) return { name: "unknown", typed };
   if (action === "add" && target) return { name: "folders-add", path: target };
   if (action === "remove" && target) return { name: "folders-remove", nameOrPath: target };

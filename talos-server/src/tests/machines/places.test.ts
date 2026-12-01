@@ -33,7 +33,7 @@ const setUp = async ({ reports = [FOLDERS, NO_SESSIONS] as unknown[] } = {}) => 
   reports.forEach((report) => send(machine, report));
   const [page, otherPage, evePage] = [await open(pageData("joe")), await open(pageData("joe")), await open(pageData("eve"))];
   const lastTo = (socket: Socket) => parsedMessages(socket.record.sent).filter(({ type }) => type !== "machines").at(-1);
-  const answersTo = (socket: Socket) => parsedMessages(socket.record.sent).filter(({ type }) => ["subfolders", "session-started", "start-failed", "error"].includes(String(type)));
+  const answersTo = (socket: Socket) => parsedMessages(socket.record.sent).filter(({ type }) => ["subfolders", "session-started", "start-failed", "image", "error"].includes(String(type)));
   return { handlers, logged, send, open, machine, spark, page, otherPage, evePage, lastTo, answersTo };
 };
 
@@ -147,4 +147,29 @@ test("a page that closed gets nothing, and neither does anyone else", async () =
   handlers.close?.(page);
   send(machine, { type: "subfolders", names: ["web"], hasMore: false, requestId: lastTo(machine)?.requestId });
   expect([answersTo(page), answersTo(otherPage)]).toEqual([[], []]);
+});
+
+test("a shown image goes only from its own machine to the page that asked", async () => {
+  const sessions = { type: "sessions", sessions: [{ sessionName: "fix", folderName: "code", path: "/x/code", state: "idle" }] };
+  const { send, machine, spark, page, otherPage, evePage, lastTo, answersTo } = await setUp({ reports: [FOLDERS, sessions] });
+  const ask = { type: "read-image", machineId: "mac", sessionName: "fix", imageId: "0b1f6a52-3c1d-4f5e-8a90-1234567890ab", requestId: "page-image" };
+  const sentBefore = machine.record.sent.length;
+  send(evePage, ask);
+  expect(answersTo(evePage)).toEqual([{ type: "image", requestId: "page-image", problem: "That machine isn't connected" }]);
+  send(otherPage, { ...ask, sessionName: "gone" });
+  expect(answersTo(otherPage)).toEqual([{ type: "image", requestId: "page-image", problem: "That session isn't running" }]);
+  expect(machine.record.sent.length).toBe(sentBefore);
+
+  send(page, ask);
+  const sent = lastTo(machine);
+  expect(sent).toEqual({ type: "read-image", sessionName: "fix", imageId: ask.imageId, requestId: expect.any(String) });
+  expect(sent?.requestId).not.toBe("page-image");
+  const answer = { type: "image", image: { mediaType: "image/png", dataBase64: "aGk=" } };
+  send(spark, { ...answer, requestId: sent?.requestId });
+  send(machine, { type: "subfolders", names: [], hasMore: false, requestId: sent?.requestId });
+  expect(answersTo(page)).toEqual([]);
+  send(machine, { ...answer, requestId: sent?.requestId });
+  send(machine, { ...answer, requestId: sent?.requestId });
+  expect(answersTo(page)).toEqual([{ ...answer, requestId: "page-image" }]);
+  expect([answersTo(otherPage).length, answersTo(evePage).length]).toEqual([1, 1]);
 });

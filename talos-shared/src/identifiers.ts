@@ -54,3 +54,7 @@ export const pickUniqueName = (wantedName: string, takenNames: string[]): string
   );
   return numberedName(wantedName, firstFreeNumber ?? takenNames.length + 2);
 };
+
+// A shown image's id: the id its output was given. It names a file on the
+// machine, so nothing else may pass.
+export const isImageId = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);

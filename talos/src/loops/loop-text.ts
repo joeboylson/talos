@@ -1,6 +1,7 @@
 // How a loop reads for a person, shared by `talos sessions <session> loop`
 // and attach's loop menu.
-import { hasLoopEnded, nextRunMs, sentRunCount, type Loop, type LoopLimit, type LoopMessage, type LoopRun } from "./loop";
+import type { LoopLimit, LoopMessage, LoopRun } from "talos-shared";
+import { hasLoopEnded, nextRunMs, sentRunCount, type Loop } from "./loop";
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 

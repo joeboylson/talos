@@ -1,4 +1,4 @@
-import { MessageSquareIcon, RefreshCwIcon, SquareIcon } from "lucide-react";
+import { MessageSquareIcon, RefreshCwIcon, RepeatIcon, SquareIcon } from "lucide-react";
 import { contextPercent, isContextHigh, type MachineSummary } from "talos-shared";
 import { IconButton } from "@/components/icon-button";
 import { SessionStateBadge } from "@/components/session-state-badge";
@@ -69,6 +69,9 @@ export const SessionsTable = ({ machines, notice, onOpen, onStop, onAskUpdate, .
                   <button type="button" className="hover:underline" onClick={() => onOpen(sessionRow)}>
                     {sessionRow.sessionName}
                   </button>
+                  {sessionRow.loop && !sessionRow.loop.hasEnded && (
+                    <RepeatIcon role="img" aria-label="Loop running" className="ml-1.5 inline size-3.5 text-muted-foreground" />
+                  )}
                 </TableCell>
                 <TableCell>{sessionRow.machineName}</TableCell>
                 <TableCell className="max-w-48 truncate">

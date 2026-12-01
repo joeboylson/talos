@@ -5,10 +5,10 @@ import { ENV_KEYS, buildIdentifier, deepestFolderFor, subfolderPathWithin, type 
 import { askYesNo, isPersonThere } from "./ask";
 import { cliError, formatTable, type Flags } from "./cli";
 import type { FolderCommand } from "./commands";
-import { confirmFolder } from "./confirm-folder";
+import { confirmFiles, confirmFolder } from "./confirm-folder";
 import { RUNNER_SCRIPT, SESSIONS_LEFT_WAIT_MS, TALOS_FOLDER } from "./constants";
 import { readCredentials } from "./credentials";
-import { addFolder, changeFolders, findFolder, readFolders, removeFolder, renameFolder, type FolderChange } from "./folders";
+import { addFolder, changeFolders, findFolder, readFolders, removeFolder, renameFolder, setFolderFiles, type FolderChange } from "./folders";
 import { quoteForShell, showPath } from "./show-path";
 import { connectToSessions, type SessionSummary } from "./talos-sessions";
 
@@ -84,6 +84,19 @@ const removeFolderFor = async (nameOrPath: string): Promise<void> => {
   console.error(await describeSessionsLeft(shown.path));
 };
 
+// Turning it on shows the path and asks, since a name can be changed from the
+// page. Turning it off only takes access away, so it doesn't.
+const setFilesFor = async (nameOrPath: string, isOn: boolean, flags: Flags): Promise<void> => {
+  const shown = findFolder(await readFolders(), nameOrPath);
+  if (!shown) throw cliError(`this machine has no folder ${showPath(nameOrPath)}`, "talos folders");
+  if (isOn) {
+    await confirmFiles(shown.path, flags.confirmPath);
+    if ((await realFolderPath(shown.path)) !== shown.path) throw cliError("that folder changed; nothing was saved");
+  }
+  changeOrFail(await changeFolders((folders) => setFolderFiles(folders, shown, isOn)));
+  console.log(`file access is ${isOn ? "on" : "off"} for ${await describeFolder(shown.folderName)} (${showPath(shown.path)})`);
+};
+
 // Folders belong to the machine these commands run on. They're kept on the
 // machine itself, so nothing else can change them.
 export const runFolderCommand = async (command: FolderCommand, flags: Flags): Promise<void> => {
@@ -91,8 +104,8 @@ export const runFolderCommand = async (command: FolderCommand, flags: Flags): Pr
     const folders = await readFolders();
     if (flags.json) return console.log(JSON.stringify(folders, null, 2));
     if (folders.length === 0) return console.error("talos: no folders yet (talos folders add <path>)");
-    const rows = folders.map(({ folderName, path }) => [folderName, showPath(path)]);
-    return console.log(formatTable(["folder", "path"], rows, process.stdout.isTTY === true));
+    const rows = folders.map(({ folderName, path, allowsFiles }) => [folderName, allowsFiles ? "on" : "off", showPath(path)]);
+    return console.log(formatTable(["folder", "files", "path"], rows, process.stdout.isTTY === true));
   }
 
   if (command.name === "folders-add") {
@@ -107,5 +120,6 @@ export const runFolderCommand = async (command: FolderCommand, flags: Flags): Pr
     return console.log(`renamed to ${await describeFolder(folder.folderName)}`);
   }
 
+  if (command.name === "folders-files") return setFilesFor(command.nameOrPath, command.isOn, flags);
   return removeFolderFor(command.nameOrPath);
 };

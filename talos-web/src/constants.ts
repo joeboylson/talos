@@ -23,6 +23,9 @@ export const RETRY_BUSY_MS = 1000;
 export const RETRY_NOT_READY_MS = 2000;
 export const SEARCH_WAIT_MS = 250;
 
+// Long enough for the biggest image on a slow phone connection.
+export const IMAGE_WAIT_MS = 30_000;
+
 // Loading ahead: the first few folders on screen, a couple at a time. And how
 // many lists this page remembers altogether.
 export const MAX_AHEAD_PLACES = 40;

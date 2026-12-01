@@ -17,6 +17,7 @@ import {
   requireEnv,
   toIdentifierName,
   WS_CLOSE_CODES,
+  type LoopShown,
   type MachineToServer,
   type ServerToMachine,
   type SessionEntry,
@@ -32,9 +33,11 @@ import {
   RUNNER_SCRIPT,
   TALOS_FOLDER,
 } from "./constants";
+import { LOOPS_REPORT_MS, changeLoopFromPage, readShownLoops, removeLoop } from "./loops";
 import { createStatusLine } from "./status-line";
 import { readCredentials, saveCredentials } from "./credentials";
 import { changeFolders, readFolders, renameFolder } from "./folders";
+import { readShownImage } from "./shown-images";
 import { checkPlace, listSubfolders, startProblemOf } from "./subfolders";
 import { connectToSessions, type Result } from "./talos-sessions";
 import { connectToHub, type LinkChange } from "./talos-machine-link";
@@ -102,6 +105,7 @@ export const runConnect = async (): Promise<void> => {
   // reconnects).
   let machineName = wantedMachineName;
   let latestSessions: SessionSummary[] = [];
+  let shownLoops: Record<string, LoopShown> = {};
   let entriesBySession: Record<string, SessionEntry[]> = {};
 
   // The server's name for the machine is kept too, for folder identifiers.
@@ -163,6 +167,27 @@ export const runConnect = async (): Promise<void> => {
 
   const entriesMessage = (sessionName: string) => (entries: SessionEntry[]) => ({ type: "session-entries" as const, sessionName, entries });
 
+  const keepSessions = () => {
+    const withLoops = latestSessions.map((session) => {
+      const loop = shownLoops[session.sessionName];
+      return loop ? { ...session, loop } : session;
+    });
+    link.keepLatest(SESSIONS_LATEST, { type: "sessions", sessions: withLoops });
+  };
+  // The talos command and the session runner change loops too, each from its
+  // own process, so their files are read again, and sent only once they differ.
+  const reportLoops = async () => {
+    const next = await readShownLoops(Date.now());
+    if (Bun.deepEquals(next, shownLoops)) return;
+    shownLoops = next;
+    keepSessions();
+  };
+  const reportLoopsThenWait = (): void => {
+    void reportLoops()
+      .catch((error: unknown) => log.warn(`talos: couldn't read the loops (${error})`))
+      .finally(() => setTimeout(reportLoopsThenWait, LOOPS_REPORT_MS));
+  };
+
   const keepLatest = (runnerEvent: Exclude<SharedRunnerEvent, { type: "notice" | "message-returned" }>) => {
     if (runnerEvent.type === "sessions") {
       latestSessions = runnerEvent.sessions;
@@ -171,7 +196,7 @@ export const runConnect = async (): Promise<void> => {
       entriesBySession = Object.fromEntries(Object.entries(entriesBySession).filter(([sessionName]) => liveSessionNames.has(sessionName)));
       // The server drops entries for a session it hasn't heard of, so the
       // session list is kept as a latest message: sent before any feed.
-      return link.keepLatest(SESSIONS_LATEST, { type: "sessions", sessions: latestSessions });
+      return keepSessions();
     }
     const { sessionName } = runnerEvent;
     const mergedEntries = mergeSessionEntries(entriesBySession[sessionName] ?? [], runnerEvent.entries, LIMITS.maxEntriesKept);
@@ -256,15 +281,28 @@ export const runConnect = async (): Promise<void> => {
   const sendSubfolders = async ({ place, search, after, isAhead, requestId }: Extract<ServerToMachine, { type: "list-subfolders" }>) =>
     sendToServer({ type: "subfolders", requestId, ...(await listSubfolders(place, { search, after }, isAhead)) });
 
+  // Only for a session that's running now: a loop left for one that has ended
+  // would go to the next session with its name.
+  const changeLoop = async (message: Extract<ServerToMachine, { type: "save-loop" | "stop-loop" }>) => {
+    const { sessionName, requestId } = message;
+    const isRunning = (await sessions.sessions()).some((session) => session.sessionName === sessionName);
+    if (!isRunning) return tellPage("That session isn't running", requestId);
+    const problem = message.type === "save-loop" ? await changeLoopFromPage(sessionName, message.change) : await removeLoop(sessionName);
+    if (problem) return tellPage(problem, requestId);
+    await reportLoops();
+  };
+
   // The owner, on the page: renamed this machine or a folder, or started,
   // messaged or stopped a session.
   const handleServerMessage = async (message: Exclude<ServerToMachine, { type: "ping" }>): Promise<unknown> => {
     if (message.type === "list-subfolders") return sendSubfolders(message);
     if (message.type === "start-session") return startSession(message);
+    if (message.type === "read-image") return sendToServer({ type: "image", requestId: message.requestId, ...(await readShownImage(message.sessionName, message.imageId)) });
     if (message.type === "interrupt-session") return reportRefusal(await sessions.interrupt(message.sessionName), message.requestId);
     if (message.type === "hand-off-session") return reportRefusal(await sessions.handOff(message.sessionName), message.requestId);
     if (message.type === "set-handoff-settings") return reportRefusal(await sessions.setHandoffSettings(message.settings), message.requestId);
     if (message.type === "send-waiting-now") return reportRefusal(await sessions.sendNow(message.sessionName, message.messageId), message.requestId);
+    if (message.type === "save-loop" || message.type === "stop-loop") return changeLoop(message);
     if (message.type === "answer-permission") {
       const { sessionName, toolUseId, isAllowed, requestId } = message;
       return reportRefusal(await sessions.answerPermission(sessionName, toolUseId, isAllowed), requestId);
@@ -308,4 +346,5 @@ export const runConnect = async (): Promise<void> => {
 
   sendFoldersOrWarn();
   followRunnerWithRetry();
+  reportLoopsThenWait();
 };

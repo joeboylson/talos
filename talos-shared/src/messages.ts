@@ -1,11 +1,14 @@
 import type { FolderPlace, ListingProblem, StartProblem } from "./folder-place";
 import type { HandoffSettings } from "./handoff";
 import { parseJsonOrNull } from "./json";
+import type { LoopChange } from "./loops";
 import type { SentImage, SessionEntry, SessionSummary } from "./sessions";
 
 // A folder a machine allows sessions in. The name is its identifier part
 // (talos:machines:work-mac:folders:<folderName>).
-export type Folder = { folderName: string; path: string };
+// allowsFiles: its file access is on, so a loop set on the page can use a file
+// in it. Only talos on that machine can turn it on; missing means off.
+export type Folder = { folderName: string; path: string; allowsFiles?: true };
 
 // machine-name: the owner renamed this machine on the page.
 // rename-folder: the owner renamed one of its folders; the machine keeps its
@@ -15,6 +18,8 @@ export type Folder = { folderName: string; path: string };
 // send-waiting-now stops it too, to send one of its waiting messages next.
 // hand-off-session and set-handoff-settings: see handoff.ts. The settings are
 // the whole machine's.
+// save-loop starts, edits or restarts a session's loop (see loops.ts), and
+// stop-loop ends it; the session goes on.
 // answer-permission answers a permission prompt showing in its terminal.
 // requestId: names the page's request a command came from, so what didn't
 // happen is shown on that page only. The server makes its own for the machine.
@@ -34,12 +39,17 @@ export type PlaceAnswer =
   | ({ type: "session-started"; sessionName: string } & Answered)
   | ({ type: "start-failed"; problem: StartProblem } & Answered);
 
+// read-image: an image a session showed, from the copy its machine keeps. Its
+// answer goes only to the page that asked, and the server never keeps it.
+export type ImageAnswer = { type: "image" } & ({ image: SentImage } | { problem: string }) & Answered;
+
 export type ServerToMachine =
   | { type: "ping"; id: string }
   | { type: "machine-name"; machineName: string }
   | { type: "rename-folder"; folderName: string; newFolderName: string }
   | ({ type: "list-subfolders" } & SubfoldersQuery & Answered)
   | ({ type: "start-session"; place: FolderPlace; sessionName: string } & Answered)
+  | ({ type: "read-image"; sessionName: string; imageId: string } & Answered)
   | ({ type: "send-to-session"; sessionName: string; text: string; images: SentImage[] } & Request)
   | ({ type: "ask-for-output"; sessionName: string; kind: string } & Request)
   | ({ type: "answer-output"; sessionName: string; outputId: string; choice: number } & Request)
@@ -48,6 +58,8 @@ export type ServerToMachine =
   | ({ type: "send-waiting-now"; sessionName: string; messageId: string } & Request)
   | ({ type: "hand-off-session"; sessionName: string } & Request)
   | ({ type: "set-handoff-settings"; settings: HandoffSettings } & Request)
+  | ({ type: "save-loop"; sessionName: string; change: LoopChange } & Request)
+  | ({ type: "stop-loop"; sessionName: string } & Request)
   | ({ type: "stop-session"; sessionName: string } & Request);
 
 // error: something the owner asked for didn't happen, like an answer to a
@@ -59,6 +71,7 @@ export type MachineToServer =
   | ({ type: "error"; message: string } & Request)
   | ({ type: "message-returned"; sessionName: string; text: string } & Request)
   | PlaceAnswer
+  | ImageAnswer
   | { type: "folders"; folders: Folder[] }
   | { type: "sessions"; sessions: SessionSummary[] }
   | { type: "session-entries"; sessionName: string; entries: SessionEntry[] };
@@ -87,6 +100,7 @@ export type PageToServer =
   | { type: "ping"; machineId?: string }
   | ({ type: "list-subfolders"; machineId: string } & SubfoldersQuery & Answered)
   | ({ type: "start-session"; machineId: string; place: FolderPlace; sessionName?: string } & Answered)
+  | ({ type: "read-image"; machineId: string; sessionName: string; imageId: string } & Answered)
   | ({ type: "send-to-session"; machineId: string; sessionName: string; text: string; images?: SentImage[] } & Request)
   | ({ type: "ask-for-output"; machineId: string; sessionName: string; kind: string } & Request)
   | ({ type: "answer-output"; machineId: string; sessionName: string; outputId: string; choice: number } & Request)
@@ -95,10 +109,13 @@ export type PageToServer =
   | ({ type: "send-waiting-now"; machineId: string; sessionName: string; messageId: string } & Request)
   | ({ type: "hand-off-session"; machineId: string; sessionName: string } & Request)
   | ({ type: "set-handoff-settings"; machineId: string; settings: HandoffSettings } & Request)
+  | ({ type: "save-loop"; machineId: string; sessionName: string; change: LoopChange } & Request)
+  | ({ type: "stop-loop"; machineId: string; sessionName: string } & Request)
   | ({ type: "stop-session"; machineId: string; sessionName: string } & Request);
 
 export type ServerToPage =
   | PlaceAnswer
+  | ImageAnswer
   | { type: "machines"; machines: MachineSummary[] }
   | { type: "pong"; machineId: string; machineName: string; roundTripMs: number }
   | { type: "session-entries"; machineId: string; sessionName: string; entries: SessionEntry[] }

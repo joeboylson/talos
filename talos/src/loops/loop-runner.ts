@@ -1,10 +1,11 @@
 // Runs inside the session runner. Every check reads each loop file again, so
 // an edit counts from the next run.
-import type { Logger } from "talos-shared";
+import type { Logger, LoopMessage, LoopRun } from "talos-shared";
+import { readPageFile } from "../subfolders";
 import type { SessionsConnection, SessionSummary } from "../talos-sessions";
 import { LOOP_CHECK_MS } from "./constants";
 import { addToHistory, loopSessionNames, readHistory, readLoop, removeAllLoops, removeLoop } from "./loop-files";
-import { checkLoop, type LoopMessage, type LoopRun } from "./loop";
+import { checkLoop } from "./loop";
 
 // Free means no turn running, no question open and no message waiting.
 const isFree = (session: SessionSummary): boolean => session.state === "idle" && !session.handoff && (session.waitingMessages ?? []).length === 0;
@@ -19,6 +20,12 @@ const describeRun = (sessionName: string, run: LoopRun): string | null => {
 // file can't give any.
 const messageText = async (message: LoopMessage, log: Logger): Promise<string | null> => {
   if ("text" in message) return message.text;
+  if (message.isFromPage) {
+    const read = await readPageFile(message.file);
+    if ("text" in read) return read.text;
+    log.warn(`loops: skipped a run: couldn't use ${message.file}, chosen on the page: ${read.problem}`);
+    return null;
+  }
   const text = await Bun.file(message.file).text().catch((error: unknown) => {
     log.warn(`loops: skipped a run: couldn't read ${message.file}: ${String(error)}`);
     return null;

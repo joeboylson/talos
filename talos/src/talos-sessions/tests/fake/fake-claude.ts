@@ -97,6 +97,7 @@ const runTurnSteps = async (text: string): Promise<boolean> => {
     await callTool("mcp__talos__send_note", { text: "a note" }, "tool-note");
     await callTool("mcp__talos__ask_question", { question: "Which one?", choices: ["A", "B"] }, "tool-question");
   }
+  if (text.startsWith("keep ")) await callTool("mcp__talos__send_kept", { text: text.slice(5) });
   if (text === "go2") {
     await callTool("mcp__talos__ask_question", { question: "First?", choices: ["A", "B"] });
     await callTool("mcp__talos__ask_question", { question: "Second?", choices: ["C", "D"] });

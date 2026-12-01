@@ -1,9 +1,12 @@
 import { CircleAlertIcon, CircleStopIcon } from "lucide-react";
-import { matchWaiting, type HandoffSettings, type SessionEntry } from "talos-shared";
+import { useMemo } from "react";
+import { matchWaiting, type HandoffSettings, type LoopChange, type SessionEntry } from "talos-shared";
+import { ImageSourceContext, type ImageSource } from "@/components/chat-image";
 import { Conversation } from "@/components/conversation";
 import { DecisionCard } from "@/components/decision-card";
 import { HandoffPopover } from "@/components/handoff-popover";
 import { IconButton } from "@/components/icon-button";
+import { LoopDialog } from "@/components/loop-dialog";
 import { PermissionCard } from "@/components/permission-card";
 import { MessageComposer } from "@/components/message-composer";
 import { WaitingPromptBubble } from "@/components/session-entry";
@@ -11,6 +14,7 @@ import { SessionStateBadge } from "@/components/session-state-badge";
 import { Marker } from "@/components/ui/marker";
 import { MessageScrollerProvider, useMessageScroller } from "@/components/ui/message-scroller";
 import { Spinner } from "@/components/ui/spinner";
+import type { LoadImage } from "@/image-loader";
 import type { PreparedImage } from "@/images";
 import type { ReturnedMessage } from "@/page-state";
 import type { SessionRow, WaitingPrompt } from "@/session-rows";
@@ -29,7 +33,10 @@ type SessionViewProps = {
   onSendNow: (messageId: string) => void;
   onHandOff: () => void;
   onChangeHandoff: (settings: HandoffSettings) => void;
+  onSaveLoop: (change: LoopChange) => void;
+  onStopLoop: () => void;
   onAnswerPermission: (toolUseId: string, isAllowed: boolean) => void;
+  onLoadImage: LoadImage;
   returned?: ReturnedMessage;
   onReturnedTaken: () => void;
   // What the person tried here and couldn't do (a closed question, a refused send).
@@ -51,11 +58,16 @@ export const SessionView = (props: SessionViewProps) => {
 };
 
 const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
-  const { sessionRow, draftKey, entries, waitingPrompts, onSend, onAnswer, onInterrupt, onSendNow, onHandOff, onChangeHandoff, onAnswerPermission, returned, onReturnedTaken, notice } = props;
+  const { sessionRow, draftKey, entries, waitingPrompts, onSend, onAnswer, onInterrupt, onSendNow, onHandOff, onChangeHandoff, onSaveLoop, onStopLoop, onAnswerPermission, onLoadImage, returned, onReturnedTaken, notice } = props;
   const { scrollToEnd } = useMessageScroller();
 
   // Offline, the conversation stays, but nothing can reach the session.
   const isOnline = sessionRow.isMachineConnected;
+  const { machineId, sessionName } = sessionRow;
+  const imageSource = useMemo<ImageSource | null>(
+    () => (isOnline ? (imageId, signal) => onLoadImage({ machineId, sessionName }, imageId, signal) : null),
+    [isOnline, machineId, sessionName, onLoadImage],
+  );
   const isWorking = isOnline && sessionRow.state === "working";
   // A running turn can be interrupted, a permission prompt's included.
   const canInterrupt = isWorking || (isOnline && sessionRow.isPromptShowing);
@@ -72,26 +84,29 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
         {/* Whole, so it's clear which session a request is being allowed for. */}
         <bdi className="mr-auto min-w-0 font-mono text-xs break-all text-muted-foreground">{sessionRow.path}</bdi>
         <HandoffPopover sessionRow={sessionRow} onHandOff={onHandOff} onChangeSettings={onChangeHandoff} />
+        <LoopDialog sessionRow={sessionRow} notice={notice} onSave={onSaveLoop} onStop={onStopLoop} />
         {canInterrupt && <IconButton label="Interrupt" icon={<CircleStopIcon />} size="icon" className="size-7" onClick={onInterrupt} />}
         <SessionStateBadge state={sessionRow.state} isMachineConnected={isOnline} link={sessionRow.link} isSelfStarted={sessionRow.isSelfStarted} />
       </div>
-      <Conversation entries={entries.filter((entry) => entry.entryId !== openDecision?.id)}>
-        {others.map(({ id, text }) => (
-          <WaitingPromptBubble key={id} waitingPrompt={{ text, imagePreviewUrls: [] }} onSendNow={sendNowFor(id)} />
-        ))}
-        {waitingPrompts.map((waitingPrompt, index) => (
-          <WaitingPromptBubble
-            key={waitingPrompt.requestId ?? `${index}:${waitingPrompt.text}`}
-            waitingPrompt={waitingPrompt}
-            onSendNow={sendNowFor(ownIds[index])}
-          />
-        ))}
-        {isWorking && (
-          <Marker>
-            <Spinner aria-label="Working" />
-          </Marker>
-        )}
-      </Conversation>
+      <ImageSourceContext value={imageSource}>
+        <Conversation entries={entries.filter((entry) => entry.entryId !== openDecision?.id)}>
+          {others.map(({ id, text }) => (
+            <WaitingPromptBubble key={id} waitingPrompt={{ text, imagePreviewUrls: [] }} onSendNow={sendNowFor(id)} />
+          ))}
+          {waitingPrompts.map((waitingPrompt, index) => (
+            <WaitingPromptBubble
+              key={waitingPrompt.requestId ?? `${index}:${waitingPrompt.text}`}
+              waitingPrompt={waitingPrompt}
+              onSendNow={sendNowFor(ownIds[index])}
+            />
+          ))}
+          {isWorking && (
+            <Marker>
+              <Spinner aria-label="Working" />
+            </Marker>
+          )}
+        </Conversation>
+      </ImageSourceContext>
       {/* The box comes first, so Tab goes from it to the buttons drawn above it. */}
       <div className="flex shrink-0 flex-col-reverse gap-2">
         <div className="mx-auto w-full max-w-3xl shrink-0">

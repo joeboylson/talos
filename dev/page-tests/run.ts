@@ -2,9 +2,12 @@
 // (no real talos, no Claude). Run with `make page-tests`, which starts and
 // stops the throwaway server. Each check gets a page of its own.
 import { chromium, type Page } from "playwright-core";
-import { LIMITS, type HandoffSettings } from "../../talos-shared/src";
+import { LIMITS, type HandoffSettings, type LoopShown } from "../../talos-shared/src";
 import { DESKTOP, PHONE, SERVER, adminSession, connectMachine, pairMachine, type MadeUpAnswer, type MadeUpCommand, type MadeUpRequest } from "../screenshots/made-up";
 
+// 1200 by 300 pixels, wider than a phone.
+const WIDE_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAABLAAAAEsCAIAAABc390HAAAF1UlEQVR42u3XMQ0AAAgEsTeJJ8QhChGMNKmC2y7VAwAAwEORAAAAwBACAABgCAEAADCEAAAAGEIAAAAMIQAAAIYQAAAAQwgAAIAhBAAAwBACAABgCAEAADCEAAAAGEIAAAAMIQAAAIYQAAAAQwgAAIAhBAAAwBACAABgCAEAADCEAAAAGEIAAAAMIQAAAIYQAAAAQwgAAGAIAQAAMIQAAAAYQgAAAAwhAAAAhhAAAABDCAAAgCEEAADAEAIAAGAIAQAAMIQAAAAYQgAAAAwhAAAAhhAAAABDCAAAgCEEAADAEAIAAGAIAQAAMIQAAAAYQgAAAAwhAAAAhhAAAABDCAAAgCEEAAAwhCoAAAAYQgAAAAwhAAAAhhAAAABDCAAAgCEEAADAEAIAAGAIAQAAMIQAAAAYQgAAAAwhAAAAhhAAAABDCAAAgCEEAADAEAIAAGAIAQAAMIQAAAAYQgAAAAwhAAAAhhAAAABDCAAAgCEEAADAEAIAAGAIAQAADCEAAACGEAAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAACGEAAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAACGEAAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAAIZQBQAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAACGEAAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAACGEAAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAIAhBAAAwBACAABgCAEAADCEAAAAGEIAAAAMIQAAAIYQAAAAQwgAAIAhBAAAwBACAABgCAEAADCEAAAAGEIAAAAMIQAAAIYQAAAAQwgAAIAhBAAAwBACAABgCAEAADCEAAAAGEIAAAAMIQAAAIYQAADAEAIAAGAIAQAAMIQAAAAYQgAAAAwhAAAAhhAAAABDCAAAgCEEAADAEAIAAGAIAQAAMIQAAAAYQgAAAAwhAAAAhhAAAABDCAAAgCEEAADAEAIAAGAIAQAAMIQAAAAYQgAAAAwhAAAAhhAAAABDCAAAgCEEAAAwhAAAABhCAAAADCEAAACGEAAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAACGEAAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAACGEAAAAEMIAACAIQQAAMAQAgAAGEIAAAAMIQAAAIYQAAAAQwgAAIAhBAAAwBACAABgCAEAADCEAAAAGEIAAAAMIQAAAIYQAAAAQwgAAIAhBAAAwBACAABgCAEAADCEAAAAGEIAAAAMIQAAAIYQAAAAQwgAAIAhBAAAwBACAABgCAEAADCEAAAAhhAAAABDCAAAgCEEAADAEAIAAGAIAQAAMIQAAAAYQgAAAAwhAAAAhhAAAABDCAAAgCEEAADAEAIAAGAIAQAAMIQAAAAYQgAAAAwhAAAAhhAAAABDCAAAgCEEAADAEAIAAGAIAQAAMIQAAAAYQgAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAACGEAAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAACGEAAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAIAhlAAAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAACGEAAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAACGEAAAAEMIAACAIQQAAMAQAgAAYAgBAAAwhAAAABhCAAAADCEAAACGEAAAAEMIAABgCAEAADCEAAAAGEIAAAAMIQAAAIYQAAAAQwgAAIAhBAAAwBACAABgCAEAADCEAAAAGEIAAAAMIQAAAIYQAAAAQwgAAIAhBAAAwBACAABgCAEAALhacxchEpPe+mUAAAAASUVORK5CYII=";
 type ListRequest = Extract<MadeUpRequest, { type: "list-subfolders" }>;
 type StartRequest = Extract<MadeUpRequest, { type: "start-session" }>;
 
@@ -979,6 +982,124 @@ const CHECKS: Check[] = [
       report({ state: "working", handoff: "writing" });
       await button(page, "Context 85%, handing off").click();
       expectEqual(await button(page, "Hand off").isDisabled(), true, "no second handoff");
+      expectEqual(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "nothing past the edge");
+    },
+  })),
+  ...[false, true].map((isPhone) => ({
+    name: `a session's loop is started, refused, changed, restarted and stopped${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
+      let loop: LoopShown | undefined;
+      let startedAtMs = 0;
+      const report = () => machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, ...(loop && { loop }) }] }));
+      onCommand = (command) => {
+        if (command.type === "stop-loop") loop = undefined;
+        if (command.type === "save-loop") {
+          const { action, message: asked, schedule, limit } = command.change;
+          if (schedule === "hourly") {
+            machine.send(JSON.stringify({ type: "error", message: "that isn't a cron schedule", requestId: command.requestId }));
+            return;
+          }
+          if (asked && "file" in asked && asked.file === "/elsewhere/prompt.md") {
+            machine.send(JSON.stringify({ type: "error", message: "That file isn't allowed", requestId: command.requestId }));
+            return;
+          }
+          if (action !== "edit") startedAtMs += 1;
+          const message = asked ?? loop!.message;
+          loop = { message, schedule, limit, startedAtMs, sentRuns: 1, hasEnded: false, nextRunMs: Date.now(), recentRuns: [{ atMs: 1, outcome: "skipped", reason: "busy" }] };
+        }
+        report();
+      };
+      report();
+      await page.goto(`${SERVER}/sessions/atlas/chat`);
+      const dialog = page.getByRole("dialog");
+      const waitForClosed = () => dialog.waitFor({ state: "hidden" });
+      await button(page, "Loop").click();
+      expectEqual(await button(page, "Start loop").isDisabled(), true, "no start without a message");
+      await dialog.getByLabel("Message", { exact: true }).fill("check the build");
+      await dialog.getByLabel("Schedule (cron)", { exact: true }).fill("hourly");
+      await button(page, "Start loop").click();
+      await dialog.getByText("atlas: that isn't a cron schedule", { exact: true }).waitFor();
+      expectEqual(await dialog.getByLabel("Message", { exact: true }).inputValue(), "check the build", "what was typed, after a refusal");
+      await dialog.getByLabel("Schedule (cron)", { exact: true }).fill("*/5 * * * *");
+      await button(page, "Start loop").click();
+      await waitForClosed();
+      expectEqual(loop?.message, { text: "check the build" }, "the new loop's message");
+
+      await button(page, "Loop, running").click();
+      await see(page, "1 / 24");
+      await see(page, "Busy");
+      await page.getByRole("spinbutton", { name: "Runs" }).fill("5");
+      // A report while it's open doesn't undo what's typed, or the message changed elsewhere.
+      loop = { ...loop!, message: { text: "changed elsewhere" }, sentRuns: 2 };
+      report();
+      await see(page, "2 / 24");
+      expectEqual(await page.getByRole("spinbutton", { name: "Runs" }).inputValue(), "5", "typed runs after a report");
+      expectEqual(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "nothing past the edge");
+      await button(page, "Save loop").click();
+      await waitForClosed();
+      expectEqual([loop?.limit, loop?.message], [{ runs: 5 }, { text: "changed elsewhere" }], "the edited loop");
+
+      await button(page, "Loop, running").click();
+      await button(page, "Restart loop").click();
+      await waitForClosed();
+      expectEqual(startedAtMs, 2, "restarted once");
+
+      loop = { ...loop!, message: { file: "/work/prompt.md" }, hasEnded: true, nextRunMs: null };
+      report();
+      await button(page, "Loop, ended").click();
+      const file = dialog.getByLabel("File", { exact: true });
+      expectEqual(await file.inputValue(), "/work/prompt.md", "the loop's file");
+      await file.fill("/elsewhere/prompt.md");
+      await button(page, "Save loop").click();
+      await dialog.getByText("atlas: That file isn't allowed", { exact: true }).waitFor();
+      expectEqual(await file.inputValue(), "/elsewhere/prompt.md", "the path, after a refusal");
+      await file.fill("/code/prompt.md");
+      await button(page, "Save loop").click();
+      await waitForClosed();
+      expectEqual(loop?.message, { file: "/code/prompt.md" }, "the new file");
+      await button(page, "Loop, running").click();
+      await dialog.getByRole("combobox", { name: "Message from" }).click();
+      await page.getByRole("option", { name: "Message", exact: true }).click();
+      expectEqual(await button(page, "Save loop").isDisabled(), true, "no save without a message");
+      await button(page, "Stop loop").click();
+      await waitForClosed();
+      await button(page, "Loop").waitFor();
+    },
+  })),
+  ...[false, true].map((isPhone) => ({
+    name: `images a session shows load once each, and one that fails can be tried again${isPhone ? " (phone)" : ""}`,
+    path: "/sessions",
+    isPhone,
+    run: async (page: Page) => {
+      const session = { sessionName: "pictures", folderName: "code", path: CODE_PATH, state: "idle", asks: {}, openOutputs: [] };
+      const [shelfId, doorId] = [crypto.randomUUID(), crypto.randomUUID()];
+      const asked: string[] = [];
+      let isDoorSaved = false;
+      onCommand = (command) => {
+        if (command.type !== "read-image") return;
+        asked.push(`${command.sessionName} ${command.imageId}`);
+        const answer = command.imageId === doorId && !isDoorSaved ? { problem: "No longer saved" } : { image: { mediaType: "image/png", dataBase64: WIDE_PNG } };
+        machine.send(JSON.stringify({ type: "image", requestId: command.requestId, ...answer }));
+      };
+      const imageEntry = (position: number, entryId: string, caption: string) => ({ kind: "output", position, entryId, outputKind: "image", fields: { path: "/x/a.png", caption } });
+      const entries = [imageEntry(0, shelfId, "Shelf"), imageEntry(1, doorId, "Door")];
+      machine.send(JSON.stringify({ type: "sessions", sessions: [session] }));
+      machine.send(JSON.stringify({ type: "session-entries", sessionName: "pictures", entries }));
+      await page.goto(`${SERVER}/sessions/atlas/pictures`);
+      const isDrawn = (name: string) => page.getByRole("img", { name, exact: true }).evaluate((image) => (image as unknown as { naturalWidth: number }).naturalWidth > 0);
+      await waitUntil(() => isDrawn("Shelf"), "the image to be drawn");
+      await see(page, "No longer saved");
+      // A new report draws the conversation again, without loading its images again.
+      machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, state: "working" }] }));
+      await page.getByLabel("Working").first().waitFor();
+      expectEqual(asked, [`pictures ${shelfId}`, `pictures ${doorId}`], "images asked for");
+      isDoorSaved = true;
+      await button(page, "Try again: Door").click();
+      await waitUntil(() => isDrawn("Door"), "the image to be drawn after another try");
+      expectEqual(asked.length, 3, "images asked for after another try");
       expectEqual(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "nothing past the edge");
     },
   })),

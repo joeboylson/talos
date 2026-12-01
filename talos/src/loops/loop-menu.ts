@@ -4,11 +4,12 @@
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { note } from "@clack/prompts";
+import type { LoopLimit, LoopMessage } from "talos-shared";
 import { askChoice, askText, askYesNo } from "../ask";
 import { resolveFolderPath } from "../folder-commands";
 import { parseCron } from "./cron";
 import { readHistory, readLoop, removeLoop, saveLoop } from "./loop-files";
-import { loopProblem, type Loop, type LoopLimit, type LoopMessage } from "./loop";
+import { loopProblem, type Loop } from "./loop";
 import { formatTime, loopChangedLine, loopDetails, parseUntil } from "./loop-text";
 
 const DEFAULT_RUNS = "24";

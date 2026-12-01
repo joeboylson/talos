@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RECONNECT_DELAY_MS, SERVER_ROUTES, WS_CLOSE_CODES, decode, encode, type HandoffSettings, type PageToServer, type ServerToPage } from "talos-shared";
+import { RECONNECT_DELAY_MS, SERVER_ROUTES, WS_CLOSE_CODES, decode, encode, type HandoffSettings, type LoopChange, type PageToServer, type ServerToPage } from "talos-shared";
 import { fetchCurrentUser } from "@/api";
 import { LIST_WAIT_MS, START_ROW_WAIT_MS, START_WAIT_MS } from "@/constants";
 import { NO_FOLDER_LISTS, beginAsk, dropRequests, giveUpAsk, listKey, nextAhead, retryAsk, retryWaitMs, type ListAsk, type PlaceTarget } from "@/folder-lists";
+import { createImageLoader } from "@/image-loader";
 import type { PreparedImage } from "@/images";
 import { beginStart, failUnsent, forgetStart, giveUpStart, loseAnswers, watchStart } from "@/session-starts";
 import { EMPTY_PAGE_STATE, addWaitingPrompt, applyServerMessage, droppedPreviewUrls, forgetReturned, type PageState } from "@/page-state";
@@ -23,6 +24,10 @@ export const useServerSocket = () => {
   const [pageState, setPageState] = useState<PageState>(EMPTY_PAGE_STATE);
   const [isConnected, setIsConnected] = useState(false);
   const socketRef = useRef<WebSocket | null>(null);
+
+  const [imageLoader] = useState(() =>
+    createImageLoader((session, imageId, requestId) => sendIfOpen(socketRef.current, encode<PageToServer>({ type: "read-image", ...session, imageId, requestId }))),
+  );
 
   // A waiting message's image previews are freed once it's gone from the page.
   const lastPageState = useRef<PageState>(EMPTY_PAGE_STATE);
@@ -48,10 +53,12 @@ export const useServerSocket = () => {
       };
       socket.onmessage = (event) => {
         const message = decode<ServerToPage>(event.data);
+        if (message?.type === "image") return imageLoader.takeAnswer(message);
         if (message) setPageState((current) => applyServerMessage(current, message));
       };
       socket.onclose = ({ code }) => {
         setIsConnected(false);
+        imageLoader.dropAll();
         const isSignedOut = code === WS_CLOSE_CODES.signedOut || code === WS_CLOSE_CODES.sessionExpired;
         setPageState((current) => ({
           ...current,
@@ -73,14 +80,14 @@ export const useServerSocket = () => {
       clearTimeout(reconnectTimer);
       socketRef.current?.close();
     };
-  }, []);
+  }, [imageLoader]);
 
   const setNotice = useCallback((notice: string | null) => setPageState((current) => ({ ...current, notice })), []);
 
   // Each session command carries an id of its own, so a refusal comes back to
   // this page only, and names what it refused. False when it wasn't sent.
   const send = useCallback(
-    (message: Exclude<PageToServer, { type: "list-subfolders" | "start-session" }>, requestId: string = crypto.randomUUID()): boolean => {
+    (message: Exclude<PageToServer, { type: "list-subfolders" | "start-session" | "read-image" }>, requestId: string = crypto.randomUUID()): boolean => {
       const isSent = sendIfOpen(socketRef.current, encode(message.type === "ping" ? message : { ...message, requestId }));
       setNotice(isSent ? null : NOT_CONNECTED);
       return isSent;
@@ -198,6 +205,13 @@ export const useServerSocket = () => {
     [send],
   );
 
+  const saveLoop = useCallback(
+    (machineId: string, sessionName: string, change: LoopChange) => send({ type: "save-loop", machineId, sessionName, change }),
+    [send],
+  );
+
+  const stopLoop = useCallback((machineId: string, sessionName: string) => send({ type: "stop-loop", machineId, sessionName }), [send]);
+
   const takeReturned = useCallback((key: string) => setPageState((current) => forgetReturned(current, key)), []);
 
   const stopSession = useCallback(
@@ -231,11 +245,14 @@ export const useServerSocket = () => {
     sendWaitingNow,
     handOffSession,
     setHandoffSettings,
+    saveLoop,
+    stopLoop,
     answerPermission,
     takeReturned,
     stopSession,
     askForUpdate,
     answerOutput,
+    loadImage: imageLoader.load,
   };
 };
 

@@ -178,3 +178,23 @@ test("a session list with some left out is never taken to mean none are running"
   expect(said).toContain("couldn't check for sessions");
   expect(said).not.toContain("no sessions");
 });
+
+test("file access is off until it's turned on with the exact path, and a rename keeps it", () => {
+  talos("folders", "add", web, "--confirm-path", web);
+  const asked = talos("folders", "files", "web", "on");
+  expect([asked.exitCode, saved()]).toEqual([1, [{ folderName: "web", path: web }]]);
+  expect(asked.stderr).toContain("ask a person to run this in a terminal");
+  expect(asked.stderr).not.toContain("--confirm-path");
+  expect(talos("folders", "files", "web", "on", "--confirm-path", join(root, "code")).exitCode).toBe(1);
+  expect(saved()).toEqual([{ folderName: "web", path: web }]);
+
+  const turnedOn = talos("folders", "files", "web", "on", "--confirm-path", web);
+  expect([turnedOn.exitCode, saved()]).toEqual([0, [{ folderName: "web", path: web, allowsFiles: true }]]);
+  expect(turnedOn.stderr).toContain("including passwords and keys");
+  talos("folders", "rename", "web", "site");
+  expect(saved()).toEqual([{ folderName: "site", path: web, allowsFiles: true }]);
+  expect(talos("folders").stdout).toContain("site\ton\t");
+
+  expect(talos("folders", "files", "site", "off").exitCode).toBe(0);
+  expect(saved()).toEqual([{ folderName: "site", path: web }]);
+});

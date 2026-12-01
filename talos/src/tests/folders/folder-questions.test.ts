@@ -107,3 +107,15 @@ test("removing by name shows the path, and Enter removes nothing", async () => {
   expect((await answer(["folders", "remove", "web"], [["Stop allowing web", ["y"]]])).exitCode).toBe(0);
   expect(saved()).toEqual([]);
 }, 40_000);
+
+test("Enter at the file access question leaves it off, and yes turns it on", async () => {
+  const list = [{ folderName: "web", path: web }];
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  writeFileSync(foldersFile, JSON.stringify(list));
+  const question = `Allow the page to use files in ${web}?`;
+  // The warning starts with much the same words, so this waits for the answers.
+  const kept = await answer(["folders", "files", "web", "on"], [[`${question}`, []], ["No", [ENTER]]]);
+  expect([kept.exitCode, saved()]).toEqual([1, list]);
+  const allowed = await answer(["folders", "files", "web", "on"], [[`${question}`, []], ["No", ["y"]]]);
+  expect([allowed.exitCode, saved()]).toEqual([0, [{ folderName: "web", path: web, allowsFiles: true }]]);
+}, 20_000);

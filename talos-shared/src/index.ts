@@ -7,6 +7,7 @@ export * from "./handoff";
 export * from "./identifiers";
 export * from "./json";
 export * from "./limits";
+export * from "./loops";
 export * from "./local-status";
 export * from "./logger";
 export * from "./message-readers";

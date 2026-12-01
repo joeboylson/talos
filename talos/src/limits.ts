@@ -14,4 +14,12 @@ export const TALOS_LIMITS = {
   diskCheckMs: 5000,
   maxDiskChecks: 2,
   maxWaitingDiskChecks: LIMITS.maxSessions,
+  // A file the page chose for a loop: what a message typed there can hold.
+  maxPageFileBytes: LIMITS.maxSentTextLength,
+  // An image a session shows: what fits its limit as base64 (4 characters for 3
+  // bytes). Each session's newest are kept. Saving one takes less than the
+  // session runner waits for it, so the session hears why it failed.
+  maxShownImageBytes: Math.floor((LIMITS.maxImageBase64Length * 3) / 4),
+  maxShownImagesKept: 50,
+  saveImageMs: 1200,
 } as const;

@@ -17,7 +17,8 @@ import { SESSION_LIMITS } from "../limits";
 import type { LinkState } from "../shapes";
 import { catalog, linkSilenceMs, log } from "./inputs";
 import { applyLaneEvent } from "./session-state";
-import { onlyToolOf } from "../lanes/lane";
+import { findKindByTool } from "../kinds";
+import { onlyToolOf, stepLane, type LaneEvent } from "../lanes/lane";
 import { broadcastSessions, heldSessions, runnerState, updateHeldSession, type HeldSession, type SessionLink } from "./store";
 
 const FORBIDDEN = () => new Response(null, { status: 403 });
@@ -76,13 +77,31 @@ const answerCheckIn = async (request: Request): Promise<Response> => {
 // The kinds live only here, so the tools offered and the tools checked can't drift.
 const offeredTools = (): OfferedTool[] => catalog().kinds.map(({ toolName, description, inputSchema }) => ({ name: toolName, description, inputSchema }));
 
+// Nothing is saved for a call the lane would turn down. Gives why it couldn't be saved.
+const saveFirst = async ({ summary: { sessionName }, lane }: HeldSession, call: Extract<LaneEvent, { type: "tool-call" }>): Promise<string | null> => {
+  const save = findKindByTool(catalog(), call.toolName)?.save;
+  const sent = save && stepLane(lane, call, steadyNow(), catalog()).sent;
+  if (!save || !sent) return null;
+  const saving = save(sent.fields, { sessionName, outputId: call.outputId }).catch((error: unknown) => {
+    log.warn(`runner: couldn't save ${sessionName}'s ${sent.kind}: ${error}`);
+    return "That couldn't be saved.";
+  });
+  return Promise.race([saving, Bun.sleep(SESSION_LIMITS.saveWaitMs).then(() => "That took too long to save.")]);
+};
+
 // The session's tool call waits on this answer, and the mod gives up after 2 s,
-// so nothing here waits on anything else.
+// so nothing here waits on anything but a kind's save, which has its own limit.
 const answerToolCall = async (session: HeldSession, request: Request): Promise<Response> => {
   const ask = readToolCallAsk(await readBody(request));
   if (!ask) return BAD_REQUEST();
   const { tool: toolName, input: toolInput, isSubagent, toolUseId } = ask;
-  const reply = applyLaneEvent(session.summary.sessionName, { type: "tool-call", toolName, toolInput, isSubagent, toolUseId, outputId: crypto.randomUUID() });
+  const { sessionName } = session.summary;
+  const call = { type: "tool-call" as const, toolName, toolInput, isSubagent, toolUseId, outputId: crypto.randomUUID() };
+  const problem = await saveFirst(heldSessions.get(sessionName) ?? session, call);
+  if (problem !== null) return Response.json({ deny: problem } satisfies ToolCallAnswer);
+  // It may have ended while that was saved, and a new one taken its name.
+  if (heldSessions.get(sessionName)?.heldId !== session.heldId) return FORBIDDEN();
+  const reply = applyLaneEvent(sessionName, call);
   // A tool call always gets a result or a denial; the fallback is for the types.
   const answer: ToolCallAnswer = reply && ("result" in reply || "deny" in reply) ? reply : { deny: "talos has no answer for this call." };
   return Response.json(answer);

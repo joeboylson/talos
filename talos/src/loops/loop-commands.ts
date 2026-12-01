@@ -2,15 +2,15 @@
 // the session runner reads it at its next check (loop-runner.ts).
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
+import { LIMITS, type LoopLimit, type LoopMessage } from "talos-shared";
 import { cliError, formatTable, usageError, type Flags } from "../cli";
 import { resolveFolderPath } from "../folder-commands";
 import type { LoopCommand } from "../commands";
 import { isIdentifierName } from "../talos-sessions";
 import { readHistory, readLoop, removeLoop, saveLoop } from "./loop-files";
-import { hasLoopEnded, loopProblem, nextRunMs, sentRunCount, type Loop, type LoopLimit, type LoopMessage } from "./loop";
+import { hasLoopEnded, loopProblem, nextRunMs, sentRunCount, type Loop } from "./loop";
 import { describeOutcome, formatTime, loopChangedLine, loopDetails, parseUntil } from "./loop-text";
 
-const SHOWN_HISTORY_RUNS = 10;
 const START_EXAMPLE = 'talos sessions <session> loop "<text>"|-f <file> --cron "0 * * * *" --runs 24';
 
 export const limitFromFlags = (flags: Pick<Flags, "runs" | "until">): LoopLimit | null => {
@@ -72,7 +72,7 @@ const showLoop = async (sessionName: string, flags: Flags): Promise<void> => {
   const summary = { ...loop, sentRuns: sentRunCount(loop, history), hasEnded: hasLoopEnded(loop, history), nextRunMs: nextRunMs(loop, history, nowMs) };
   if (flags.json) return console.log(JSON.stringify({ ...summary, history }, null, 2));
   const isTerminal = process.stdout.isTTY === true;
-  const recentRuns = history.slice(-SHOWN_HISTORY_RUNS).map((run) => [formatTime(run.atMs), describeOutcome(run)]);
+  const recentRuns = history.slice(-LIMITS.maxLoopRunsShown).map((run) => [formatTime(run.atMs), describeOutcome(run)]);
   console.log(loopDetails(loop, history, nowMs, isTerminal));
   if (recentRuns.length > 0) console.log(`${isTerminal ? "\n" : ""}${formatTable(["run", "outcome"], recentRuns, isTerminal)}`);
 };

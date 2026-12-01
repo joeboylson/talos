@@ -1,6 +1,7 @@
 import { isIdentifierName } from "./identifiers";
 import { HANDOFF_STAGES, readContextUse, readHandoffSettings, type ContextUse, type HandoffSettings, type HandoffStage } from "./handoff";
 import { LIMITS } from "./limits";
+import { readLoopShown, type LoopShown } from "./loops";
 
 // A session's state, as its session runner reads it from Claude Code.
 // starting: Claude Code is loading. idle: waiting for a message.
@@ -45,6 +46,8 @@ export type SessionSummary = {
   context?: ContextUse;
   handoff?: HandoffStage;
   handoffSettings?: HandoffSettings;
+  // Its loop. talos adds it: the session runner's own summary has none.
+  loop?: LoopShown;
   // Permission prompts showing in its terminal, oldest first: each can be
   // answered from the page too, by its id.
   permissionAsks?: PermissionAsk[];
@@ -212,6 +215,7 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
     const context = readContextUse(fieldOf(item as object, "context"));
     const handoff = fieldOf(item as object, "handoff");
     const handoffSettings = readHandoffSettings(fieldOf(item as object, "handoffSettings"));
+    const loop = readLoopShown(fieldOf(item as object, "loop"));
     const isWaitingList =
       Array.isArray(waitingMessages) &&
       waitingMessages.length <= LIMITS.maxQueuedMessages &&
@@ -231,6 +235,7 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
       ...(context && { context }),
       ...(isOneOf(HANDOFF_STAGES, handoff) && { handoff }),
       ...(handoffSettings && { handoffSettings }),
+      ...(loop && { loop }),
     };
   });
 };

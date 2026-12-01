@@ -13,5 +13,5 @@ export const readFolderList = (value: unknown): Folder[] | null => {
     isIdentifierName(Reflect.get(item, "folderName")) &&
     typeof Reflect.get(item, "path") === "string" &&
     String(Reflect.get(item, "path")).length <= LIMITS.maxPathLength;
-  return value.every(isFolder) ? value.map(({ folderName, path }) => ({ folderName, path })) : null;
+  return value.every(isFolder) ? value.map(({ folderName, path, allowsFiles }) => ({ folderName, path, ...(allowsFiles === true && { allowsFiles }) })) : null;
 };

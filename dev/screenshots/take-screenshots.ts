@@ -57,6 +57,12 @@ const answerAsAtlas: MadeUpAnswer = (request, socket) => {
   return { type: "session-started", sessionName };
 };
 
+// The image a session shows: the first screenshot, taken above.
+const shownImage = Buffer.from(await Bun.file(`${OUT_FOLDER}sign-in.png`).arrayBuffer()).toString("base64");
+
+// A fixed time, so the loop's times are the same in every screenshot.
+const HOUR_MS = 60 * 60 * 1000;
+const LOOP_START_MS = new Date("2026-11-30T09:00").getTime();
 const atlasKey = await pairMachine("atlas");
 const sparkKey = await pairMachine("spark");
 const atlas = await connectMachine(
@@ -75,6 +81,20 @@ const atlas = await connectMachine(
       context: { usedTokens: 212_000, maxTokens: 1_000_000 },
       handoffSettings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" },
       openOutputs: [],
+      loop: {
+        message: { text: "Check the build, and fix it if it's broken" },
+        schedule: "0 * * * *",
+        limit: { runs: 24 },
+        startedAtMs: LOOP_START_MS,
+        sentRuns: 2,
+        hasEnded: false,
+        nextRunMs: LOOP_START_MS + 4 * HOUR_MS,
+        recentRuns: [
+          { atMs: LOOP_START_MS + HOUR_MS, outcome: "sent" },
+          { atMs: LOOP_START_MS + 2 * HOUR_MS, outcome: "skipped", reason: "busy" },
+          { atMs: LOOP_START_MS + 3 * HOUR_MS, outcome: "sent" },
+        ],
+      },
     },
     {
       sessionName: "new-homepage",
@@ -158,8 +178,19 @@ const atlas = await connectMachine(
         },
       ],
     },
+    {
+      sessionName: "cleanup",
+      entries: [
+        { kind: "prompt", position: 0, entryId: "c-p1", text: "Can you show me the sign-in page?", imageCount: 0 },
+        { kind: "output", position: 0, entryId: "7c1d9f3e-2b4a-4c6d-8e0f-a1b2c3d4e5f6", outputKind: "image", fields: { path: "/Users/joe/code/talos/sign-in.png", caption: "The sign-in page" } },
+      ],
+    },
   ],
   answerAsAtlas,
+  (command) => {
+    if (command.type !== "read-image") return;
+    atlas.send(JSON.stringify({ type: "image", requestId: command.requestId, image: { mediaType: "image/png", dataBase64: shownImage } }));
+  },
 );
 const spark = await connectMachine(sparkKey, [{ folderName: "archive", path: "/home/joe/archive" }]);
 await Bun.sleep(SETTLE_MS);
@@ -213,6 +244,8 @@ await takeShot({ name: "session-dark", path: "/sessions/atlas/fix-login", dark: 
 await takeShot({ name: "session-decision", path: "/sessions/atlas/deploy" });
 await takeShot({ name: "session-working", path: "/sessions/atlas/new-homepage" });
 await takeShot({ name: "session-handoff", path: "/sessions/atlas/new-homepage", before: clickButton("Context 68%") });
+await takeShot({ name: "session-loop", path: "/sessions/atlas/fix-login", before: clickButton("Loop, running") });
+await takeShot({ name: "session-image", path: "/sessions/atlas/cleanup", viewport: PHONE });
 await takeShot({ name: "session-permission", path: "/sessions/atlas/migrate" });
 await takeShot({ name: "settings", path: "/settings" });
 // Last, because it replaces atlas's sessions.

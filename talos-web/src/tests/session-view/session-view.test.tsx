@@ -9,7 +9,7 @@ const sessionRow = { machineId: "m1", machineName: "atlas", sessionName: "web", 
 test("what the person couldn't do in a session is shown in it", () => {
   const html = renderToStaticMarkup(
     <TooltipProvider>
-      <SessionView sessionRow={sessionRow} isLoading={false} draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onAnswerPermission={() => {}} onReturnedTaken={() => {}} notice="atlas: That question closed" />
+      <SessionView sessionRow={sessionRow} isLoading={false} draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}} onAnswerPermission={() => {}} onLoadImage={async () => ({ problem: "none" })} onReturnedTaken={() => {}} notice="atlas: That question closed" />
     </TooltipProvider>,
   );
   expect(html).toContain("atlas: That question closed");
@@ -27,8 +27,8 @@ const viewOf = (row: Partial<SessionRow>, waitingPrompts: { text: string; imageP
         waitingPrompts={waitingPrompts}
         onSend={() => true}
         onAnswer={() => {}}
-        onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}}
-        onAnswerPermission={() => {}}
+        onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}}
+        onAnswerPermission={() => {}} onLoadImage={async () => ({ problem: "none" })}
         onReturnedTaken={() => {}}
         notice={null}
       />
@@ -73,7 +73,7 @@ test("an offline machine's session keeps its conversation, says Offline, and can
 test("while the machine list is still coming, a session isn't called missing", () => {
   const html = renderToStaticMarkup(
     <TooltipProvider>
-      <SessionView sessionRow={null} isLoading draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onAnswerPermission={() => {}} onReturnedTaken={() => {}} notice={null} />
+      <SessionView sessionRow={null} isLoading draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}} onAnswerPermission={() => {}} onLoadImage={async () => ({ problem: "none" })} onReturnedTaken={() => {}} notice={null} />
     </TooltipProvider>,
   );
   expect(html).not.toContain("No such session");

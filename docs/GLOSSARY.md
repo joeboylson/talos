@@ -22,6 +22,10 @@ docs. Use these and no others.
   can reach. Only `talos` on that machine can add or remove one; the page can
   open and rename it. Every folder on the list is a **confirmed folder**: its
   owner allowed it after a warning, or it was listed before there was one.
+- **file access**: whether loops set on the page can use files in a folder and
+  its subfolders. Off for every folder until its owner turns it on, on that
+  machine, after a warning. Another folder on the list inside it keeps its own
+  setting. Links and talos's own folder are always refused.
 - **broad folder**: a folder likely to hold personal files, downloaded
   projects or other disks, like a home folder or a disk. Allowing one takes
   an extra step. The list of them can't catch everything.
@@ -55,8 +59,12 @@ docs. Use these and no others.
   four choices. It's an optional output, with an id. The page shows it as
   buttons; a click is answered by its id, and the owner can also type their own
   answer. It lasts one turn.
+- **shown image**: an image a session puts in its conversation with its
+  show_image tool. The machine keeps a copy as it was then, each session's
+  newest 50, until the session ends. The page asks for a copy by its id, never
+  for a file. It needs no file access.
 - **structured tool**: the tool a session calls to send an output of a kind
-  (report_status, ask_decision). Its own call isn't shown in the conversation.
+  (report_status, ask_decision, show_image). Its own call isn't shown in the conversation.
 - **attach**: follow a session's conversation in your terminal and type to
   it (`talos sessions <session> attach`).
 - **command list**: what attach can do besides sending a message, opened with
@@ -85,7 +93,9 @@ docs. Use these and no others.
   **schedule** (cron, in the machine's own time), until its **limit**: a
   number of runs (at most 999) or an end time (at most 7 days after it
   starts). A session has at most one. It ends with its session, and can be
-  edited or **restarted** while it runs. See [TASKS.md](TASKS.md) for where
+  edited or **restarted** while it runs, from the terminal or the page. On
+  the page, its file has to be in a folder with **file access**, checked when
+  it's saved and before every run. See [TASKS.md](TASKS.md) for where
   loops go next.
 - **run**: one time a loop's schedule comes due. It's **sent**, or
   **skipped**: the session was busy, its file couldn't be read, or the
@@ -149,7 +159,8 @@ something.
   its fields and their check, which fields get sent into a session (and
   whether those may hold commands), its **choices field** (the list a click
   picks from), whether the session waits after sending one, and the request
-  talos sends to ask for one.
+  talos sends to ask for one. A kind can also save what its call points to first, and
+  turn the call down if it can't (a shown image).
 - **turn shape**: what a turn must hand back and what else it may send. A
   **prose turn** hands back prose and may send its optional outputs. An
   **asked-for turn** (like a **status turn**) is one talos starts to ask for a

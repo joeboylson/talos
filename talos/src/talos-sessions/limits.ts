@@ -80,6 +80,9 @@ export const SESSION_LIMITS = {
   // A post from a session's mod is parsed on the runner's one thread, so it's
   // capped: a prompt's text or a tool call's input is the big part.
   maxLinkBodyBytes: 4 * 1024 * 1024,
+  // How long a kind's save may take: less than the mod waits for its call's
+  // answer (2 s), so a call it gave up on is never taken.
+  saveWaitMs: 1500,
   // How often the runner looks for a mod gone quiet.
   linkCheckMs: 5_000,
   // A mod that sends nothing for this long counts as gone. It sends word every

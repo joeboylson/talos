@@ -60,7 +60,10 @@ Each block below is listed as what goes in → what comes out.
     the runner never looks, and answer within a time limit of its own), a logger, the kinds of output the program
     defines, what a prose turn may send, and (if sessions hand off) which
     kind is the handoff note, the note to save from it, and the message that
-    has a cleared session pick up, which mustn't hold any of the note. Tests can also set the command it
+    has a cleared session pick up, which mustn't hold any of the note. A kind
+    can save what its call points to before its output is taken, or say why
+    it can't, and the program can be told when a session ends, so what was
+    saved can go. Tests can also set the command it
     runs as Claude; otherwise it runs the pinned Claude Code, headless (no
     terminal: JSON lines on its input and output).
   - In, through its plain calls (`connectToSessions({ home, runnerScript })`):
@@ -176,7 +179,8 @@ Each block below is listed as what goes in → what comes out.
     to send, the machine was off), the next run, and when it's reached its limit.
   - Holds: reading cron, the run rules (late runs, limits, restarts, edits from
     the next run), and the history. Most of it is already free of talos:
-    `cron.ts` and `loop.ts` don't touch it.
+    `cron.ts` doesn't touch it, and `loop.ts` only takes its types and limits
+    from `talos-shared`, which the page uses too. `loop-page.ts` stays in talos.
   - Grows into: loop templates and tasks (docs/TASKS.md).
   - Will live in: `talos/src/talos-loops/`.
 - **`talos-accounts`** (not created). Keeps several Claude logins and says which

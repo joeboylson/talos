@@ -189,9 +189,12 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
               onSendNow={(messageId) => openSessionRow && serverSocket.sendWaitingNow(openSessionRow.machineId, openSessionRow.sessionName, messageId)}
               onHandOff={() => openSessionRow && serverSocket.handOffSession(openSessionRow.machineId, openSessionRow.sessionName)}
               onChangeHandoff={(settings) => openSessionRow && serverSocket.setHandoffSettings(openSessionRow.machineId, settings)}
+              onSaveLoop={(change) => openSessionRow && serverSocket.saveLoop(openSessionRow.machineId, openSessionRow.sessionName, change)}
+              onStopLoop={() => openSessionRow && serverSocket.stopLoop(openSessionRow.machineId, openSessionRow.sessionName)}
               onAnswerPermission={(toolUseId, isAllowed) =>
                 openSessionRow && serverSocket.answerPermission(openSessionRow.machineId, openSessionRow.sessionName, toolUseId, isAllowed)
               }
+              onLoadImage={serverSocket.loadImage}
               returned={serverSocket.returnedBySession[openSessionKey]}
               onReturnedTaken={takeOpenReturned}
             />

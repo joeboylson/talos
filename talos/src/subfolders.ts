@@ -2,10 +2,13 @@
 // machine's folder list allows a folder and every real subfolder in it. The page
 // names a folder and the subfolders down from it, never a path to use. talos
 // checks a place here, and the session runner checks it again at each start.
-import { lstat, readdir, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import {
   LIMITS,
   START_PROBLEMS,
+  deepestFolderFor,
   isPathShortEnough,
   isSubfolderName,
   isSubfolderPath,
@@ -16,7 +19,7 @@ import {
   type ListingProblem,
   type StartProblem,
 } from "talos-shared";
-import { FOLDERS_FILE } from "./constants";
+import { FOLDERS_FILE, TALOS_FOLDER } from "./constants";
 import { createDiskChecks, type RunDiskCheck } from "./disk-checks";
 import { readFolders } from "./folders";
 import { TALOS_LIMITS } from "./limits";
@@ -69,7 +72,7 @@ const diskProblemWith = async (path: string, shouldStop: () => boolean): Promise
 const isStillListed = async ({ folder }: Place): Promise<boolean> =>
   (await readFolders()).some(({ folderName, path }) => folderName === folder.folderName && path === folder.path);
 
-const runDiskCheck: RunDiskCheck = createDiskChecks();
+export const runDiskCheck: RunDiskCheck = createDiskChecks();
 
 type CheckedPlace = { path: string } | { problem: PlaceProblem };
 type PlaceCheck<T> = {
@@ -127,6 +130,74 @@ const checkStart = async (folderName: string, path: string): Promise<CheckedPlac
 export const checkSessionFolder = async (folderName: string, path: string): Promise<FolderCheckResult> => {
   const checked = await checkStart(folderName, path);
   return "problem" in checked ? { isAllowed: false, ...REFUSALS[checked.problem] } : { isAllowed: true };
+};
+
+// The place a file the page chose is in, if its file access is on. The deepest
+// folder decides, so turning it on for one never covers another inside it.
+export const filePlaceOf = (folders: readonly Folder[], path: string): FolderPlace | null => {
+  const folder = deepestFolderFor(folders, dirname(path));
+  return folder?.allowsFiles && isSubfolderName(basename(path)) ? placeOfPath(folders, folder.folderName, dirname(path)) : null;
+};
+
+// Opened without following a link at its end, or waiting on a pipe. Then what
+// was opened has to be what's at the path, and the path its own real path: a
+// folder swapped for a link meanwhile would have opened a file elsewhere.
+const readFileAt = async (path: string, shouldStop: () => boolean): Promise<{ text: string } | { problem: PageFileProblem }> => {
+  // It holds this machine's key.
+  if (subfolderPathWithin(await realpath(TALOS_FOLDER), path)) return { problem: "not-allowed" };
+  if (shouldStop()) return { problem: "slow" };
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const opened = await file.stat();
+    if (!opened.isFile()) return { problem: "missing" };
+    if (opened.size > TALOS_LIMITS.maxPageFileBytes) return { problem: "too-big" };
+    if (shouldStop()) return { problem: "slow" };
+    // It can grow while it's read, so never more than one byte over the limit.
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(TALOS_LIMITS.maxPageFileBytes + 1), 0, TALOS_LIMITS.maxPageFileBytes + 1, 0);
+    if (bytesRead > TALOS_LIMITS.maxPageFileBytes) return { problem: "too-big" };
+    if (shouldStop()) return { problem: "slow" };
+    if (spelling(await realpath(path)) !== spelling(path)) return { problem: "not-allowed" };
+    const there = await lstat(path);
+    if (there.ino !== opened.ino || there.dev !== opened.dev) return { problem: "not-allowed" };
+    const text = buffer.toString("utf8", 0, bytesRead);
+    return text.trim() ? { text } : { problem: "empty" };
+  } finally {
+    await file.close();
+  }
+};
+
+// A file the page chose for a loop, read now: when it's saved, and again
+// before every run. Whether it's allowed is settled before the file is looked
+// at, so a refusal never says whether a file exists.
+export type PageFileProblem = PlaceProblem | "too-big" | "empty";
+export const readPageFile = async (path: string): Promise<{ text: string } | { problem: PageFileProblem }> => {
+  const startedAtMs = performance.now();
+  const findFilePlace = async () => filePlaceOf(await readFolders(), path);
+  const place = await runDiskCheck({ key: FOLDERS_FILE }, () => findFilePlace().catch((error: unknown) => ({ problem: problemOfDiskError(error) })));
+  if (typeof place === "string") return { problem: place };
+  if (place === null) return { problem: "not-allowed" };
+  if ("problem" in place) return place;
+  return runPlaceCheck<{ text: string } | { problem: PageFileProblem }>(place, {
+    limitMs: TALOS_LIMITS.diskCheckMs - (performance.now() - startedAtMs),
+    work: async (_folderPath, shouldStop) => {
+      const read = await readFileAt(path, shouldStop);
+      // Turned off meanwhile, or another folder now holds it.
+      return Bun.deepEquals(await findFilePlace(), place) ? read : { problem: "not-allowed" };
+    },
+  });
+};
+
+// What the page is told. None holds a path.
+export const PAGE_FILE_REFUSALS: Record<PageFileProblem, string> = {
+  "not-allowed": "That file isn't allowed. It can't be a link, and its folder needs file access, turned on there with: talos folders files <folder> on",
+  invalid: "That isn't a file's full path",
+  missing: "There's no file there",
+  unreadable: "That file can't be opened",
+  slow: "That file's disk isn't answering",
+  busy: "Too many folders are being checked; try again soon",
+  failed: "That file couldn't be checked",
+  "too-big": `That file is too big (${TALOS_LIMITS.maxPageFileBytes / 1000} KB at most)`,
+  empty: "That file is empty",
 };
 
 // The session runner's refusal as the page's fixed code. One that can't come

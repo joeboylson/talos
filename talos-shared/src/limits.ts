@@ -56,10 +56,20 @@ export const LIMITS = {
   minWarnPercent: 1,
   minAutoPercent: 20,
   maxHandoffPercent: 95,
+  // Every loop needs a limit, and none can be larger than these (docs/TASKS.md).
+  maxLoopRuns: 999,
+  maxLoopDays: 7,
+  // A loop's message and latest runs go in its session's summary. A longer
+  // message, from the talos command, is cut there.
+  maxLoopTextLength: 20_000,
+  maxScheduleLength: 200,
+  maxLoopRunsShown: 10,
   maxNameTextLength: 100,
   // The page shrinks images before sending, so these are rarely reached.
   maxImagesPerMessage: 4,
   maxImageBase64Length: 3_000_000,
+  // What a session says an image it shows is.
+  maxImageCaptionLength: 200,
   maxFolders: 200,
   maxPathLength: 4096,
   maxIdentifierLength: 40,

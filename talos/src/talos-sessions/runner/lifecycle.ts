@@ -5,7 +5,7 @@ import { buildSessionEnv, withOpenFileLimit } from "../claude/session-env";
 import { buildSessionSettings } from "../claude/session-settings";
 import { NO_LANE } from "../lanes/lane";
 import { NO_OUTPUTS, NO_PLACING } from "../lanes/outputs";
-import { checkFolder, claudeCommand, handoffInput, log, paths, startLongestWaitMs } from "./inputs";
+import { checkFolder, claudeCommand, handoffInput, log, onSessionEnd, paths, startLongestWaitMs } from "./inputs";
 import { refuse } from "./refuse";
 
 const SESSION_EXIT_WAIT_MS = 5000;
@@ -35,6 +35,7 @@ const forgetSession = (sessionName: string, token: string) => {
   saveSessionGroups();
   log.event(`runner: session ${sessionName} ended`);
   broadcastSessions();
+  onSessionEnd(sessionName);
 };
 
 // Not a refusal: a runner that's going away is like one that isn't there.

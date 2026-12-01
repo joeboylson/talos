@@ -1,6 +1,8 @@
 // Talos's kinds of structured output. talos-sessions runs them without knowing
 // what they are; talos passes this list in when it starts the session runner.
 import { HANDOFF_REQUEST_TEXT, HANDOFF_RESUME_START, LIMITS, REPORTED_STATUSES } from "talos-shared";
+import { saveShownImage } from "./shown-images";
+import { TALOS_LIMITS } from "./limits";
 import { PROSE, cleanLine, saysSomething, type HandoffInput, type OutputKind, type TurnShape } from "./talos-sessions";
 
 const fieldOf = (value: unknown, field: string): unknown =>
@@ -86,6 +88,39 @@ export const DECISION_KIND: OutputKind = {
   waits: true,
 };
 
+export const readImageToShow = (toolInput: unknown): { path: string; caption: string } | null => {
+  const path = fieldOf(toolInput, "path");
+  const caption = fieldOf(toolInput, "caption");
+  const isPath = typeof path === "string" && path.startsWith("/") && path.length <= LIMITS.maxPathLength && !path.includes("\0");
+  if (!isPath || typeof caption !== "string" || caption.length > LIMITS.maxImageCaptionLength) return null;
+  const cleanedCaption = cleanLine(caption);
+  return saysSomething(cleanedCaption) ? { path, caption: cleanedCaption } : null;
+};
+
+const IMAGE_TOOL_NAME = "show_image";
+export const IMAGE_KIND: OutputKind = {
+  kind: "image",
+  toolName: IMAGE_TOOL_NAME,
+  description:
+    "Show the person an image in this conversation. Use it whenever they ask to see an image, or when one you made would help. " +
+    "They're often on another device, so opening it on this machine or linking to its path in your reply doesn't show it to them. " +
+    `Takes a PNG, JPEG, GIF or WebP file of at most ${TALOS_LIMITS.maxShownImageBytes / 1_000_000} MB, from anywhere you can read. ` +
+    "It's copied as it is now, so call this again if the file changes. One image a call.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      path: { type: "string", description: "the image's full path" },
+      caption: { type: "string", description: `what it shows, in a few words, at most ${LIMITS.maxImageCaptionLength} characters` },
+    },
+    required: ["path", "caption"],
+  },
+  readFields: readImageToShow,
+  badInputReason: `Call ${IMAGE_TOOL_NAME} with the image's full path and a short caption (at most ${LIMITS.maxImageCaptionLength} characters).`,
+  typedFields: {},
+  waits: false,
+  save: ({ path }, output) => saveShownImage(String(path), output),
+};
+
 // The note isn't cleaned like a line shown to people: it's only ever written to
 // a file. next: whether there's work left that the person has already asked for.
 export const readHandoff = (toolInput: unknown): { note: string; next: "continue" | "wait" } | null => {
@@ -144,8 +179,8 @@ export const HANDOFF: HandoffInput = {
       : "Then say in one line where things stand, and end your turn."),
 };
 
-export const OUTPUT_KINDS = [STATUS_KIND, DECISION_KIND, HANDOFF_KIND];
+export const OUTPUT_KINDS = [STATUS_KIND, DECISION_KIND, IMAGE_KIND, HANDOFF_KIND];
 
-// A normal turn is prose, and may also ask the person a decision. Status is only
-// ever asked for, so a session can't send one on its own.
-export const PROSE_TURN: TurnShape = { output: PROSE, optional: [DECISION_KIND.kind] };
+// A normal turn is prose, and may also ask the person a decision or show
+// images. Status is only ever asked for, so a session can't send one on its own.
+export const PROSE_TURN: TurnShape = { output: PROSE, optional: [DECISION_KIND.kind, IMAGE_KIND.kind] };

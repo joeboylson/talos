@@ -39,6 +39,9 @@ export type RunnerInputs = {
   // How sessions hand off; without it they don't, and Claude Code compacts a
   // full conversation as usual.
   handoff?: HandoffInput;
+  // A session ended, so what its kinds saved can go. Its name may be used again
+  // once this returns.
+  onSessionEnd?: (sessionName: string) => void;
   // The command that runs Claude Code. Tests pass a stand-in.
   claudeCommand?: readonly string[];
   // How long a session may take to report its start (SESSION_LIMITS.startLongestWaitMs),
@@ -76,5 +79,7 @@ export const startLongestWaitMs = (): number => given.startLongestWaitMs ?? SESS
 export const linkSilenceMs = (): number => given.linkSilenceMs ?? SESSION_LIMITS.linkSilenceMs;
 
 export const handoffInput = (): HandoffInput | undefined => given.handoff;
+
+export const onSessionEnd = (sessionName: string): void => given.onSessionEnd?.(sessionName);
 
 export const catalog = (): Catalog => ({ kinds: given.kinds, proseTurn: given.proseTurn });

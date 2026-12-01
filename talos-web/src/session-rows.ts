@@ -1,4 +1,4 @@
-import { openDecisionOf, statusOf, textAsSaved, type ContextUse, type HandoffSettings, type HandoffStage, type LinkState, type PermissionAsk, type SentImage, type MachineSummary, type SessionDecision, type SessionEntry, type SessionState, type SessionStatus, type WaitingMessageShown } from "talos-shared";
+import { openDecisionOf, statusOf, textAsSaved, type ContextUse, type HandoffSettings, type HandoffStage, type LinkState, type LoopShown, type PermissionAsk, type SentImage, type MachineSummary, type SessionDecision, type SessionEntry, type SessionState, type SessionStatus, type WaitingMessageShown } from "talos-shared";
 
 import type { FolderAddress } from "@/folder-lists";
 import { addressOfPath } from "@/folder-rows";
@@ -27,6 +27,7 @@ export type SessionRow = {
   context?: ContextUse;
   handoff?: HandoffStage;
   handoffSettings?: HandoffSettings;
+  loop?: LoopShown;
   // Permission questions waiting, answered here.
   permissionAsks?: PermissionAsk[];
 };
@@ -42,7 +43,7 @@ export const buildSessionRows = (machines: MachineSummary[]): SessionRow[] =>
         const { machineId, machineName, isConnected: isMachineConnected } = machine;
         const status = statusOf(session);
         const decision = openDecisionOf(session);
-        const { sessionName, path, state, link, isSelfStarted, waitingMessages, permissionAsks, context, handoff, handoffSettings } = session;
+        const { sessionName, path, state, link, isSelfStarted, waitingMessages, permissionAsks, context, handoff, handoffSettings, loop } = session;
         const isPromptShowing = state === "needs-you" && session.isTurnOver === false;
         return {
           machineId,
@@ -62,6 +63,7 @@ export const buildSessionRows = (machines: MachineSummary[]): SessionRow[] =>
           ...(context && { context }),
           ...(handoff && { handoff }),
           ...(handoffSettings && { handoffSettings }),
+          ...(loop && { loop }),
         };
       }),
     )

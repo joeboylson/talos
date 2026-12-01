@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { changeFromMenu, type LoopQuestions } from "../../loops/loop-menu";
-import type { Loop, LoopLimit } from "../../loops/loop";
+import type { LoopLimit } from "talos-shared";
+import type { Loop } from "../../loops/loop";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-11-24T10:00:00").getTime();

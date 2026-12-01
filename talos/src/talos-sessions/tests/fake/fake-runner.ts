@@ -1,7 +1,7 @@
 // The fake-runner tests' session runner: a made-up note kind (sent on its own,
 // doesn't wait), question kind (waits, with choices) and status kind (asked
 // for), and the fake Claude.
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { runSessionRunner, type OutputKind } from "../../index";
@@ -62,6 +62,20 @@ const STATUS: OutputKind = {
   requestText: "please send status",
 };
 
+// Saved before it's taken, unless its text says otherwise.
+const KEPT: OutputKind = {
+  ...NOTE,
+  kind: "kept",
+  toolName: "send_kept",
+  save: async ({ text }, { sessionName, outputId }) => {
+    if (text === "refused") return "That can't be kept.";
+    if (text === "broken") throw new Error("broken");
+    if (text === "stuck") await new Promise(() => {});
+    appendFileSync(join(home, "kept.log"), `saved ${sessionName} ${outputId}\n`);
+    return null;
+  },
+};
+
 // How sessions hand off, for the tests that ask for it.
 const HANDOFF: OutputKind = {
   ...STATUS,
@@ -84,7 +98,7 @@ await runSessionRunner({
     if (basename(path).startsWith("slow")) await Bun.sleep(500);
     return existsSync(path) ? { isAllowed: true } : { isAllowed: false, code: "folder-missing", reason: "That folder isn't there any more" };
   },
-  kinds: [NOTE, QUESTION, STATUS, ...(isHandoffOn ? [HANDOFF] : [])],
+  kinds: [NOTE, QUESTION, KEPT, STATUS, ...(isHandoffOn ? [HANDOFF] : [])],
   ...(isHandoffOn && {
     handoff: {
       kind: HANDOFF.kind,
@@ -92,7 +106,8 @@ await runSessionRunner({
       resumeText: (_fields, notePath, hasMessagesWaiting) => `pick up ${basename(notePath)} ${hasMessagesWaiting ? "then wait" : "and carry on"}`,
     },
   }),
-  proseTurn: { output: "prose", optional: ["note", "question"] },
+  proseTurn: { output: "prose", optional: ["note", "question", "kept"] },
+  onSessionEnd: (sessionName) => appendFileSync(join(home, "kept.log"), `ended ${sessionName}\n`),
   claudeCommand: [process.execPath, new URL("./fake-claude.ts", import.meta.url).pathname],
   // Shortened on request, so a test can see a start that never comes.
   ...(process.env.FAKE_START_WAIT_MS && { startLongestWaitMs: Number(process.env.FAKE_START_WAIT_MS) }),

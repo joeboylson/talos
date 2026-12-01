@@ -44,6 +44,15 @@ export const renameFolder = (folders: Folder[], folderName: string, typedName: s
   return { folders: folders.map((candidate) => (candidate === folder ? renamedFolder : candidate)), folder: renamedFolder };
 };
 
+// Only the folder that was shown, as with removing one.
+export const setFolderFiles = (folders: Folder[], shown: Folder, isOn: boolean): FolderChange => {
+  const folder = folders.find(({ folderName, path }) => folderName === shown.folderName && path === shown.path);
+  if (!folder) return { problem: `the folder list changed, so nothing changed for ${showPath(shown.path)}` };
+  const { allowsFiles: _before, ...rest } = folder;
+  const changed: Folder = isOn ? { ...rest, allowsFiles: true } : rest;
+  return { folders: folders.map((candidate) => (candidate === folder ? changed : candidate)), folder: changed };
+};
+
 // No file yet means no folders. A file talos can't read fails loudly rather
 // than quietly dropping the folders in it.
 export const readFolders = async (): Promise<Folder[]> => {

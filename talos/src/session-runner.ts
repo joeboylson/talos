@@ -4,6 +4,7 @@
 import { ENV_KEYS, createLogger, readLogsMode } from "talos-shared";
 import { runLoops } from "./loops";
 import { HANDOFF, OUTPUT_KINDS, PROSE_TURN } from "./session-outputs";
+import { removeAllShownImages, removeShownImages } from "./shown-images";
 import { checkSessionFolder } from "./subfolders";
 import { connectToSessions, runSessionRunner } from "./talos-sessions";
 
@@ -19,7 +20,12 @@ await runSessionRunner({
   kinds: OUTPUT_KINDS,
   proseTurn: PROSE_TURN,
   handoff: HANDOFF,
+  onSessionEnd: removeShownImages,
 });
+
+// Clears images left by a runner that crashed. It has to wait until this
+// runner holds the lock: before that, they could belong to a live one.
+removeAllShownImages();
 
 // Loops send through the plain calls like any other program. The session
 // runner is already up by now, so runnerScript is never used to start it.

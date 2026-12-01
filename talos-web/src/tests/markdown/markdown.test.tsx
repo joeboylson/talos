@@ -31,3 +31,9 @@ test("tables, task lists and strikethrough are drawn", () => {
   expect(render("- [x] done")).toContain('type="checkbox"');
   expect(render("~~gone~~")).toContain("<del>gone</del>");
 });
+
+test("a Markdown image shows as its words, and the browser never asks for it", () => {
+  const html = render("![Shelf](/work/shelf.png) ![Elsewhere](https://example.com/a.png)");
+  expect(html).toContain("Shelf Elsewhere");
+  expect(html).not.toContain("<img");
+});

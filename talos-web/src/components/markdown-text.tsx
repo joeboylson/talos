@@ -39,6 +39,9 @@ export const MarkdownText = ({ text, keepLineBreaks = false }: { text: string; k
       remarkPlugins={[remarkGfm]}
       components={{
         pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+        // The page can't load these, so it doesn't try: a session shows an image
+        // with its own tool (see ChatImage).
+        img: ({ alt }) => <>{alt}</>,
         a: ({ node: _node, ...linkProps }) => <a {...linkProps} target="_blank" rel="noreferrer" />,
       }}
     >

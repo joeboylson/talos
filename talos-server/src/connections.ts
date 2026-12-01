@@ -13,6 +13,7 @@ import {
   readPageToServer,
   toIdentifierName,
   type Folder,
+  type ImageAnswer,
   type ListingProblem,
   type Logger,
   type MachineSummary,
@@ -53,7 +54,7 @@ const NOTHING_REPORTED: MachineReport = { folders: null, sessions: null };
 
 // What a page is waiting to hear back about. An answer has to come from the
 // machine it went to, and be for what was asked.
-type PendingRequest = { requestId: string; machineId: string; asked: "list" | "start" | "other"; sessionName?: string; nameHeldAtMs?: number };
+type PendingRequest = { requestId: string; machineId: string; asked: "list" | "start" | "image" | "other"; sessionName?: string; nameHeldAtMs?: number };
 
 // A person only ever sees their own machines.
 export const buildMachineSummaries = (
@@ -417,13 +418,29 @@ export const createConnections = (
     sendToPage(request.pageSocket, encode<ServerToPage>({ ...answer, requestId: request.requestId }));
   };
 
+  // Only for a session the machine reported. The image is never logged or kept.
+  const handleImageRequest = (pageSocket: Socket, personId: string, { machineId, sessionName, imageId, requestId }: Extract<PageToServer, { type: "read-image" }>): void => {
+    const machineSocket = machineSockets.get(machineId);
+    const refuse = (problem: string) => sendToPage(pageSocket, encode<ServerToPage>({ type: "image", requestId, problem }));
+    if (machineSocket?.data.role !== "machine" || machineSocket.data.ownerPersonId !== personId) return refuse("That machine isn't connected");
+    const isReported = reportsByMachineId.get(machineId)?.sessions?.some((session) => session.sessionName === sessionName);
+    if (!isReported) return refuse("That session isn't running");
+    const id = rememberRequest(pageSocket, { requestId, machineId, asked: "image" });
+    machineSocket.send(encode<ServerToMachine>({ type: "read-image", sessionName, imageId, requestId: id }));
+  };
+
+  const handleImageAnswer = (machine: MachineData, answer: ImageAnswer): void => {
+    const request = takeRequest(machine, answer.requestId, "image");
+    if (request) sendToPage(request.pageSocket, encode<ServerToPage>({ ...answer, requestId: request.requestId }));
+  };
+
   // Session commands go only to the person's own, connected machine, and
   // only for folders and sessions that machine reported.
   const handleSessionCommand = (
     pageSocket: Socket,
     personId: string,
     displayName: string,
-    message: Exclude<PageToServer, { type: "ping" | "list-subfolders" | "start-session" }>,
+    message: Exclude<PageToServer, { type: "ping" | "list-subfolders" | "start-session" | "read-image" }>,
   ) => {
     const pageRequest = message.requestId ? { requestId: message.requestId } : {};
     const sendProblem = (problem: string) => sendToPage(pageSocket, encode<ServerToPage>({ type: "error", message: problem, ...pageRequest }));
@@ -466,6 +483,17 @@ export const createConnections = (
       return machineSocket.send(encode<ServerToMachine>({ type: "hand-off-session", sessionName: message.sessionName, ...forwarded() }));
     }
 
+    if (message.type === "save-loop") {
+      const { sessionName, change } = message;
+      log.event(`${displayName} saved session "${sessionName}"'s loop (${change.action}) on "${machineName}"`);
+      return machineSocket.send(encode<ServerToMachine>({ type: "save-loop", sessionName, change, ...forwarded() }));
+    }
+
+    if (message.type === "stop-loop") {
+      log.event(`${displayName} stopped session "${message.sessionName}"'s loop on "${machineName}"`);
+      return machineSocket.send(encode<ServerToMachine>({ type: "stop-loop", sessionName: message.sessionName, ...forwarded() }));
+    }
+
     if (message.type === "send-waiting-now") {
       const { sessionName, messageId } = message;
       log.event(`${displayName} sent a waiting message now in session "${sessionName}" on "${machineName}"`);
@@ -503,6 +531,7 @@ export const createConnections = (
     }
     if (message.type === "ping") return handlePing(pageSocket, personId, displayName, message.machineId);
     if (message.type === "list-subfolders" || message.type === "start-session") return handlePlaceRequest(pageSocket, personId, displayName, message);
+    if (message.type === "read-image") return handleImageRequest(pageSocket, personId, message);
     handleSessionCommand(pageSocket, personId, displayName, message);
   };
 
@@ -570,6 +599,7 @@ export const createConnections = (
       if (!request) return sendToOwnerPages(machine.ownerPersonId, { type: "error", message: problem });
       return sendToPage(request.pageSocket, encode<ServerToPage>({ type: "error", message: problem, requestId: request.requestId }));
     }
+    if (message.type === "image") return handleImageAnswer(machine, message);
     if (message.type !== "folders") return handlePlaceAnswer(machine, message);
     log.detail(`"${machine.machineName}" has ${message.folders.length} folder(s)`);
     updateReport(machine, { folders: message.folders });

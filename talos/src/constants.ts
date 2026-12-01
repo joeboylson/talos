@@ -9,6 +9,8 @@ export const TALOS_FOLDER = process.env.TALOS_HOME || join(homedir(), ".talos");
 export const CREDENTIALS_FOLDER = TALOS_FOLDER;
 export const CREDENTIALS_FOLDER_MODE = 0o700;
 export const CREDENTIALS_FILE = join(CREDENTIALS_FOLDER, "credentials.json");
+// Copies of the images sessions showed, by session, until each one ends.
+export const IMAGES_FOLDER = join(TALOS_FOLDER, "images");
 export const FOLDERS_FILE = join(CREDENTIALS_FOLDER, "folders.json");
 // Held during each change to the folder list. Not the old lock's name
 // (folders.json.lock), whose leftover file holds text SQLite can't open. A

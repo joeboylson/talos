@@ -84,7 +84,14 @@ test(
     const folders = Array.from({ length: 8 }, (_, index) => join(home, `p${index}`));
     folders.forEach((folder) => mkdirSync(folder));
     const env = { ...process.env, TALOS_HOME: join(home, "talos"), TALOS_SERVER_URL: "ws://localhost:1" };
-    await Promise.all(folders.map((folder) => Bun.spawn([process.execPath, index, "folders", "add", folder, "--confirm-path", folder], { env, stdout: "ignore", stderr: "ignore" }).exited));
+    const problems = await Promise.all(
+      folders.map(async (folder) => {
+        const added = Bun.spawn([process.execPath, index, "folders", "add", folder, "--confirm-path", folder], { env, stdout: "ignore", stderr: "pipe" });
+        const said = await new Response(added.stderr).text();
+        return (await added.exited) === 0 ? null : said;
+      }),
+    );
+    expect(problems.filter((problem) => problem !== null)).toEqual([]);
     const listed = Bun.spawnSync([process.execPath, index, "folders"], { env }).stdout.toString().trim().split("\n");
     expect(listed).toHaveLength(8);
     rmSync(home, { recursive: true, force: true });

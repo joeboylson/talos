@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readdir, rm } from "node:fs/promises";
 import { parseJsonOrNull, readLoopLimit, readLoopRun, type LoopRun } from "talos-shared";
 import { CREDENTIALS_FILE_MODE, CREDENTIALS_FOLDER_MODE } from "../constants";
-import { claimTalosFolder, writePrivately } from "../talos-folder";
+import { claimTalosFolder, readIfThere, writePrivately } from "../talos-folder";
 import { LOOPS_FOLDER, historyFile, loopFile } from "./constants";
 import type { Loop } from "./loop";
 
@@ -25,9 +25,9 @@ const claimLoopsFolder = async (): Promise<void> => {
 // No file means no loop. A file talos can't read throws, so a broken loop
 // doesn't quietly stop running.
 export const readLoop = async (sessionName: string): Promise<Loop | null> => {
-  const file = Bun.file(loopFile(sessionName));
-  if (!(await file.exists())) return null;
-  const loop = readLoopShape(parseJsonOrNull(await file.text()));
+  const text = await readIfThere(loopFile(sessionName));
+  if (text === null) return null;
+  const loop = readLoopShape(parseJsonOrNull(text));
   if (!loop) throw new Error(`${loopFile(sessionName)} isn't a loop; fix or delete it`);
   return loop;
 };
@@ -38,9 +38,9 @@ export const saveLoop = async (loop: Loop): Promise<void> => {
 };
 
 export const readHistory = async (sessionName: string): Promise<LoopRun[]> => {
-  const file = Bun.file(historyFile(sessionName));
-  if (!(await file.exists())) return [];
-  const lines = (await file.text()).split("\n").filter((line) => line.trim());
+  const text = await readIfThere(historyFile(sessionName));
+  if (text === null) return [];
+  const lines = text.split("\n").filter((line) => line.trim());
   const runs = lines.map((line) => readLoopRun(parseJsonOrNull(line)));
   if (runs.some((run) => run === null)) throw new Error(`${historyFile(sessionName)} has a line that isn't a run; fix or delete it`);
   return runs as LoopRun[];

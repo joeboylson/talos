@@ -1,7 +1,7 @@
 // talos's own folder (~/.talos) holds the machine's key and the folders
 // sessions may run in, so it's this user's own folder, closed to everyone
 // else, and its files are written privately and whole.
-import { chmod, lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { CREDENTIALS_FILE_MODE, CREDENTIALS_FOLDER, CREDENTIALS_FOLDER_MODE } from "./constants";
 
 // mkdir sets the mode only when it makes the folder, so one made before is
@@ -25,3 +25,11 @@ export const writePrivately = async (path: string, text: string): Promise<void> 
     await rm(writing, { force: true });
   }
 };
+
+// Null if there's no file. Not Bun.file's exists() then text(): exists() keeps
+// the file's size, so one swapped for a longer file in between is cut short.
+export const readIfThere = (path: string): Promise<string | null> =>
+  readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });

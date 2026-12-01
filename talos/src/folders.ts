@@ -3,7 +3,7 @@ import { LIMITS, parseJsonOrNull, pickUniqueName, readFolderList, toIdentifierNa
 import { FOLDERS_FILE } from "./constants";
 import { withFoldersLock } from "./folders-lock";
 import { showPath } from "./show-path";
-import { writePrivately } from "./talos-folder";
+import { readIfThere, writePrivately } from "./talos-folder";
 
 export type FolderChange = { folders: Folder[]; folder: Folder } | { problem: string };
 
@@ -56,9 +56,9 @@ export const setFolderFiles = (folders: Folder[], shown: Folder, isOn: boolean):
 // No file yet means no folders. A file talos can't read fails loudly rather
 // than quietly dropping the folders in it.
 export const readFolders = async (): Promise<Folder[]> => {
-  const foldersFile = Bun.file(FOLDERS_FILE);
-  if (!(await foldersFile.exists())) return [];
-  const folders = readFolderList(parseJsonOrNull(await foldersFile.text()));
+  const text = await readIfThere(FOLDERS_FILE);
+  if (text === null) return [];
+  const folders = readFolderList(parseJsonOrNull(text));
   if (!folders) throw new Error(`${FOLDERS_FILE} isn't a folder list; fix or delete it`);
   return folders;
 };

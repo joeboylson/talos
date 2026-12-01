@@ -1,7 +1,7 @@
 import { chmod, rm } from "node:fs/promises";
 import { parseJsonOrNull } from "talos-shared";
 import { CREDENTIALS_FILE, CREDENTIALS_FILE_MODE } from "./constants";
-import { claimTalosFolder, writePrivately } from "./talos-folder";
+import { claimTalosFolder, readIfThere, writePrivately } from "./talos-folder";
 
 // machineName is the name the server gave this machine. Files saved before
 // names existed have none until talos next connects.
@@ -22,12 +22,12 @@ export const pickCredentials = (savedValue: unknown, serverUrl: string): Credent
 };
 
 export const readCredentials = async (serverUrl: string): Promise<Credentials | null> => {
-  const credentialsFile = Bun.file(CREDENTIALS_FILE);
-  if (!(await credentialsFile.exists())) return null;
+  const text = await readIfThere(CREDENTIALS_FILE);
+  if (text === null) return null;
   // A key saved before talos kept it private is closed now.
   await claimTalosFolder();
   await chmod(CREDENTIALS_FILE, CREDENTIALS_FILE_MODE);
-  return pickCredentials(parseJsonOrNull(await credentialsFile.text()), serverUrl);
+  return pickCredentials(parseJsonOrNull(text), serverUrl);
 };
 
 export const saveCredentials = (credentials: Credentials): Promise<void> => writePrivately(CREDENTIALS_FILE, JSON.stringify(credentials, null, 2));

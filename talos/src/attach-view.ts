@@ -3,6 +3,7 @@
 // state looks like, what a typed message means, and which sent messages still
 // wait. attach-screen.ts draws it; attach.ts ties it to the session.
 import { callDetailLabel, contextPercent, formatTokens, handoffMessageLabel, isContextHigh, matchWaiting, openDecisionOf, progressPercent, readProgressReport, statusOf, textAsSaved, PROGRESS_KIND_NAME, type ProgressBar, type ProgressReport } from "talos-shared";
+import { MARKS, loadingMarks, markOfState } from "./marks";
 import { STATUS_KIND } from "./session-outputs";
 import { showPath } from "./show-path";
 import type { AskedQuestion, CallDetail, QuestionAnswer, SessionEntry, SessionSummary } from "./talos-sessions";
@@ -38,7 +39,7 @@ export const barText = ({ done, doing, total }: Omit<ProgressBar, "label">): str
   const cellsFor = (count: number, atLeast: number, atMost: number) => Math.min(Math.max(Math.round((count / total) * BAR_WIDTH), atLeast), atMost);
   const doneCells = done === total ? BAR_WIDTH : cellsFor(done, done > 0 ? 1 : 0, BAR_WIDTH - 1);
   const startedCells = done + doing === total ? BAR_WIDTH : cellsFor(done + doing, doneCells + (doing > 0 ? 1 : 0), BAR_WIDTH - 1);
-  return "█".repeat(doneCells) + "▒".repeat(Math.max(startedCells - doneCells, 0)) + "░".repeat(BAR_WIDTH - Math.max(startedCells, doneCells));
+  return MARKS.done.repeat(doneCells) + MARKS.doing.repeat(Math.max(startedCells - doneCells, 0)) + MARKS.none.repeat(BAR_WIDTH - Math.max(startedCells, doneCells));
 };
 
 export const progressParts = ({ bars, counts, notes }: ProgressReport): Part[] => {
@@ -94,22 +95,19 @@ const contextParts = ({ context, handoff, handoffSettings }: SessionSummary): Pa
   ];
 };
 
-// The line under the message box: the session's state, led by its dot as the
-// page's badge shows it, and what it waits on or is running.
-export const statusParts = (session: SessionSummary, runningTool: string | null = null, canSendNow = false): Part[] => {
+// The line under the message box: the session's state, led by its mark as on
+// the page, and what it waits on or is running. The marks move while it works.
+export const statusParts = (session: SessionSummary, runningTool: string | null = null, canSendNow = false, loadingStep = 0): Part[] => {
   const [ask] = session.permissionAsks ?? [];
   const decision = openDecisionOf(session);
   const isAnswerable = decision !== null && session.isTurnOver !== false;
-  const [dot, label]: [Part, string] =
-    session.state === "needs-you"
-      ? [{ text: "●", color: "yellow" }, ask?.questions ? "answer, or Ctrl-C to stop" : ask ? (ask.details ? "allow? y/n" : "n to deny") : isAnswerable ? `answer 1-${decision.choices.length}` : "needs you"]
-      : session.state === "working"
-        ? [{ text: "●", color: "blue" }, runningTool ?? "working"]
-        : session.state === "starting"
-          ? [dim("●"), "starting"]
-          : [{ text: "●", color: "green" }, "ready"];
+  const needsYou = ask?.questions ? "answer, or Ctrl-C to stop" : ask ? (ask.details ? "allow? y/n" : "n to deny") : isAnswerable ? `answer 1-${decision.choices.length}` : "needs you";
+  const labels: Record<SessionSummary["state"], string> = { "needs-you": needsYou, working: runningTool ?? "working", starting: "starting", idle: "ready" };
+  const label = labels[session.state];
+  const { mark, color } = markOfState(session.state);
+  const isMoving = session.state === "working" || session.state === "starting";
   return [
-    dot,
+    { text: isMoving ? loadingMarks(loadingStep) : mark, color },
     dim(` ${label}`),
     ...(session.isSelfStarted && session.state === "working" ? [dim(" · by Claude Code")] : []),
     ...contextParts(session),

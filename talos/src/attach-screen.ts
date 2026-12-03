@@ -6,56 +6,47 @@ import {
   MarkdownRenderable,
   RGBA,
   ScrollBoxRenderable,
-  StyledText,
   SyntaxStyle,
   TextAttributes,
   TextRenderable,
   TextareaRenderable,
   type CliRenderer,
   type KeyEvent,
+  type Renderable,
 } from "@opentui/core";
-import { isSmall, type Block, type Part, type PartColor, type PendingMessage } from "./attach-view";
+import { isSmall, type Block, type Part, type PendingMessage } from "./attach-view";
+import { MARKS } from "./marks";
+import { createTextStyles, enableCopy } from "./screen-text";
 
 // Beyond this many blocks the oldest go, so a long stay doesn't use ever more memory.
 const MAX_BLOCKS = 1000;
 const MAX_INPUT_LINES = 6;
 const BUBBLE_WIDTH = "80%";
-const PENDING = " ◌ ";
+// Not started yet, as a waiting message is on the page.
+const PENDING = ` ${MARKS.none} `;
 const SEND_NOW = " send now ";
 // Room in the border for the sending mark, even around one letter.
 const MIN_BUBBLE_WIDTH = 8;
 
-// The terminal's own colors, so it suits any theme; none with NO_COLOR.
-const ANSI_INDEX: Record<PartColor, number> = { red: 1, green: 2, yellow: 3, blue: 4, cyan: 6 };
-const ANSI_GRAY = 8;
 const ANSI_MAGENTA = 5;
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6];
-// Selected text if the terminal doesn't say its colors: dark on light gray,
-// which shows on both light and dark backgrounds.
-const FALLBACK_SELECTION = { background: 7, text: 0 };
 
 export type AttachKeys = {
   onSubmit: (text: string) => void;
   onInterrupt: () => void;
+  // Stops the running turn; false if none is running.
+  onHalt: () => boolean;
   onLeave: () => void;
   onMenu: () => void;
   onSendNow: (id: string) => void;
 };
 
-export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isColored: boolean) => {
-  const plain = RGBA.defaultForeground();
-  const colorOf = (color: PartColor) => (isColored ? RGBA.fromIndex(ANSI_INDEX[color]) : plain);
-  const quiet = isColored ? RGBA.fromIndex(ANSI_GRAY) : plain;
-  const styled = (parts: readonly Part[]) =>
-    new StyledText(
-      parts.map(({ text, color, isBold, isDim }) => ({
-        __isChunk: true as const,
-        text,
-        fg: color ? colorOf(color) : plain,
-        attributes: (isBold ? TextAttributes.BOLD : 0) | (isDim ? TextAttributes.DIM : 0),
-      })),
-    );
-  const textOf = (parts: readonly Part[]) => new TextRenderable(renderer, { content: styled(parts), fg: plain, wrapMode: "word" });
+// Where the chat is drawn. Inside the app, isPaused is true while a question
+// there takes the keys.
+export type AttachPlace = { parent: Renderable; isPaused: () => boolean };
+
+export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isColored: boolean, place?: AttachPlace) => {
+  const { plain, quiet, colorOf, styled, textOf } = createTextStyles(renderer, isColored);
 
   const syntaxStyle = SyntaxStyle.fromStyles(
     {
@@ -120,6 +111,10 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
   // Always last, so what's still being sent stays below the conversation.
   const sending = new BoxRenderable(renderer, { flexShrink: 0 });
   conversation.add(sending);
+  // After even that: what's being asked about, right above its question. A
+  // chat's history can come after the question does.
+  const asked = new BoxRenderable(renderer, { flexShrink: 0 });
+  conversation.add(asked);
 
   const asking = new BoxRenderable(renderer, { flexShrink: 0, paddingLeft: 2, paddingRight: 2, visible: false });
   const askingText = textOf([]);
@@ -135,6 +130,8 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
   let historyAt = 0;
   const submit = () => {
     const text = input.plainText;
+    // A \ at the end, then Enter, starts a new line, as in Claude Code.
+    if (text.endsWith("\\")) return setDraft(`${text.slice(0, -1)}\n`);
     if (!text.trim()) return;
     history = [...history, text];
     historyAt = history.length;
@@ -156,7 +153,8 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
     onSubmit: submit,
   });
   inputFrame.add(input);
-  [conversation, asking, inputFrame, status].forEach((part) => renderer.root.add(part));
+  const parts = [conversation, asking, inputFrame, status];
+  parts.forEach((part) => (place?.parent ?? renderer.root).add(part));
   input.focus();
 
   const setDraft = (text: string) => {
@@ -194,6 +192,8 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
       if (key.name === "escape") return () => pick(null);
       if (key.name !== "pageup" && key.name !== "pagedown") pick(null);
     }
+    // Escape stops the running turn; with none running, it leaves the app's chat.
+    if (key.name === "escape") return () => void (keys.onHalt() || (place && keys.onLeave()));
     if (key.ctrl && key.name === "c") return keys.onInterrupt;
     if (key.ctrl && key.name === "p") return keys.onMenu;
     if (key.ctrl && key.name === "d" && input.plainText === "") return keys.onLeave;
@@ -204,29 +204,17 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
     if (key.name === "down" && !hasModifier && historyAt < history.length && canBrowse()) return () => browse(1);
     return null;
   };
-  renderer.keyInput.on("keypress", (key) => {
+  const onKey = (key: KeyEvent) => {
+    // A key that closed a question is still that question's.
+    if (key.defaultPrevented || place?.isPaused()) return;
     const act = actionFor(key);
     if (!act) return;
     key.preventDefault();
     act();
-  });
-  // The mouse scrolls the conversation, so the terminal can't select text
-  // itself. Selected text is copied through the terminal, over SSH too.
-  renderer.on("selection", (selection: { getSelectedText: () => string }) => {
-    const text = selection.getSelectedText();
-    if (text) renderer.copyToClipboardOSC52(text);
-  });
-
-  // OpenTUI's own swap doesn't show: a terminal's default text color, used as
-  // a background, is just its normal background. So the real colors are swapped.
-  renderer.setSelectionColors(RGBA.fromIndex(FALLBACK_SELECTION.background), RGBA.fromIndex(FALLBACK_SELECTION.text));
-  void renderer
-    .getPalette()
-    .then(({ defaultForeground, defaultBackground }) => {
-      if (!renderer.isDestroyed && defaultForeground && defaultBackground) renderer.setSelectionColors(defaultForeground, defaultBackground);
-    })
-    // Only the fallback colors are lost.
-    .catch(() => {});
+  };
+  renderer.keyInput.on("keypress", onKey);
+  // The app turns it on once, for every page.
+  if (!place) enableCopy(renderer);
 
   const bubble = (markdown: string, color: RGBA, { imageCount = 0, mark }: { imageCount?: number; mark?: string } = {}) => {
     const box = new BoxRenderable(renderer, {
@@ -311,11 +299,21 @@ export const createAttachScreen = (renderer: CliRenderer, keys: AttachKeys, isCo
       askingText.content = styled(parts);
       asking.visible = parts.length > 0;
     },
+    // The call being asked about, or null once it's answered.
+    showCall: (block: Block | null) => {
+      asked.getChildren().forEach((child) => child.destroyRecursively());
+      if (block) asked.add(draw(block, false));
+    },
     showStatus: (parts: readonly Part[]) => {
       statusText.content = styled(parts);
     },
     // Puts a message that wasn't sent back in the box, before what's typed.
     giveBack: (text: string) => setDraft(input.plainText.trim() ? `${text}\n\n${input.plainText}` : text),
     scrollToEnd: () => conversation.scrollTo(Infinity),
+    close: () => {
+      renderer.keyInput.off("keypress", onKey);
+      parts.forEach((part) => part.destroyRecursively());
+      syntaxStyle.destroy();
+    },
   };
 };

@@ -38,25 +38,25 @@ describe("each entry as a block", () => {
 
 describe("the status line says what it waits on", () => {
   test.each([
-    ["a permission question, first", asking, "● allow? y/n"],
-    ["an open question once its turn is over", questioned, "● answer 1-2"],
-    ["a running turn", session({ state: "working", isTurnOver: false }), "● working"],
-    ["one Claude Code started, its link lost", session({ state: "working", isTurnOver: false, isSelfStarted: true, link: "lost" }), "● working · by Claude Code · link lost"],
-    ["nothing", session(), "● ready"],
+    ["a permission question, first", asking, "█ allow? y/n"],
+    ["an open question once its turn is over", questioned, "█ answer 1-2"],
+    ["a running turn", session({ state: "working", isTurnOver: false }), "░▒█ working"],
+    ["one Claude Code started, its link lost", session({ state: "working", isTurnOver: false, isSelfStarted: true, link: "lost" }), "░▒█ working · by Claude Code · link lost"],
+    ["nothing", session(), "█ ready"],
   ])("%s", (_name, summary, text) => {
     expect(textOf(statusParts(summary))).toBe(text);
   });
   test("how full the conversation is shows after the state, in yellow from the warning, and so does a handoff", () => {
     const handoffSettings = { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" as const };
     const at = (usedTokens: number, changes: Partial<SessionSummary> = {}) => statusParts(session({ context: { usedTokens, maxTokens: 1_000_000 }, handoffSettings, ...changes }));
-    expect(textOf(at(34_166))).toBe("● ready · 3% of 1M");
+    expect(textOf(at(34_166))).toBe("█ ready · 3% of 1M");
     expect(at(599_999).some(({ color }) => color === "yellow")).toBe(false);
     expect(at(600_000).find(({ color }) => color === "yellow")?.text).toBe(" · 60% of 1M");
-    expect(textOf(at(800_000, { state: "working", handoff: "wanted" }))).toBe("● working · 80% of 1M · hands off after this");
-    expect(textOf(at(800_000, { state: "working", handoff: "writing" }))).toBe("● working · 80% of 1M · handing off");
+    expect(textOf(at(800_000, { state: "working", handoff: "wanted" }))).toBe("░▒█ working · 80% of 1M · hands off after this");
+    expect(textOf(at(800_000, { state: "working", handoff: "writing" }))).toBe("░▒█ working · 80% of 1M · handing off");
   });
   test("a running turn names the tool running now", () => {
-    expect(textOf(statusParts(session({ state: "working", isTurnOver: false }), "Bash bun test"))).toBe("● Bash bun test");
+    expect(textOf(statusParts(session({ state: "working", isTurnOver: false }), "Bash bun test"))).toBe("░▒█ Bash bun test");
   });
   test("a permission question says what it's for", () => {
     expect(textOf(permissionParts("Bash", []))).toBe("? Allow Bash? all of it is above (Page Up) y/n");

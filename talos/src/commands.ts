@@ -55,6 +55,7 @@ const HELP_GROUPS: readonly HelpGroup[] = [
     title: "Run talos on this machine",
     topics: ["connect", "service", "status", "update", "logs", "open"],
     commands: [
+      ["talos", "open the app: this machine's sessions, folders, logs and settings (in a script or a pipe, print this help)"],
       ["talos connect [--owner <login>]", "pair this machine if needed, then connect here until stopped"],
       ["talos service install [--owner <login>]", "pair if needed, then run talos in the background, at every login"],
       ["talos service start", "start the background talos"],
@@ -111,9 +112,16 @@ const EVERYWHERE = [
   "  --json                 lists and status as JSON, for scripts",
 ].join("\n");
 
+const HELP_TEXT_WIDTH = 72;
+const wrapWords = (text: string, width: number): string[] =>
+  text.split(" ").reduce<string[]>((lines, word) => {
+    const last = lines.at(-1);
+    return last !== undefined && last.length + 1 + word.length <= width ? [...lines.slice(0, -1), `${last} ${word}`] : [...lines, word];
+  }, []);
+
 const formatGroup = ({ title, commands, examples }: HelpGroup): string => {
-  const width = Math.max(...commands.map(([usage]) => usage.length));
-  const lines = commands.map(([usage, text]) => `  ${usage.padEnd(width)}  ${text}`);
+  // Each on its own lines: side by side, they don't fit a normal terminal.
+  const lines = commands.flatMap(([usage, text]) => [`  ${usage}`, ...wrapWords(text, HELP_TEXT_WIDTH).map((line) => `      ${line}`)]);
   return [`${title}:`, ...lines, "", "  for example:", ...examples.map((example) => `    ${example}`)].join("\n");
 };
 

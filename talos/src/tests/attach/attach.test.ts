@@ -67,7 +67,7 @@ test("the person's messages are bubbles on the right, Claude's words are on the 
   expect(question.trimEnd()).toEndWith("│");
   expect(question.indexOf("fix the login")).toBeGreaterThan(WIDTH / 2);
   expect(lines.find((line) => line.includes("On it."))!.indexOf("On it.")).toBeLessThan(3);
-  expect(lines.filter((line) => line.trim()).at(-1)).toContain("● ready");
+  expect(lines.filter((line) => line.trim()).at(-1)).toContain("█ ready");
 });
 
 test("a message shows the moment it's sent, marked as sending, and once when it's saved", async () => {
@@ -77,20 +77,20 @@ test("a message shows the moment it's sent, marked as sending, and once when it'
   expect(sent.map(({ text }) => text)).toEqual(["hello there"]);
   expect(answers).toHaveLength(1);
   expect(sending.split("hello there")).toHaveLength(2);
-  expect(sending).toContain("◌");
+  expect(sending).toContain("░");
 
   // The saved copy can come before the send is answered.
   addEntries(prompt(0, "hello there"));
   answers[0]!({ ok: true });
   const saved = await screen();
   expect(saved.split("hello there")).toHaveLength(2);
-  expect(saved).not.toContain("◌");
+  expect(saved).not.toContain("░");
 });
 
 test("even a one-letter message shows that it's sending", async () => {
   const { type, screen } = await attach();
   await type("k");
-  expect(await screen()).toContain("◌");
+  expect(await screen()).toContain("░");
 });
 
 test("a message that can't be sent stays, with why", async () => {
@@ -100,7 +100,7 @@ test("a message that can't be sent stays, with why", async () => {
   const shown = await screen();
   expect(shown).toContain("hello there");
   expect(shown).toContain("✗ too many waiting");
-  expect(shown).not.toContain("◌");
+  expect(shown).not.toContain("░");
 });
 
 test("a message given back goes in the box, before what's typed; someone else's is a note", async () => {
@@ -111,7 +111,7 @@ test("a message given back goes in the box, before what's typed; someone else's 
   emit({ type: "message-returned", sessionName: "fix", text: "first", requestId: sent[0]!.requestId });
   emit({ type: "message-returned", sessionName: "fix", text: "from a phone", requestId: "theirs" });
   const shown = await screen();
-  expect(shown).not.toContain("◌");
+  expect(shown).not.toContain("░");
   expect(shown.split("first")).toHaveLength(2);
   expect(shown).toContain("not sent: from a phone");
   mockInput.pressEnter();
@@ -136,6 +136,29 @@ test("Ctrl+J and pasted lines stay in one message; up and down bring back what w
   expect(sent.at(-1)!.text).toBe("four");
 });
 
+test("a \\ at the end, then Enter, starts a new line instead of sending", async () => {
+  const { type, screen, sent, mockInput } = await attach();
+  await mockInput.typeText("one\\");
+  mockInput.pressEnter();
+  await type("two");
+  await screen();
+  expect(sent.map(({ text }) => text)).toEqual(["one\ntwo"]);
+});
+
+test("Escape stops a running turn, and does nothing with none running", async () => {
+  const { show, screen, called, mockInput } = await attach();
+  show(WORKING);
+  mockInput.pressEscape();
+  // A lone Escape counts only once no more keys follow it.
+  await Bun.sleep(60);
+  expect(called).toEqual(["interrupt"]);
+  show(IDLE);
+  mockInput.pressEscape();
+  // A lone Escape counts only once no more keys follow it.
+  await Bun.sleep(60);
+  expect(called).toEqual(["interrupt"]);
+});
+
 test("a permission question stays above the box until it's answered", async () => {
   const { show, screen, type, called, sent } = await attach();
   show({ ...IDLE, state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "tu1", tool: "Bash", details: [{ name: "command", text: "rm -rf build" }] }] });
@@ -149,6 +172,17 @@ test("a permission question stays above the box until it's answered", async () =
   const answered = await screen();
   expect(answered).not.toContain("Allow Bash?");
   expect(answered).not.toContain("rm -rf build");
+});
+
+test("what a call would do is right above its question, after everything said before and since", async () => {
+  const { show, screen, addEntries } = await attach();
+  show({ ...IDLE, state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "tu1", tool: "Bash", details: [{ name: "command", text: "rm -rf build" }] }] });
+  // A chat that's just opened gets its history after the question.
+  addEntries(...Array.from({ length: 60 }, (_, position) => reply(position, `line ${position}.`)));
+  const shown = await screen();
+  expect(shown).toContain("rm -rf build");
+  expect(shown.indexOf("rm -rf build")).toBeGreaterThan(shown.indexOf("line 59."));
+  expect(shown.indexOf("Allow Bash?")).toBeGreaterThan(shown.indexOf("rm -rf build"));
 });
 
 test("a long call can be read from its first line to its last, and the message box stays on screen", async () => {

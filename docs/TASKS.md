@@ -118,13 +118,13 @@ sub-task rules:
 
 ### 9. Who decides a task is finished?
 
-- It depends on the board. One board might only have "To do" and "Done." Another might add "In progress" and "In review."
+- It depends on the project. Every task has the same three statuses (see 100), but some work also has steps, like a review (see 101).
 - Each project has session rules, including what happens when a session finishes.
-- When a session finishes, it can move the task to Done, move it to In review, add a comment, add a label, or any mix of these.
+- When a session finishes, it can mark the task Done, or move it to another step (like "needs review"), add a comment, add a label, or any mix of these.
 
 ```
 when a session finishes:
-  - move to: In review
+  - move to step: needs review
   - add comment: summary of what changed
   - add label: needs-check
 ```
@@ -133,7 +133,7 @@ when a session finishes:
 
 - Talos keeps its own board, but it doesn't replace Jira or Linear. It works alongside them.
 - The two can differ. A task can be Done in Talos while it stays in a review column in Jira until QA passes it. The session rules say how to handle this.
-- Talos does not enforce rules. It keeps them for sessions and people to look up. People and sessions are each responsible for following them.
+- Talos does not enforce session rules. It keeps them for sessions and people to look up. People and sessions are each responsible for following them. A pipeline's own rules for moving forward are different: Talos checks those, and a move that breaks one has to be confirmed (see 102).
 
 ### 11. When a session finishes a task, does it pick up another?
 
@@ -196,7 +196,7 @@ The block moves up a level each time, and reaches me at the top.
 - Yes. I can turn on developer tools for each person. Without them, a person sees a plain task list and none of what sessions are doing.
 - Example: my wife and I keep a personal list in Trello. Its columns are topics, not statuses, and tasks are just to do or complete. Talos has to work for that. Sometimes I want Claude to do one of those tasks, and she shouldn't have to learn any of it.
 - Example: my dad and I have an app. He should be able to add tasks, but only I can use my machines, my sessions and my Claude account. He doesn't see the developer side.
-- UI note: columns can be topics, not only statuses.
+- UI note: columns can be topics or pipeline steps, not only statuses (see 101).
 
 ### 20. When someone else adds a task, who can hand it to a session?
 
@@ -295,14 +295,14 @@ Its sessions keep their tasks until it comes back.
 
 ### 38. What happens to finished tasks over time?
 
-- Every board always has a Done column. The owner can rename it.
+- Finished only ever means the task's status is Done. Done is a column when the columns are statuses, and the owner can rename that column. With any other columns, a finished task stays in its topic or pipeline step.
 - Tasks in Done keep their history and stay.
 - There's also an archive. Archived tasks and their history stay for 30 days, or until someone empties the archive by hand, like the trash on a computer.
 - Archived tasks can be moved back into the columns.
 
 ### 39. What's the difference between Done and the archive?
 
-- **Done** is just a column, and it can fill up.
+- **Done** is just a status, and its column can fill up.
 - **Archive** is where a task goes when I don't want to see it anymore. There's no separate trash: removing a task means archiving it.
 
 ### 40. How do people find an old task?
@@ -587,3 +587,52 @@ No.
 ### 99. Can a task be moved to another board?
 
 No.
+
+### 100. What statuses can a task have?
+
+Three: Todo, In Progress and Done. Every task has one, and they're the only ones.
+
+### 101. How can tasks be grouped?
+
+A board can have statuses, topics and pipelines, all at once. Its columns can be grouped by any of the three:
+
+- **By status:** Todo, In Progress and Done.
+- **By topic:** like "Joe's Todos," "Groceries" or "Date Ideas." This is for loose lists, not really for agents or a business workflow.
+- **By pipeline:** like "needs planning," "needs building" and "needs review." This puts tasks in a flow for people or agents to work through. A step is separate from a status.
+- These columns aren't the groups of tasks that sessions and loops work on (42, 43, 46).
+- Views are per person: on a shared board, each person picks their own columns, and it doesn't change anyone else's view.
+
+### 102. How do pipeline steps and statuses work together?
+
+- Pipeline steps are like a more flexible kind of status, in a flow, with rules for where tasks go and when.
+- Steps and statuses are still separate, and a pipeline doesn't have to use statuses at all.
+- A step can be mapped to a status. For example, "needs building" and "needs review" are both In Progress, and the last step is Done.
+- When a task finishes a step, it goes to the next one, which is either another In Progress step or Done. It isn't marked Done between steps.
+- A step can also need a certain status before a task moves forward. Each pipeline chooses which. Without that status, Talos's code stops the move and asks for confirmation. With a yes, the task moves. That's the only check on where a task can go.
+- Moving a task to a mapped step never changes its status automatically. The change has to be confirmed: in a pop-up on the page, or with a special flag on the CLI command. If it isn't confirmed, the task doesn't move.
+- A task can go to any step, including any earlier one, like from "needs review" to "needs building." It's up to people and agents to keep things organized. Talos only keeps track of statuses and steps.
+- People and sessions follow the same rules for moving tasks. A session can confirm a move itself, with the CLI flag.
+
+### 103. What does a pipeline step hold?
+
+- **What a task needs to come in:** also what "complete" means for the step before it.
+- **Rules of operation:** what to do with a task there, which skills to use and which checks to do. They're mainly for agents, but guide people too.
+- Example: coding, peer review, testing, QA pass, development complete.
+- When a step is complete, the task goes to the next one. An agent that stays with the task reads the new step's rules.
+
+### 104. How do agents work through a pipeline?
+
+- To start, there's one agent per step. It takes a task, follows the step's rules, then moves the task to the next step.
+- The first test is a simple development pipeline (backlog, planning, developing, reviewing, complete), with a subagent for each step that has work to do.
+- Several agents per step, and assigning tasks to them, come later if they're needed.
+
+### 105. What is an assignment, and what does an agent report?
+
+- An assignment's status is separate from its task's status. It's In Progress, Complete or Failed.
+- If an agent fails an assignment twice, the assignment is marked Failed. It doesn't stop everything to ask me.
+- A report is short structured data, not a document. Every report has the same fields, using Talos's structured outputs (see 87 and the corrections at the top).
+- **Assignments and reports use the HL7 FHIR R5 Task format, and only that format** ([hl7.org/fhir/R5/task.html](https://hl7.org/fhir/R5/task.html)). It's strict, and its state diagram shows how statuses can change, which is what assignments need. An assignment's In Progress, Complete and Failed are FHIR's `in-progress`, `completed` and `failed`.
+- If FHIR becomes a problem, switch to the A2A protocol ([a2a-protocol.org](https://a2a-protocol.org/latest/specification/)), which is the most widely used standard made for agents. Both were picked from a search of standard formats on 2026-12-01.
+- **Suggested, not decided:** agents don't move tasks. Each assignment gets a fresh agent, which reads the task's history, saves notes as it works and sends a report. On each loop, the main session checks the reports and the work, moves the tasks and hands out new assignments. Talos saves all of it and rejects incomplete reports, and the main session retries missing ones.
+- The pipeline step goes in `businessStatus`.
+- **Still open:** which FHIR field holds checks (`output` is likely), when the loop runs, and what happens to a task after its assignment fails. Also, whether every move forward needs a yes, even when the status doesn't change.

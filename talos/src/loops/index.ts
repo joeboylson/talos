@@ -3,7 +3,7 @@
 // command and the page start, show, edit, restart and stop them.
 export { runLoops } from "./loop-runner";
 export { runLoopCommand } from "./loop-commands";
-export { removeLoop } from "./loop-files";
+export { loopSessionNames, removeLoop } from "./loop-files";
 export { openLoopMenu } from "./loop-menu";
 export { changeLoopFromPage, readShownLoops } from "./loop-page";
 export { LOOPS_REPORT_MS } from "./constants";

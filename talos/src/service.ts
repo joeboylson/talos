@@ -20,6 +20,7 @@ import {
 } from "talos-shared";
 import { INSTALLED_APP_FOLDER, INSTALLED_ENV_FILE, LOCAL_STATUS_WAIT_MS, RUNNER_SCRIPT, SERVICE_LOG_FILE, TALOS_FOLDER } from "./constants";
 import { readCredentials } from "./credentials";
+import { say } from "./ask";
 import { cliError, type Flags } from "./cli";
 import { acceptMachine } from "./pairing";
 import { connectToSessions } from "./talos-sessions";
@@ -38,7 +39,7 @@ const UNLOAD_CHECK_EVERY_MS = 200;
 
 const INDEX_SCRIPT = new URL("./index.ts", import.meta.url).pathname;
 // A copy install.sh put in place, rather than a git checkout.
-const isInstalledCopy = (): boolean => INDEX_SCRIPT.startsWith(`${INSTALLED_APP_FOLDER}/`);
+export const isInstalledCopy = (): boolean => INDEX_SCRIPT.startsWith(`${INSTALLED_APP_FOLDER}/`);
 // The settings talos runs with: an installed copy's, or a checkout's .env.
 const envFileOf = (): string => (isInstalledCopy() ? INSTALLED_ENV_FILE : join(dirname(INDEX_SCRIPT), "..", "..", ".env"));
 
@@ -271,7 +272,7 @@ export const installService = async (): Promise<void> => {
   writeFileSync(service.file, service.build(spec));
   const loadProblem = await service.load();
   if (loadProblem) throw cliError(loadProblem.problem, loadProblem.fix);
-  console.log(`${machineName} runs in the background now, and at every login (talos status, talos logs)`);
+  say(`${machineName} runs in the background now, and at every login (talos status, talos logs)`);
 };
 
 // The session runner and its sessions go on until `talos runner stop`.
@@ -279,23 +280,23 @@ export const uninstallService = (): void => {
   const service = serviceForThisSystem();
   service.unload();
   rmSync(service.file, { force: true });
-  console.log("no longer runs in the background");
+  say("no longer runs in the background");
 };
 
 export const startService = (): void => {
   const service = installedService();
-  if (service.isRunning()) return console.log("already running in the background");
+  if (service.isRunning()) return say("already running in the background");
   if (!service.start()) throw cliError("the system wouldn't start it", "talos logs");
-  console.log("running in the background");
+  say("running in the background");
 };
 
 // Its sessions keep running in the session runner, and come back on the page
 // once talos starts again.
 export const stopService = (): void => {
   const service = installedService();
-  if (!service.isRunning()) return console.log("already stopped");
+  if (!service.isRunning()) return say("already stopped");
   if (!service.stop()) throw cliError("the system wouldn't stop it");
-  console.log("stopped; it starts again at the next login, or with talos service start");
+  say("stopped; it starts again at the next login, or with talos service start");
 };
 
 // install.sh does the work, so an update and a fresh install are one path. It
@@ -354,12 +355,12 @@ const readServiceState = (): StatusFacts["service"] => {
   return service.isRunning() ? "running" : "stopped";
 };
 
-export const showStatus = async (flags: Flags): Promise<void> => {
+export const readStatus = async (): Promise<StatusFacts> => {
   const serverUrl = process.env[ENV_KEYS.serverUrl] || null;
   const credentials = serverUrl ? await readCredentials(serverUrl) : null;
   const sessions = connectToSessions({ home: TALOS_FOLDER, runnerScript: RUNNER_SCRIPT });
   const sessionCount = (await sessions.isRunning()) ? (await sessions.sessions().catch(() => [])).length : null;
-  const facts = {
+  return {
     version: talosVersion(),
     serverUrl,
     machineName: credentials?.machineName ?? (credentials ? "this machine" : null),
@@ -367,6 +368,10 @@ export const showStatus = async (flags: Flags): Promise<void> => {
     connection: await readConnection(),
     sessionCount,
   };
-  if (flags.json) return console.log(JSON.stringify(facts, null, 2));
-  console.log(`talos\n${formatStatus(facts)}`);
+};
+
+export const showStatus = async (flags: Flags): Promise<void> => {
+  const facts = await readStatus();
+  if (flags.json) return say(JSON.stringify(facts, null, 2));
+  say(`talos\n${formatStatus(facts)}`);
 };

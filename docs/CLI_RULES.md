@@ -30,6 +30,15 @@ Vercel's and Fly's.
 - **Set up once, then stay out of the way.** One line installs talos; pairing
   is a link to click; `talos update` keeps it current; settings live in one
   file, not in flags typed every time.
+- **The app is the page, for one machine.** `talos` alone opens it in a real
+  terminal, and prints the help anywhere else. It has the page's names, groups,
+  order and marks (░▒█, typed here since a terminal can't draw them). Whatever
+  it changes has a command too, and it runs that command's own code: ask with
+  `ask.ts`, and say things with `say` and `tell`, so the app shows them.
+- **Read before you choose.** In the app, a question's choices only come up once
+  all of what it's about has been on screen. Closing the app answers no.
+- **Red means a problem.** Notes go to stderr with `tell`, never
+  `console.error`, which Bun prints in red.
 - **Do what the page can't.** Following logs, attaching to a session's
   terminal, opening the page where you are: the terminal's own strengths.
 - **Every command change lands everywhere at once.** A command added,

@@ -2,7 +2,7 @@ import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { ENV_KEYS, buildIdentifier, deepestFolderFor, subfolderPathWithin, type Folder } from "talos-shared";
-import { askYesNo, isPersonThere } from "./ask";
+import { askYesNo, isPersonThere, say, tell } from "./ask";
 import { cliError, formatTable, type Flags } from "./cli";
 import type { FolderCommand } from "./commands";
 import { confirmFiles, confirmFolder } from "./confirm-folder";
@@ -48,7 +48,7 @@ export const addFolderAt = async (absolutePath: string, flags: Flags, note?: str
   // It could have been swapped for a link while the questions were open.
   if ((await realFolderPath(absolutePath)) !== absolutePath) throw cliError("that folder changed; nothing was saved");
   const folder = changeOrFail(await changeFolders((folders) => addFolder(folders, absolutePath)));
-  console.log(`added ${await describeFolder(folder.folderName)}`);
+  say(`added ${await describeFolder(folder.folderName)}`);
   return folder;
 };
 
@@ -78,10 +78,10 @@ const removeFolderFor = async (nameOrPath: string): Promise<void> => {
   }
   const change = await changeFolders((folders) => removeFolder(folders, shown));
   changeOrFail(change);
-  console.log(`removed ${await describeFolder(shown.folderName)} (${showPath(shown.path)})`);
+  say(`removed ${await describeFolder(shown.folderName)} (${showPath(shown.path)})`);
   const covering = "folders" in change ? deepestFolderFor(change.folders, shown.path) : null;
-  if (covering) console.error(`talos: sessions can still start there, because ${covering.folderName} (${showPath(covering.path)}) covers it`);
-  console.error(await describeSessionsLeft(shown.path));
+  if (covering) tell(`talos: sessions can still start there, because ${covering.folderName} (${showPath(covering.path)}) covers it`);
+  tell(await describeSessionsLeft(shown.path));
 };
 
 // Turning it on shows the path and asks, since a name can be changed from the
@@ -94,7 +94,7 @@ const setFilesFor = async (nameOrPath: string, isOn: boolean, flags: Flags): Pro
     if ((await realFolderPath(shown.path)) !== shown.path) throw cliError("that folder changed; nothing was saved");
   }
   changeOrFail(await changeFolders((folders) => setFolderFiles(folders, shown, isOn)));
-  console.log(`file access is ${isOn ? "on" : "off"} for ${await describeFolder(shown.folderName)} (${showPath(shown.path)})`);
+  say(`file access is ${isOn ? "on" : "off"} for ${await describeFolder(shown.folderName)} (${showPath(shown.path)})`);
 };
 
 // Folders belong to the machine these commands run on. They're kept on the
@@ -102,10 +102,10 @@ const setFilesFor = async (nameOrPath: string, isOn: boolean, flags: Flags): Pro
 export const runFolderCommand = async (command: FolderCommand, flags: Flags): Promise<void> => {
   if (command.name === "folders-list") {
     const folders = await readFolders();
-    if (flags.json) return console.log(JSON.stringify(folders, null, 2));
-    if (folders.length === 0) return console.error("talos: no folders yet (talos folders add <path>)");
+    if (flags.json) return say(JSON.stringify(folders, null, 2));
+    if (folders.length === 0) return tell("talos: no folders yet (talos folders add <path>)");
     const rows = folders.map(({ folderName, path, allowsFiles }) => [folderName, allowsFiles ? "on" : "off", showPath(path)]);
-    return console.log(formatTable(["folder", "files", "path"], rows, process.stdout.isTTY === true));
+    return say(formatTable(["folder", "files", "path"], rows, process.stdout.isTTY === true));
   }
 
   if (command.name === "folders-add") {
@@ -117,7 +117,7 @@ export const runFolderCommand = async (command: FolderCommand, flags: Flags): Pr
 
   if (command.name === "folders-rename") {
     const folder = changeOrFail(await changeFolders((folders) => renameFolder(folders, command.folderName, command.newName)));
-    return console.log(`renamed to ${await describeFolder(folder.folderName)}`);
+    return say(`renamed to ${await describeFolder(folder.folderName)}`);
   }
 
   if (command.name === "folders-files") return setFilesFor(command.nameOrPath, command.isOn, flags);

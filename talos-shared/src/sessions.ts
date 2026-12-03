@@ -11,6 +11,12 @@ import { readAskedQuestions, type AskedQuestion } from "./questions";
 // open, or a permission question to answer.
 export const SESSION_STATES = ["starting", "idle", "working", "needs-you"] as const;
 export type SessionState = (typeof SESSION_STATES)[number];
+
+// How sessions are grouped, on the page and in the terminal. What needs the
+// person comes first, and starting counts as working.
+export const SESSION_STATE_GROUPS = ["Needs you", "Working", "Ready"] as const;
+export type SessionStateGroup = (typeof SESSION_STATE_GROUPS)[number];
+export const GROUP_OF_STATE: Record<SessionState, SessionStateGroup> = { "needs-you": "Needs you", working: "Working", starting: "Working", idle: "Ready" };
 // Whether a session's mod is checked in, or gone since (the session runs on,
 // but talos can't reach it). Missing: it hasn't checked in.
 export const LINK_STATES = ["linked", "lost"] as const;

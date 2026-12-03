@@ -1,7 +1,7 @@
 // When sessions hand off (see talos-shared's handoff.ts), from the talos
 // command and from attach's command list.
 import { HANDOFF_TIMINGS, LIMITS, changeHandoffSettings, type HandoffSettings } from "talos-shared";
-import { askChoice, askText, askYesNo } from "./ask";
+import { askChoice, askText, askYesNo, say } from "./ask";
 import { usageError, type Flags } from "./cli";
 import type { SessionsConnection } from "./talos-sessions";
 
@@ -35,7 +35,7 @@ export const runHandoffSettings = async (sessions: HandoffSessions, flags: Flags
   const settings = Object.keys(change).length > 0 ? changeHandoffSettings(current, change) : current;
   if (!settings) throw usageError(RANGES, "talos help handoff");
   if (settings !== current) await sessions.setHandoffSettings(settings);
-  console.log(flags.json ? JSON.stringify(settings, null, 2) : describeHandoffSettings(settings));
+  say(flags.json ? JSON.stringify(settings, null, 2) : describeHandoffSettings(settings));
 };
 
 const askPercent = async (message: string, initial: number, problemWith: (percent: number) => boolean): Promise<number | null> => {

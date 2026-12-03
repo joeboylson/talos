@@ -105,7 +105,7 @@ const runPlaceCheck = async <T extends object>(place: FolderPlace, { isAhead, li
 export const checkPlace = (place: FolderPlace, limitMs?: number): Promise<CheckedPlace> => runPlaceCheck(place, { limitMs, work: async (path) => ({ path }) });
 
 // What a refused start says. None holds a path.
-const REFUSALS: Record<PlaceProblem, { code: FolderRefusalCode; reason: string }> = {
+export const REFUSALS: Record<PlaceProblem, { code: FolderRefusalCode; reason: string }> = {
   "not-allowed": { code: "folder-not-allowed", reason: "Sessions aren't allowed in that folder" },
   invalid: { code: "folder-not-allowed", reason: "Sessions aren't allowed in that folder" },
   missing: { code: "folder-missing", reason: "That folder isn't there any more" },

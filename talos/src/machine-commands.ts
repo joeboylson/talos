@@ -3,12 +3,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ENV_KEYS, buildPagePath, httpOriginFromServerUrl, requireEnv } from "talos-shared";
+import { say } from "./ask";
 import { cliError, type Flags } from "./cli";
 import { SERVICE_LOG_FILE, TALOS_FOLDER } from "./constants";
 
 // The lines of the log shown before following it.
 const LOG_LINES_SHOWN = 50;
-const RUNNER_LOG_FILE = join(TALOS_FOLDER, "runner.log");
+export const RUNNER_LOG_FILE = join(TALOS_FOLDER, "runner.log");
 
 // Follows the log until Ctrl-C, the last few lines first.
 export const showLogs = async (flags: Flags): Promise<void> => {
@@ -28,7 +29,7 @@ export const pageAddress = (pathParts: string[]): string => `${httpOriginFromSer
 // Prints the address (it's what a script or an agent can use), then opens it
 // in a browser where there is one.
 export const openPage = (address: string): void => {
-  console.log(address);
+  say(address);
   const opener = process.platform === "darwin" ? "open" : "xdg-open";
   if (Bun.which(opener)) Bun.spawnSync([opener, address], { stdout: "ignore", stderr: "ignore" });
 };

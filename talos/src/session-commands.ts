@@ -7,7 +7,7 @@ import { removeLoop, runLoopCommand } from "./loops";
 import { RUNNER_SCRIPT, TALOS_FOLDER } from "./constants";
 import { readCredentials } from "./credentials";
 import { readFolders } from "./folders";
-import { askChoice } from "./ask";
+import { askChoice, say, tell } from "./ask";
 import { addFolderAt, realFolderPath, resolveFolderPath } from "./folder-commands";
 import { runHandoffSettings } from "./handoff-commands";
 import { openPage, pageAddress } from "./machine-commands";
@@ -33,8 +33,8 @@ const machineNameOrFail = async (): Promise<string> => {
 
 const listSessions = async (flags: Flags): Promise<void> => {
   const list = await runningSessions();
-  if (flags.json) return console.log(JSON.stringify(list, null, 2));
-  if (list.length === 0) return console.error("talos: no sessions (talos sessions start <folder>)");
+  if (flags.json) return say(JSON.stringify(list, null, 2));
+  if (list.length === 0) return tell("talos: no sessions (talos sessions start <folder>)");
   // Escaped when piped too: a path is the last column, and a tab or line break in one would split its row.
   const rows = list.map(({ sessionName, folderName, state, context, path }) => [
     sessionName,
@@ -43,7 +43,7 @@ const listSessions = async (flags: Flags): Promise<void> => {
     context ? `${contextPercent(context)}%` : "-",
     showPath(path),
   ]);
-  console.log(formatTable(["session", "folder", "state", "context", "path"], rows, process.stdout.isTTY === true));
+  say(formatTable(["session", "folder", "state", "context", "path"], rows, process.stdout.isTTY === true));
 };
 
 // Where a start goes: a folder by its name, or the deepest of this machine's
@@ -66,11 +66,12 @@ export const sessionNameFor = ({ folder, path }: StartPlace, wantedName: string 
 const ALLOWS_LATER_STARTS = "talos: allowing this folder also lets the Talos page start sessions in it later, even if this start fails\n";
 const allowForStart = async (path: string, flags: Flags): Promise<StartPlace> => {
   const folder = await addFolderAt(path, flags, ALLOWS_LATER_STARTS);
-  console.error(`talos: to stop allowing it: talos folders remove ${quoteForShell(path)}`);
+  tell(`talos: to stop allowing it: talos folders remove ${quoteForShell(path)}`);
   return { folder, path };
 };
 
-const startSession = async (typed: string, flags: Flags): Promise<void> => {
+// The new session's name.
+export const startSession = async (typed: string, flags: Flags): Promise<string> => {
   const folders = await readFolders();
   const machineName = await machineNameOrFail();
   const realPath = await realFolderPath(resolveFolderPath(typed, process.cwd(), homedir()));
@@ -80,9 +81,10 @@ const startSession = async (typed: string, flags: Flags): Promise<void> => {
   const takenNames = (await sessions.sessions()).map(({ sessionName }) => sessionName);
   const sessionName = sessionNameFor(place, flags.name, takenNames);
   succeedOrFail(await sessions.start(sessionName, place.folder.folderName, place.path));
-  console.log(`started ${buildIdentifier(["machines", machineName, "sessions", sessionName])}`);
-  console.log(pageAddress(["sessions", machineName, sessionName]));
-  await saveRecentFolder(place.path, console.error);
+  say(`started ${buildIdentifier(["machines", machineName, "sessions", sessionName])}`);
+  say(pageAddress(["sessions", machineName, sessionName]));
+  await saveRecentFolder(place.path, tell);
+  return sessionName;
 };
 
 // The text typed after `send`, or, with none, what's piped in.
@@ -97,7 +99,7 @@ const sendMessage = async (sessionName: string, text: string | null): Promise<vo
   if (!message) throw cliError("the message is empty");
   if (!(await sessions.isRunning())) throw cliError(`there's no session ${sessionName}`, "talos sessions");
   succeedOrFail(await sessions.send(sessionName, message), "talos sessions");
-  console.log(`sent to ${sessionName}`);
+  say(`sent to ${sessionName}`);
 };
 
 // Which session to attach to, when none was named: the only one running, or
@@ -125,7 +127,14 @@ const attach = async (named: string | null): Promise<void> => {
   await attachToSession(sessions, sessionName);
 };
 
-const openSession = async (sessionName: string): Promise<void> => {
+export const stopSession = async (sessionName: string): Promise<void> => {
+  succeedOrFail(await sessions.stop(sessionName), "talos sessions");
+  // Remove it now, not at the next check, so a new session with this name doesn't get it.
+  await removeLoop(sessionName);
+  say(`stopped ${sessionName}`);
+};
+
+export const openSession = async (sessionName: string): Promise<void> => {
   const isRunning = (await runningSessions()).some((session) => session.sessionName === sessionName);
   if (!isRunning) throw cliError(`there's no session ${sessionName}`, "talos sessions");
   openPage(pageAddress(["sessions", await machineNameOrFail(), sessionName]));
@@ -138,24 +147,21 @@ export const runSessionCommand = async (command: SessionCommand, flags: Flags): 
   }
   if (command.name === "sessions-list") return listSessions(flags);
   if (command.name === "sessions-handoff-settings") return runHandoffSettings(sessions, flags);
-  if (command.name === "sessions-start") return startSession(command.folder, flags);
+  if (command.name === "sessions-start") return void (await startSession(command.folder, flags));
   if (command.name === "sessions-send") return sendMessage(command.sessionName, command.text);
   if (command.name === "sessions-attach") return attach(command.sessionName);
   if (command.name === "sessions-open") return openSession(command.sessionName);
   if (!(await sessions.isRunning())) {
-    if (command.name === "runner-stop") return console.error("talos: the session runner isn't running");
+    if (command.name === "runner-stop") return tell("talos: the session runner isn't running");
     throw cliError(`there's no session ${command.sessionName}`, "talos sessions");
   }
   if (command.name === "sessions-handoff") {
     succeedOrFail(await sessions.handOff(command.sessionName), "talos sessions");
-    return console.log(`${command.sessionName} will hand off`);
+    return say(`${command.sessionName} will hand off`);
   }
   if (command.name === "sessions-stop") {
-    succeedOrFail(await sessions.stop(command.sessionName), "talos sessions");
-    // Remove it now, not at the next check, so a new session with this name doesn't get it.
-    await removeLoop(command.sessionName);
-    return console.log(`stopped ${command.sessionName}`);
+    return stopSession(command.sessionName);
   }
   await sessions.stopRunner();
-  console.log("stopped the session runner and its sessions");
+  say("stopped the session runner and its sessions");
 };

@@ -30,7 +30,13 @@ const runCommand = async (command: Command, flags: Flags): Promise<void> => {
   if (command.name === "open") return openMachinePage();
 };
 
+// Only in a real terminal that can draw it. Anywhere else, like a script or a
+// pipe, `talos` alone prints its help.
+const canOpenApp = (): boolean => process.stdin.isTTY === true && process.stdout.isTTY === true && process.env.TERM !== "dumb";
+
 const main = async (): Promise<void> => {
+  // Loaded only here, so if the terminal UI can't load, every command still runs.
+  if (process.argv.length === 2 && canOpenApp()) return (await import("./app")).openApp();
   const { words, flags } = parseArgs(process.argv.slice(2));
   if (flags.version) return void console.log(`talos ${talosVersion()}`);
   if (flags.help) return void process.stdout.write(helpFor(words[0]));

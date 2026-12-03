@@ -2,7 +2,7 @@
 // understood. Nothing here saves anything; the caller does, once this returns.
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { askChoice, askText, askYesNo, isPersonThere } from "./ask";
+import { askChoice, askText, askYesNo, isPersonThere, tell } from "./ask";
 import { isBroadFolder, readMountPoints } from "./broad-folders";
 import { cliError } from "./cli";
 import { showPath, quoteForShell } from "./show-path";
@@ -82,8 +82,8 @@ export const confirmFolder = async (path: string, confirmedPath: string | undefi
     throw cliError(`${NOTHING_SAVED}; ask a person to run this in a terminal: talos folders add ${quoteForShell(path)}`);
   }
   const isBroad = isBroadFolder(path, await realpath(homedir()).catch(homedir), await readMountPoints());
-  if (note) console.error(note);
-  console.error(folderWarning(path, isBroad));
+  if (note) tell(note);
+  tell(folderWarning(path, isBroad));
   if (confirmedPath === undefined) return askPerson(path, isBroad);
   if (confirmedPath !== path) throw cliError(`the path given isn't the folder's exact real path; ${NOTHING_SAVED}`);
 };
@@ -94,7 +94,7 @@ export const confirmFiles = async (path: string, confirmedPath: string | undefin
     throw cliError(`${NOTHING_SAVED}; ask a person to run this in a terminal: talos folders files ${quoteForShell(path)} on`);
   }
   const isBroad = isBroadFolder(path, await realpath(homedir()).catch(homedir), await readMountPoints());
-  console.error(filesWarning(path, isBroad));
+  tell(filesWarning(path, isBroad));
   if (confirmedPath !== undefined) {
     if (confirmedPath !== path) throw cliError(`the path given isn't the folder's exact real path; ${NOTHING_SAVED}`);
     return;

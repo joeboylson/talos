@@ -3,9 +3,8 @@
 // and the session runner picks it up at its next check.
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
-import { note } from "@clack/prompts";
 import type { LoopLimit, LoopMessage } from "talos-shared";
-import { askChoice, askText, askYesNo } from "../ask";
+import { askChoice, askText, askYesNo, showDetails } from "../ask";
 import { resolveFolderPath } from "../folder-commands";
 import { parseCron } from "./cron";
 import { readHistory, readLoop, removeLoop, saveLoop } from "./loop-files";
@@ -107,7 +106,7 @@ export const changeFromMenu = async (loop: Loop, change: Exclude<Change, "stop">
 const loopFromMenu = async (sessionName: string): Promise<Loop | string | null> => {
   const loop = await readLoop(sessionName);
   if (!loop) return startFromMenu(sessionName);
-  note(loopDetails(loop, await readHistory(sessionName), Date.now(), true), "Loop");
+  showDetails(loopDetails(loop, await readHistory(sessionName), Date.now(), true), "Loop");
   const change = await askChoice("Change", CHANGES.map((value) => ({ value, label: value[0]!.toUpperCase() + value.slice(1) })));
   if (change === null) return null;
   if (change !== "stop") return changeFromMenu(loop, change, Date.now());

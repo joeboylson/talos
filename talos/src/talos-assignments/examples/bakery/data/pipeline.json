@@ -1,0 +1,8 @@
+{
+  "steps": [
+    { "name": "ordered", "status": "todo", "needs": "What to bake and when it's wanted.", "rules": "Nobody works here; orders wait." },
+    { "name": "baking", "status": "in-progress", "isWorked": true, "needsChecks": true, "needs": "The order, and its ingredients in stock.", "rules": "Bake to the recipe, and say what you checked (rise, colour, inside temperature)." },
+    { "name": "tasting", "status": "in-progress", "isWorked": true, "needsDecision": true, "needs": "It's baked and has cooled.", "rules": "Taste a corner. Pass it, or send it back to baking with what to change." },
+    { "name": "ready", "status": "done", "needs": "A tasting that passed.", "rules": "Nobody works here; it waits for pickup." }
+  ]
+}

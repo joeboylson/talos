@@ -1,0 +1,8 @@
+{
+  "steps": [
+    { "name": "waiting", "status": "todo", "needs": "A document and the language to translate it into.", "rules": "Nobody works here." },
+    { "name": "translating", "status": "in-progress", "isWorked": true, "needsChecks": true, "needs": "The document and its glossary.", "rules": "Translate it in full. Check every glossary term is used, and that numbers and names are unchanged." },
+    { "name": "proofreading", "status": "in-progress", "isWorked": true, "needsDecision": true, "needs": "A full translation whose checks passed.", "rules": "Read it beside the original. Pass it, or send it back with what to fix." },
+    { "name": "published", "status": "done", "needs": "A proofread that passed.", "rules": "Nobody works here." }
+  ]
+}

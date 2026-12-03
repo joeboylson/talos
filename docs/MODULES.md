@@ -188,6 +188,33 @@ Each block below is listed as what goes in → what comes out.
     from `talos-shared`, which the page uses too. `loop-page.ts` stays in talos.
   - Grows into: loop templates and tasks (docs/TASKS.md).
   - Will live in: `talos/src/talos-loops/`.
+- **`talos-assignments`** (created). Moves tasks through a pipeline's steps,
+  gives out each step's work as an assignment, and checks what comes back
+  (docs/TASKS.md, 100–105). Every call is pure: a board in, the next board or
+  a refusal out. The program keeps the board and passes in the time.
+  - In: a pipeline (steps in order, each with a status of todo, in-progress
+    or done, what a task needs to come in, rules for whoever works there,
+    whether anyone works there, and whether its reports need checks or a
+    decision); tasks; who gives out work and who takes it; reports.
+  - Out: the next board, or a refusal with a fixed code (`no-such-task`,
+    `no-such-step`, `no-such-assignment`, `taken`, `has-open-assignment`,
+    `needs-confirm`, `not-worked`, `held`, `wrong-status`, `bad-report`,
+    `invalid`) and what to fix; what's next (reports to look at, tasks to
+    assign, tasks held); a briefing for whoever takes an assignment.
+  - Holds: assignments as HL7 FHIR R5 Tasks, and only the status changes
+    FHIR allows; reports held to a short shape (one summary, files, checks
+    as pass/fail/skipped, a review's decision, notes; 4,000 bytes at most);
+    one open assignment per task; a yes to move into a step with another
+    status; two failed tries in a row at a step hold the task until a person
+    releases it.
+  - Calls: `createBoard`, `readBoard`, `addTask`, `moveTask`, `assign`,
+    `startAssignment`, `reportAssignment`, `cancelAssignment`,
+    `acceptReport`, `rejectReport`, `holdTask`, `releaseTask`, `addNote`, `whatsNext`, `briefingFor`,
+    plus `readPipeline` and `REPORT_FORMAT`.
+  - Shown by: `examples/bakery`, `examples/translations`,
+    `examples/home-repairs`.
+  - Lives in: `talos/src/talos-assignments/`, tests in its own `tests/` and
+    each example's `tests/`, all run by its `check.sh`.
 - **`talos-accounts`** (not created). Keeps several Claude logins and says which
   one a session should use, so talos can replace janus.
   - In: the saved logins (long-lived tokens), the switching rules (pin to one,

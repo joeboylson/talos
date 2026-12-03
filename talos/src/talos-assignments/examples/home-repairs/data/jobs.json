@@ -1,0 +1,5 @@
+[
+  { "id": "kitchen-tap", "title": "Kitchen tap drips", "description": "Drips once a second when shut." },
+  { "id": "hall-light", "title": "Hall light flickers", "description": "Flickers when the front door closes." },
+  { "id": "gutter", "title": "Gutter overflows", "description": "Over the back door, in heavy rain." }
+]

@@ -155,11 +155,19 @@ const TALOS_MACHINE_LINK: ModuleLayout = {
   scripts: [],
 };
 
+const TALOS_ASSIGNMENTS: ModuleLayout = {
+  moduleFolder: join(SOURCE_ROOT, "talos-assignments"),
+  utilsFolder: join(SOURCE_ROOT, "talos-utils"),
+  reachIns: {},
+  scripts: [],
+};
+
 describe("module boundaries", () => {
   const tree = readSourceTree(REPO_ROOT);
   test.each([
     ["talos-sessions", TALOS_SESSIONS],
     ["talos-machine-link", TALOS_MACHINE_LINK],
+    ["talos-assignments", TALOS_ASSIGNMENTS],
   ])("%s is used only through its index.ts and stands on its own", (_name, layout) => {
     expect([...findBoundaryBreaks(tree, layout), ...linksIn(layout.moduleFolder)]).toEqual([]);
   });

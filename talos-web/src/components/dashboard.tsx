@@ -3,9 +3,9 @@ import type { CurrentUserResponse, MachineSummary } from "talos-shared";
 import { removeMachine, signOut } from "@/api";
 import { AppSidebar } from "@/components/app-sidebar";
 import { BottomNav } from "@/components/bottom-nav";
-import { FolderPlaceholder, FolderView, upFrom } from "@/components/folder-view";
-import { FoldersTable } from "@/components/folders-table";
+import { FolderColumns } from "@/components/folder-columns";
 import { MachinesTable } from "@/components/machines-table";
+import { QuickSwitch } from "@/components/quick-switch";
 import { SessionView } from "@/components/session-view";
 import { SessionsTable } from "@/components/sessions-table";
 import { SettingsView } from "@/components/settings-view";
@@ -13,8 +13,9 @@ import { SiteHeader, type Crumb } from "@/components/site-header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { VIEWS, type View } from "@/constants";
 import { findDefaultFocus, focusDefaultOnClick } from "@/default-focus";
-import { findPlaceAt, placeKey, type FolderAddress } from "@/folder-lists";
+import type { FolderAddress } from "@/folder-lists";
 import { useLocalStatus } from "@/hooks/use-local-status";
+import { useRecentSessions } from "@/hooks/use-recent-sessions";
 import { buildLocationPath, folderLocation, usePagePath } from "@/hooks/use-page-path";
 import { useServerSocket } from "@/hooks/use-server-socket";
 import { findSessionRow, sessionKey, type SessionRow } from "@/session-rows";
@@ -50,7 +51,6 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
   const takeOpenReturned = useCallback(() => takeReturned(openSessionKey), [takeReturned, openSessionKey]);
   // Missing: no folder is open. Null: its address can't be one.
   const openFolder = activeView === "folders" ? pageLocation.folder : undefined;
-  const foundPlace = openFolder === undefined ? null : findPlaceAt(machines, openFolder);
   const startControls = {
     starts: serverSocket.starts,
     onStart: serverSocket.startSession,
@@ -74,6 +74,15 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
           { label: `${openMachineName} / ${openSessionName}` },
         ]
       : [{ label: VIEWS[activeView].title }];
+
+  // Only sessions that are still there can be switched to.
+  const openVisit = isSessionOpen ? { machineName: openMachineName, sessionName: openSessionName } : null;
+  const switchableSessions = useRecentSessions(openVisit).filter(({ machineName, sessionName }) => findSessionRow(machineList, machineName, sessionName) !== null);
+
+  // The browser tab names the open session, so it can be found among tabs.
+  useEffect(() => {
+    document.title = isSessionOpen ? `${openSessionName} · Talos` : "Talos";
+  }, [isSessionOpen, openSessionName]);
 
   // Every page is inside one area that's always there. It takes the focus after
   // each move (not on the first page, or under an open dialog), and when what
@@ -113,12 +122,18 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
         onViewChange={openView}
         onSignOut={handleSignOut}
       />
-      {/* A conversation scrolls inside the page, so its message box stays put. */}
+      {/* A conversation, and each folder column, scrolls inside the page, so what's around it stays put. */}
       <SidebarInset
         onClick={focusDefaultOnClick}
-        className={isSessionOpen ? "h-dvh min-w-0" : "min-h-dvh min-w-0"}
+        className={isSessionOpen || activeView === "folders" ? "h-dvh min-w-0" : "min-h-dvh min-w-0"}
       >
-        <SiteHeader crumbs={crumbs} isLive={isConnected} currentUser={currentUser} onSignOut={handleSignOut} />
+        <SiteHeader
+          crumbs={crumbs}
+          isLive={isConnected}
+          currentUser={currentUser}
+          onSignOut={handleSignOut}
+          quickSwitch={<QuickSwitch sessions={switchableSessions} openSession={openVisit} onOpen={({ machineName, sessionName }) => openPage({ pageKind: "sessions", machineName, sessionName })} />}
+        />
         <div
           ref={pageArea}
           // A dialog's own focus comes through here as well, though it's elsewhere.
@@ -141,24 +156,16 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
               onRemove={handleRemove}
             />
           )}
-          {activeView === "folders" && openFolder === undefined && (
-            <FoldersTable machines={machineList} onOpenPage={openPage} onLoadAhead={serverSocket.setAheadTargets} />
-          )}
-          {openFolder && typeof foundPlace === "object" && foundPlace !== null && (
-            <FolderView
-              key={placeKey(foundPlace.target)}
+          {activeView === "folders" && (
+            <FolderColumns
+              machines={machines}
               address={openFolder}
-              machine={foundPlace.machine}
-              target={foundPlace.target}
               folderLists={serverSocket.folderLists}
               isPageConnected={isConnected}
               onAsk={serverSocket.askForList}
               onLoadAhead={serverSocket.setAheadTargets}
               {...startControls}
             />
-          )}
-          {openFolder !== undefined && typeof foundPlace === "string" && (
-            <FolderPlaceholder state={foundPlace} onUp={() => (openFolder ? openPage(upFrom(openFolder)) : openView("folders"))} />
           )}
           {activeView === "sessions" && !isSessionOpen && (
             <SessionsTable

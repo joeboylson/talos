@@ -149,7 +149,7 @@ export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend,
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           aria-label="Message"
-          className="max-h-48 min-h-11"
+          className="max-h-48 min-h-11 md:text-base"
         />
         <InputGroupAddon align="block-end">
           <IconButton

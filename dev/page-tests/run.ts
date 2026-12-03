@@ -22,6 +22,8 @@ const TREE: Record<string, string[]> = {
   "": ["apps", "empty", "long", "src", ...Array.from({ length: 40 }, (_, index) => `x-${index + 10}`)],
   apps: ["a b%?#", "web"],
   "apps/web": ["components"],
+  "apps/web/components": ["ui"],
+  "apps/web/components/ui": ["deep"],
   src: ["src"],
   long: LONG_NAMES,
   "x-40": Array.from({ length: 60 }, (_, index) => `y-${index + 10}`),
@@ -145,11 +147,10 @@ const focusedLabel = (page: Page) => page.evaluate("document.activeElement?.getA
 type Check = { name: string; path: string; isPhone?: boolean; run: (page: Page) => Promise<void> };
 const CHECKS: Check[] = [
   {
-    name: "clicking down, then back, forward, up and the breadcrumbs, with the focus following",
+    name: "clicking down, then back, forward, a column above and the breadcrumbs, with the focus following",
     path: "/folders",
     run: async (page) => {
-      // Anywhere on the row opens it, not only its name.
-      await page.getByText(CODE_PATH, { exact: true }).click();
+      await row(page, "code").click();
       await atPath(page, "/folders/atlas/code");
       await row(page, "apps").click();
       await waitUntil(async () => (await focusedLabel(page)) === "apps", "the focus on the open folder");
@@ -160,11 +161,14 @@ const CHECKS: Check[] = [
       await row(page, "web").waitFor();
       await page.goForward();
       await atPath(page, "/folders/atlas/code/apps/web");
-      await button(page, "Up").click();
+      // Each column keeps its pick, and picking one above closes the columns after it.
+      expectEqual(await page.locator("[data-slot=folder-column] a[aria-current]").evaluateAll((links) => links.map((link) => [link.textContent, link.getAttribute("aria-current")])), [["code", "true"], ["apps", "true"], ["web", "page"]], "the picked rows");
+      await row(page, "apps").click();
       await atPath(page, "/folders/atlas/code/apps");
+      await row(page, "components").waitFor({ state: "detached" });
       await button(page, "atlas / code").click();
       await atPath(page, "/folders/atlas/code");
-      await button(page, "Up").click();
+      await page.getByRole("navigation", { name: "breadcrumb" }).getByRole("button", { name: "Folders" }).click();
       await atPath(page, "/folders");
       await waitUntil(async () => (await focusedLabel(page)) === "Folders", "the focus on Folders");
     },
@@ -187,51 +191,44 @@ const CHECKS: Check[] = [
     },
   },
   ...[false, true].map((isPhone) => ({
-    name: `recent folders are at the top of Folders, and open with one click${isPhone ? " (phone)" : ""}`,
+    name: `recent folders are a tab of Folders, with their whole paths, and open with one click${isPhone ? " (phone)" : ""}`,
     path: "/folders",
     isPhone,
     run: async (page: Page) => {
-      const recent = page.getByRole("list", { name: "Recent" });
+      const tab = page.getByRole("tab", { name: "Recent" });
       await page.getByRole("list", { name: "atlas" }).waitFor();
-      expectEqual(await recent.count(), 0, "lists with nothing recent");
+      expectEqual(await tab.count(), 0, "a tab with nothing recent");
       reportFolders(FOLDERS, [
         { path: `${CODE_PATH}/apps/web`, startedAtMs: 2 },
         { path: "/removed", startedAtMs: 1 },
       ]);
+      await tab.click();
+      const recent = page.getByRole("list", { name: "Recent" });
       await recent.waitFor();
       expectEqual(await recent.getByRole("link").count(), 1, "recent folders shown");
-      expectEqual((await recent.boundingBox())!.y < (await page.getByRole("list", { name: "atlas" }).boundingBox())!.y, true, "above the other folders");
+      expectEqual(await recent.getByText(`atlas: ${CODE_PATH}/apps/web`).count(), 1, "its machine and whole path");
+      expectEqual(await page.getByRole("list", { name: "atlas" }).isVisible(), false, "the folders, behind the other tab");
       await recent.getByRole("link").click();
       await atPath(page, "/folders/atlas/code/apps/web");
+      await page.getByRole("list", { name: "atlas" }).or(row(page, "web")).first().waitFor();
       reportFolders(FOLDERS);
     },
   })),
   {
-    name: "a path in the table can be selected without opening its folder",
-    path: "/folders",
-    run: async (page) => {
-      const box = (await page.getByText(CODE_PATH, { exact: true }).boundingBox())!;
-      await page.mouse.move(box.x + 2, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 5 });
-      await page.mouse.up();
-      await Bun.sleep(300);
-      expectEqual(pathOf(page), "/folders", "the address");
-      expectEqual(((await page.evaluate("getSelection().toString()")) as string).length > 5, true, "text selected");
-    },
-  },
-  {
-    name: "a new folder opens at its top",
+    name: "a new column opens at its top, and the one it was picked in stays where it was",
     path: "/folders/atlas/code",
     isPhone: true,
     run: async (page) => {
+      // The breadcrumb's last step is a link too, so only a column's rows.
+      const columnScroll = (name: string) => page.locator("[data-slot=folder-column]").getByRole("link", { name, exact: true }).evaluate((link) => link.closest("[data-slot=folder-column]")!.scrollTop);
       await waitUntil(() => listsOf("x-40").length > 0, "the list, ahead");
       await Bun.sleep(300);
       await row(page, "x-40").scrollIntoViewIfNeeded();
-      expectEqual(((await page.evaluate("scrollY")) as number) > 500, true, "scrolled down first");
+      const scrolled = await columnScroll("x-40");
+      expectEqual(scrolled > 500, true, "scrolled down first");
       await row(page, "x-40").click();
       await row(page, "y-10").waitFor();
-      expectEqual(await page.evaluate("scrollY"), 0, "scrolled in the new folder");
+      expectEqual([await columnScroll("y-10"), await columnScroll("x-40")], [0, scrolled], "scrolled in the new column, and in the one above");
     },
   },
   {
@@ -449,6 +446,56 @@ const CHECKS: Check[] = [
     },
   },
   {
+    name: "a folder added inside another is only in its parent's column, with its mark, and its own address shows the chain",
+    path: "/folders",
+    run: async (page) => {
+      const web = { folderName: "web", path: `${CODE_PATH}/apps/web` };
+      try {
+        reportFolders([...FOLDERS, web]);
+        await page.goto(`${SERVER}/folders/atlas/web`);
+        await row(page, "components").waitFor();
+        const picked = await page.locator("[data-slot=folder-column] a[aria-current]").evaluateAll((links) => links.map((link) => [link.textContent, link.getAttribute("aria-current")]));
+        expectEqual(picked, [["code", "true"], ["apps", "true"], ["web", "page"]], "the chain from code");
+        expectEqual(await row(page, "web").getAttribute("aria-description"), "Added folder", "the mark's name");
+        expectEqual(await page.getByRole("list", { name: "atlas" }).getByRole("link").count(), 1, "folders in the first column");
+        await button(page, "Rename web").waitFor();
+        await row(page, "components").click();
+        await atPath(page, "/folders/atlas/code/apps/web/components");
+        expectEqual(await button(page, "Rename web").count(), 0, "rename on a subfolder");
+        // Started in web itself, so it keeps web's settings.
+        answerStart = () => ({ type: "start-failed", problem: "slow" });
+        await button(page, "Start a session").click();
+        await button(page, "Start").click();
+        await see(page, "Disk not answering");
+        expectEqual(starts().map(({ place }) => [place.folderName, place.subfolderPath]), [["web", ["components"]]], "where it started");
+      } finally {
+        reportFolders(FOLDERS);
+      }
+    },
+  },
+  ...[false, true].map((isPhone) => ({
+    name: `a chain longer than fits shows its newest columns, and the pager moves back and forth${isPhone ? " (phone)" : ""}`,
+    path: isPhone ? "/folders/atlas/code/apps" : "/folders/atlas/code/apps/web/components/ui",
+    isPhone,
+    run: async (page: Page) => {
+      const newest = isPhone ? "web" : "deep";
+      await row(page, newest).waitFor();
+      expectEqual(await page.getByRole("list", { name: "atlas" }).count(), 0, "the first column, shifted out");
+      expectEqual(await button(page, "Columns after").isDisabled(), true, "after, at the newest");
+      await button(page, "Columns before").click();
+      await page.getByRole("list", { name: "atlas" }).waitFor();
+      expectEqual(await row(page, newest).count(), 0, "the newest column, shifted out");
+      expectEqual(await button(page, "Columns before").isDisabled(), true, "before, at the first");
+      await button(page, "Columns after").click();
+      await row(page, newest).waitFor();
+      // Picking in a column shows the newest again.
+      await button(page, "Columns before").click();
+      await row(page, isPhone ? "code" : "apps").click();
+      await atPath(page, isPhone ? "/folders/atlas/code" : "/folders/atlas/code/apps");
+      expectEqual(await button(page, "Columns before").count(), 0, "a pager once it all fits");
+    },
+  })),
+  {
     name: "on a phone, the folders above are in a menu, and the bottom bar goes to another page",
     path: "/folders/atlas/code/apps/web",
     isPhone: true,
@@ -497,7 +544,7 @@ const CHECKS: Check[] = [
     name: "a long list has a search box and Show more, for its searches too",
     path: "/folders/atlas/code/long",
     run: async (page) => {
-      const count = () => page.getByRole("list", { name: "Folders" }).getByRole("listitem").count();
+      const count = () => page.getByRole("list", { name: "long", exact: true }).getByRole("listitem").count();
       await row(page, "item-0500").waitFor();
       expectEqual(await count(), 500, "names at first");
       await button(page, "Show more").click();
@@ -522,7 +569,7 @@ const CHECKS: Check[] = [
     name: "going back, clearing a search and reconnecting keep what Show more added; refresh starts again",
     path: "/folders/atlas/code/long",
     run: async (page) => {
-      const count = () => page.getByRole("list", { name: "Folders" }).getByRole("listitem").count();
+      const count = () => page.getByRole("list", { name: "long", exact: true }).getByRole("listitem").count();
       const settled = (asks: number) => waitUntil(() => listsOf("long").filter(({ isAhead, search }) => !isAhead && !search).length > asks, "the update");
       const asked = () => listsOf("long").filter(({ isAhead, search }) => !isAhead && !search).length;
       await row(page, "item-0500").waitFor();
@@ -922,7 +969,7 @@ const CHECKS: Check[] = [
     },
   })),
   ...[false, true].map((isPhone) => ({
-    name: `the newest progress stays above the conversation and shows in the sessions list${isPhone ? " (phone)" : ""}`,
+    name: `the newest progress shows three thin bars under the message box, and shows in the sessions list${isPhone ? " (phone)" : ""}`,
     path: "/sessions",
     isPhone,
     run: async (page: Page) => {
@@ -939,12 +986,17 @@ const CHECKS: Check[] = [
       machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, latestOutputs: { progress: { id: newer, atMs: Date.now(), fields: reportOf(5) } } }] }));
       const inChat = page.locator(VIEWPORT).getByRole("region", { name: "Progress" });
       const reports = page.getByRole("region", { name: "Progress" });
-      await waitUntil(async () => (await reports.count()) === 2 && (await inChat.count()) === 1, "one above and the older one in the conversation");
+      await waitUntil(async () => (await reports.count()) === 2 && (await inChat.count()) === 1, "one under the box and the older one in the conversation");
       expectEqual(await inChat.getByRole("progressbar").first().getAttribute("aria-valuenow"), "3", "the older one's bar");
-      expectEqual(await reports.first().getByRole("progressbar").first().getAttribute("aria-valuenow"), "5", "the newest one's bar");
+      const newest = reports.last();
+      expectEqual(await newest.getByRole("progressbar").first().getAttribute("aria-valuenow"), "5", "the newest one's bar");
+      expectEqual(await newest.getByRole("progressbar").count(), 3, "three bars at a time");
+      await button(page, "Later bars").click();
+      await waitUntil(async () => (await newest.getByRole("progressbar").first().getAttribute("aria-label")) === "A long enough label for bar 3", "the next three");
       const screen = page.viewportSize()!;
-      const box = (await reports.first().locator("..").boundingBox())!;
-      expectEqual(box.height <= screen.height * 0.3 + 1 && box.x + box.width <= screen.width, true, "ten bars leave room for the conversation");
+      const box = (await newest.boundingBox())!;
+      const messageBox = (await page.getByRole("textbox", { name: "Message" }).boundingBox())!;
+      expectEqual(box.y >= messageBox.y + messageBox.height && box.y + box.height <= screen.height && box.x + box.width <= screen.width, true, "under the message box, on the screen");
       await page.goto(`${SERVER}/sessions`);
       const small = page.getByRole("progressbar", { name: "chat progress" });
       await small.waitFor();
@@ -1360,7 +1412,7 @@ const CHECKS: Check[] = [
       const blurred = async (where: string) => {
         await page.locator(".block-done").first().waitFor();
         await Bun.sleep(300);
-        const found = await page.evaluate(`[...document.querySelectorAll("span.block-none, span.block-doing, span.block-done")].map((mark) => [mark, mark.getBoundingClientRect()]).filter(([, box]) => box.width > 0 && [box.x, box.y, box.width, box.height].some((part) => Math.abs(part - Math.round(part)) > 0.01)).map(([mark, box]) => [mark.className.match(/block-\\w+/)[0], (mark.parentElement.textContent || mark.parentElement.getAttribute("aria-label")).slice(0, 24), box.x, box.y, box.width, box.height].join(" "))`);
+        const found = await page.evaluate(`[...document.querySelectorAll("span.block-none, span.block-doing, span.block-done")].map((mark) => [mark, mark.getBoundingClientRect()]).filter(([mark, box]) => box.width > 0 && !mark.closest(".block-loading") && [box.x, box.y, box.width, box.height].some((part) => Math.abs(part - Math.round(part)) > 0.01)).map(([mark, box]) => [mark.className.match(/block-\\w+/)[0], (mark.parentElement.textContent || mark.parentElement.getAttribute("aria-label")).slice(0, 24), box.x, box.y, box.width, box.height].join(" "))`);
         expectEqual(found, [], `marks between pixels on ${where}`);
       };
       const session = (sessionName: string, state: string) => ({ sessionName, folderName: "code", path: `${CODE_PATH}/apps`, state, asks: {}, openOutputs: [], context: { usedTokens: 170_000, maxTokens: 200_000 }, handoffSettings: { isAuto: true, warnPercent: 60, autoPercent: 90, timing: "after-task" } });
@@ -1411,8 +1463,12 @@ const CHECKS: Check[] = [
       expectEqual(await moving(), ["Working"], "moving while Claude works and a message waits");
       await page.emulateMedia({ reducedMotion: "reduce" });
       await waitUntil(async () => Bun.deepEquals(await moving(), []), "it to hold still");
-      const marks = await page.getByRole("status", { name: "Working" }).evaluate((element: any) => [...element.children].map((child: any) => ["none", "doing", "done"].find((fill) => child.classList.contains(`block-${fill}`))));
-      expectEqual(marks, ["none", "doing", "done"], "what it holds still as");
+      const marks = await page.getByRole("status", { name: "Working" }).evaluate((element: any) => {
+        const strip = element.querySelector(".block-loading");
+        const left = strip.getBoundingClientRect().left - element.getBoundingClientRect().left;
+        return [...[...strip.children].map((child: any) => ["none", "doing", "done"].find((fill) => child.classList.contains(`block-${fill}`))), Math.round(left)];
+      });
+      expectEqual(marks, ["none", "doing", "done", "doing", "none", 0], "what it holds still as: the logo");
       await page.emulateMedia({ reducedMotion: "no-preference" });
 
       report({ state: "idle" });

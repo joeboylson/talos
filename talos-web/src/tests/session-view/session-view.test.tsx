@@ -99,13 +99,16 @@ test("Claude's own questions show whole, not as a permission, and stay while the
   expect(viewOf({ ...row, isMachineConnected: false })).toContain("Which size?");
 });
 
-test("a session's newest progress shows each bar's parts and time, and says when it's old", () => {
-  const progress = { id: "p1", atMs: 100, bars: [{ label: "Level 2", done: 36, doing: 20, total: 66 }], counts: [{ label: "waiting", count: 3 }], notes: [{ label: "Next", text: "Merge it" }] };
+test("a session's newest progress shows three thin bars at a time under the box, dimmed when it's old", () => {
+  const bars = ["One", "Two", "Three", "Four"].map((label) => ({ label, done: 36, doing: 20, total: 66 }));
+  const progress = { id: "p1", atMs: 100, bars, counts: [], notes: [] };
   const html = viewOf({ state: "idle", progress });
-  ["Level 2", "36/66 · 55%", 'aria-valuetext="36 done, 20 in progress, 10 not started"', "waiting", "Merge it"].forEach((text) => expect(html).toContain(text));
-  expect(html).not.toContain('aria-label="Old"');
+  ["One", "Three", "36/66", 'aria-valuetext="36 done, 20 in progress, 10 not started"', 'aria-label="Later bars"'].forEach((text) => expect(html).toContain(text));
+  expect(html).not.toContain(">Four<");
+  const isDimmed = (page: string) => /aria-label="Progress" class="[^"]*\bopacity-50/.test(page);
+  expect(isDimmed(html)).toBe(false);
   const loop = { message: { text: "x" }, schedule: "0 * * * *", limit: { runs: 3 }, startedAtMs: 0, sentRuns: 1, hasEnded: false, nextRunMs: null, recentRuns: [{ atMs: 200, outcome: "sent" as const }] };
-  expect(viewOf({ state: "idle", progress, loop })).toContain('aria-label="Old"');
+  expect(isDimmed(viewOf({ state: "idle", progress, loop }))).toBe(true);
 });
 
 test("the reply length shows with its level, and a reply a shorter one replaced doesn't show", () => {

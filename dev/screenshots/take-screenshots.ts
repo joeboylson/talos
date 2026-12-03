@@ -52,6 +52,8 @@ const FOLDER_TREE: Record<string, object> = {
   "": { names: [".github", "docs", "talos", "talos-server", "talos-shared", "talos-web"], hasMore: false },
   "talos-web": { names: ["src"], hasMore: false },
   "talos-web/src": { names: ["components", "hooks", "icons", "styles", "tests"], hasMore: false },
+  "talos-web/src/components": { names: ["blocks", "dashboard", "ui"], hasMore: false },
+  "talos-web/src/components/ui": { names: ["button", "dialog", "input", "sidebar", "tooltip"], hasMore: false },
   docs: { names: Array.from({ length: 500 }, (_, index) => `package-${index + 1}`), hasMore: true },
   talos: { problem: "unreadable" },
 };
@@ -76,6 +78,8 @@ const atlas = await connectMachine(
   [
     { folderName: "talos", path: "/Users/joe/code/talos" },
     { folderName: "website", path: "/Users/joe/code/website" },
+    // Inside talos, so it's in talos's column, with its mark.
+    { folderName: "web", path: "/Users/joe/code/talos/talos-web" },
   ],
   [
     {
@@ -312,13 +316,24 @@ await takeShot({
 });
 await takeShot({ name: "rename-machine-dialog", path: "/machines", before: chooseAction("atlas actions", "Rename") });
 await takeShot({ name: "folders", path: "/folders" });
+await takeShot({ name: "folders-recent", path: "/folders", before: async (page) => {
+  await page.getByRole("tab", { name: "Recent" }).click();
+  await page.waitForTimeout(SETTLE_MS / 2);
+} });
 await takeShot({ name: "folders-dark", path: "/folders", dark: true });
-await takeShot({ name: "rename-folder-dialog", path: "/folders", before: clickButton("Rename talos") });
+await takeShot({ name: "rename-folder-dialog", path: "/folders/atlas/talos", before: clickButton("Rename talos") });
 await takeShot({ name: "folders-phone", path: "/folders", viewport: PHONE });
 const DEEP_FOLDER = "/folders/atlas/talos/talos-web/src";
 await takeShot({ name: "folder", path: DEEP_FOLDER });
 await takeShot({ name: "folder-dark", path: DEEP_FOLDER, dark: true });
 await takeShot({ name: "folder-phone", path: DEEP_FOLDER, viewport: PHONE });
+// More columns than fit, so they shift to show the newest.
+const DEEPER_FOLDER = `${DEEP_FOLDER}/components/ui`;
+await takeShot({ name: "folder-deep", path: DEEPER_FOLDER });
+await takeShot({ name: "folder-deep-phone", path: DEEPER_FOLDER, viewport: PHONE, dark: true });
+await takeShot({ name: "folder-deep-back", path: DEEPER_FOLDER, before: clickButton("Columns before") });
+// A nested folder's own address, shown as its chain from talos.
+await takeShot({ name: "folder-nested", path: "/folders/atlas/web/src", dark: true });
 await takeShot({ name: "folder-empty", path: `${DEEP_FOLDER}/hooks` });
 await takeShot({ name: "folder-long", path: "/folders/atlas/talos/docs" });
 await takeShot({ name: "folder-error", path: "/folders/atlas/talos/talos" });
@@ -355,6 +370,28 @@ await takeShot({ name: "session-permission-edit-phone", path: "/sessions/atlas/r
 await takeShot({ name: "session-reply-length", path: "/sessions/atlas/levels", viewport: PHONE, before: clickButton("Reply length 5") });
 await takeShot({ name: "session-progress", path: "/sessions/atlas/levels", viewport: PHONE });
 await takeShot({ name: "session-questions", path: "/sessions/atlas/shelf", viewport: PHONE });
+await takeShot({ name: "session-progress-desktop", path: "/sessions/atlas/levels" });
+await takeShot({ name: "session-text-size", path: "/sessions/atlas/fix-login", before: async (page) => {
+  await clickButton("Text size")(page);
+  await clickButton("Bigger")(page);
+  await clickButton("Bigger")(page);
+} });
+// Sessions opened before in this browser, newest first; the list opens on the one before.
+const visited = ["fix-login", "deploy", "new-homepage", "levels"].map((sessionName) => ({ machineName: "atlas", sessionName }));
+const withVisited = async (page: Page) => {
+  await page.evaluate((list) => localStorage.setItem("talos-recent-sessions", JSON.stringify(list)), visited);
+  await page.reload();
+  await page.waitForTimeout(SETTLE_MS);
+};
+await takeShot({ name: "session-quick-switch", path: "/sessions/atlas/fix-login", before: async (page) => {
+  await withVisited(page);
+  await clickButton("Switch session")(page);
+  await clickButton("Switch session")(page);
+} });
+await takeShot({ name: "session-quick-switch-phone", path: "/sessions/atlas/fix-login", viewport: PHONE, dark: true, before: async (page) => {
+  await withVisited(page);
+  await clickButton("Switch session")(page);
+} });
 await takeShot({ name: "settings", path: "/settings" });
 // Last, because it replaces atlas's sessions.
 await takeShot({

@@ -4,13 +4,14 @@ import { isProgressOld, matchWaiting, type HandoffSettings, type LoopChange, typ
 import { ActionMenu } from "@/components/action-menu";
 import { Loading } from "@/components/blocks";
 import { ImageSourceContext, type ImageSource } from "@/components/chat-image";
+import { ChatSizePopover, useChatSize } from "@/components/chat-size-popover";
 import { Conversation } from "@/components/conversation";
 import { DecisionCard } from "@/components/decision-card";
 import { HandoffPopover } from "@/components/handoff-popover";
 import { IconButton } from "@/components/icon-button";
 import { LoopDialog } from "@/components/loop-dialog";
 import { PermissionCard } from "@/components/permission-card";
-import { ProgressReportView } from "@/components/progress-report";
+import { ProgressStrip } from "@/components/progress-report";
 import { QuestionsCard } from "@/components/questions-card";
 import { MessageComposer } from "@/components/message-composer";
 import { WaitingPromptBubble } from "@/components/session-entry";
@@ -95,15 +96,18 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
   const closeLoop = useCallback(() => setIsLoopOpen(false), []);
   const isAsking = isOnline && (sessionRow.permissionAsks?.length ?? 0) > 0;
 
-  // The newest stays above the conversation, so it isn't shown again in it.
+  // The newest stays under the message box, so it isn't shown again in the conversation.
   const { progress } = sessionRow;
+  const [chatSize, setChatSize] = useChatSize();
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-(--slag-space-3) px-(--slag-space-5)">
+    // zoom, not a bigger font: everything on the page grows together, marks and spacing too.
+    <div className="flex min-h-0 flex-1 flex-col gap-(--slag-space-3) px-(--slag-space-5)" style={chatSize === 1 ? undefined : { zoom: chatSize }}>
       <div className="flex centered-measure flex-wrap items-center justify-end gap-(--slag-space-3) md:flex-nowrap">
         {/* Whole while a request waits, so it's clear where it would run.
             Otherwise a phone has it in the menu. */}
         <bdi className={`mr-auto min-w-0 font-mono text-xs break-all text-muted-foreground ${isAsking ? "w-full md:w-auto" : "hidden md:block"}`}>{sessionRow.path}</bdi>
+        <ChatSizePopover size={chatSize} onChange={setChatSize} />
         <HandoffPopover sessionRow={sessionRow} onHandOff={onHandOff} onChangeSettings={onChangeHandoff} />
         {/* A phone has it in the menu until there's a loop. */}
         <IconButton
@@ -118,11 +122,6 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
         <SessionStateBadge state={sessionRow.state} isMachineConnected={isOnline} link={sessionRow.link} isSelfStarted={sessionRow.isSelfStarted} />
         <ActionMenu className="md:hidden" label="Session actions" heading={sessionRow.path} actions={[{ label: "Loop", icon: RepeatIcon, onChoose: () => setIsLoopOpen(true) }]} />
       </div>
-      {progress && (
-        <div className="max-h-[30svh] centered-measure shrink-0 overflow-y-auto">
-          <ProgressReportView report={progress} atMs={progress.atMs} isOld={isProgressOld(progress, sessionRow.loop, sessionRow.state)} />
-        </div>
-      )}
       <ImageSourceContext value={imageSource}>
         <Conversation entries={entries.filter((entry) => entry.entryId !== openDecision?.id && entry.entryId !== progress?.id && !(entry.kind === "text" && entry.isReplaced))}>
           {others.map(({ id, text }) => (
@@ -144,6 +143,11 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
       </ImageSourceContext>
       {/* The box comes first, so Tab goes from it to the buttons drawn above it. */}
       <div className="flex shrink-0 flex-col-reverse gap-2">
+        {progress && (
+          <div className="centered-measure shrink-0">
+            <ProgressStrip report={progress} isOld={isProgressOld(progress, sessionRow.loop, sessionRow.state)} />
+          </div>
+        )}
         <div className="centered-measure shrink-0">
           <MessageComposer
             draftKey={draftKey}

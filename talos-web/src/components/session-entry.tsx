@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { BracesIcon, CircleCheckIcon, CircleXIcon, EyeOffIcon, ImageIcon, MessageCircleQuestionIcon } from "lucide-react";
+import { BracesIcon, CircleXIcon, EyeOffIcon, ImageIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { Component, type ReactNode } from "react";
 import { PROGRESS_KIND_NAME, handoffMessageLabel, readProgressReport, readSessionDecision, type SessionEntry, type ToolOutcome } from "talos-shared";
 import { Block } from "@/components/blocks";
@@ -16,7 +16,7 @@ import type { WaitingPrompt } from "@/session-rows";
 
 const OUTCOME_LOOKS: Record<ToolOutcome, { mark: ReactNode; label: string }> = {
   running: { mark: <Block fill="doing" className="mx-0.5 text-muted-foreground" />, label: "Running" },
-  done: { mark: <CircleCheckIcon className="size-3.5 text-muted-foreground" />, label: "Done" },
+  done: { mark: <Block fill="done" className="mx-0.5 text-muted-foreground" />, label: "Done" },
   failed: { mark: <CircleXIcon className="size-3.5 text-destructive" />, label: "Failed" },
 };
 

@@ -31,10 +31,16 @@ export const Logo = ({ className }: { className?: string }) => (
   </span>
 );
 
-// The logo, with its marks moving along it. Still, with reduced motion.
+// ░▒█▒░ sliding back and forth behind a window three marks wide, so the
+// logo bounces: ░▒█, ▒█▒, █▒░. Still, as the logo, with reduced motion.
 // label: what's loading, unless something beside it says so.
+const STRIP: BlockFill[] = ["none", "doing", "done", "doing", "none"];
 export const Loading = ({ label, className }: { label?: string; className?: string }) => (
-  <span {...(label ? { role: "status", "aria-label": label } : { "aria-hidden": true })} className={cn("block-loading inline-flex shrink-0", className)}>
-    <ThreeBlocks />
+  <span {...(label ? { role: "status", "aria-label": label } : { "aria-hidden": true })} className={cn("inline-flex w-[calc(var(--dot)*15)] shrink-0 overflow-hidden", className)}>
+    <span className="block-loading flex shrink-0">
+      {STRIP.map((fill, markIndex) => (
+        <Block key={markIndex} fill={fill} />
+      ))}
+    </span>
   </span>
 );

@@ -36,8 +36,21 @@ docs. Use these and no others.
   or the terminal. Each machine keeps its latest five, after their sessions
   end too. Folders shows the latest five from all the machines at the top,
   without any that are no longer allowed.
+- **top folder** and **nested folder**: a folder no other folder on its
+  machine holds, and one inside another (on the same machine). Folders shows
+  the top folders in its first column; a nested folder shows inside its
+  parent's column, with a mark, and opens as a step under it.
+- **column**: on Folders, one picked folder's subfolders, beside the column it
+  was picked in. The first column holds the recent folders and the top
+  folders. Picking a folder closes the columns after it and opens its own; the
+  address is always the deepest picked folder's. A phone shows three columns
+  and a wider screen five, the newest ones, and the **pager** moves back and
+  forth along the rest.
 - **loading ahead**: the page listing one layer more than it shows, so the
   next click shows at once.
+- **recent session**: a session opened on the page in this browser, newest
+  first. **Quick switch**, the button at the top of the page, goes through
+  them: each press picks the next, and the pick opens after a short pause.
 - **session**: a Claude Code conversation that `talos` runs in a folder,
   headless. Its state, as its stream says, is **starting**, **ready** (`idle`
   in code), **working**, or **needs you** (a permission question to answer,
@@ -92,14 +105,18 @@ docs. Use these and no others.
   ready). In order, they're Talos's logo, and they move while something loads.
 - **attach**: follow a session's conversation in your terminal and type to
   it (`talos sessions <session> attach`).
-- **command list**: what attach can do besides sending a message, opened with
-  Ctrl+P: the session's loop, handing it off, and the handoff settings.
+- **app**: the page for one machine, full-screen in its terminal (`talos`
+  alone). It shows only that machine, and runs the talos commands' own code.
+- **command list**: what can be done to a session besides sending a message,
+  opened with Ctrl+P in attach, or `a` in the app: its loop, asking for an
+  update, its reply length, handing it off, the handoff settings, opening it on
+  the page, and stopping it.
 - **waiting message**: a message sent from the page while a session's turn
   runs, held by the session runner and sent once the turn is over, one per
   turn. Every page shows it, and so does attach. Its id names it.
 - **send now**: stopping a session's running turn so one waiting message goes
   in next, from the page or attach. The others still wait.
-- **interrupt**: stopping a session's running turn, from the page or Ctrl-C
+- **interrupt**: stopping a session's running turn, from the page, Esc or Ctrl-C
   in attach. The session goes on taking messages. Waiting messages go back
   to the message box of the page that sent them.
 - **context**: how much of what a session's Claude can hold its conversation
@@ -113,6 +130,15 @@ docs. Use these and no others.
   off), the **warning limit** and the **auto limit** (percents of the
   context), and the **timing**: **after-task** waits for the running turn to
   end; **mid-task** stops it, and the session goes on with it afterwards.
+- **assignment**: one step's work on one task, given to a person or an agent,
+  kept as a FHIR R5 Task. It's requested, in progress, then completed or
+  failed (or cancelled). Its **report** is the finished Task, in a short fixed
+  shape. A report's **findings** are things another task has to know; each
+  names that task and reaches it as a note. Two failures in a row at a step **hold** the task until a person
+  releases it (`talos-assignments`).
+- **pipeline**: the steps a task goes through, in order. Each step can map to
+  a task status (todo, in-progress, done), says what a task needs to come in,
+  and has rules for whoever works there.
 - **loop**: one message talos sends a session again and again (typed, or a
   file's text, read again before every run), on a
   **schedule** (cron, in the machine's own time), until its **limit**: a
@@ -295,7 +321,7 @@ They're verbs, so they never appear in an identifier.
 A command run on a machine is about that machine, so it leaves the machine
 out: `talos folders add ~/code/x` on work-mac adds
 `talos:machines:work-mac:folders:x`. The Folders page lists every machine's
-folders together, with a Machine column.
+top folders together in its first column, grouped by machine.
 
 The server's own data routes live under `/api`, so they never clash with a
 page address.

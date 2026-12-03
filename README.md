@@ -53,6 +53,7 @@ outputs and its own tests. Each is a folder in the app for now. Why and how:
 | `talos-pairing` | Give a new machine its key | Not created |
 | `talos-sign-in` | Sign people in | Not created |
 | `talos-loops` | Run something on a schedule until a limit, skipping runs when it's busy or the machine was off | Not created (built inside talos for now: `talos/src/loops/`) |
+| `talos-assignments` | Move tasks through a pipeline's steps, give out each step's work as an assignment (a FHIR R5 Task), and check the reports that come back | Created: `talos/src/talos-assignments/` (not used by talos yet) |
 | `talos-accounts` | Keep several Claude logins, watch each one's usage, and say which a session should use; replaces janus | Not created |
 | `talos-utils` | General helpers more than one module needs; knows nothing about talos | Not created (only once a second module needs a helper) |
 
@@ -126,7 +127,8 @@ Every command lives here. Names follow the glossary
 
 | Command | What it does |
 | --- | --- |
-| `talos`, `talos help [<thing>]` | Lists these commands, or one group of them (like `talos help sessions`). |
+| `talos` | Opens the app: the page for this machine alone, full-screen in your terminal. **Sessions** are grouped as on the page, and each opens as its chat. **Folders** goes through allowed folders, and adds, renames and removes them. **Machine** shows this machine's connection, follows its logs, changes the handoff settings, starts or stops talos in the background, and updates talos after naming the sessions and loops that may end. Its keys are on its last line. In a script or a pipe, `talos` alone prints the help. |
+| `talos help [<thing>]` | Lists these commands, or one group of them (like `talos help sessions`). |
 | `talos connect [--owner <login>]` | Pairs this machine if it isn't yet, then connects here and stays connected until stopped. `--owner` answers pairing's "is that you?" ahead of time. |
 | `talos service install [--owner <login>]` | Pairs this machine if it isn't yet, then runs talos in the background, at every login and again if it stops (macOS and Linux). |
 | `talos service start` | Starts the background talos. |
@@ -144,7 +146,7 @@ Every command lives here. Names follow the glossary
 | `talos sessions [--json]` | Lists this machine's Claude sessions, and how full each one's conversation is. |
 | `talos sessions start [<folder>] [--name <name>] [--confirm-path <path>]` | Starts a session in a folder or any subfolder of one, given by the folder's name or a path (the current folder if none). It's named after the folder it starts in unless `--name` says otherwise. Anywhere else has to be allowed first, with the same warning and questions as `talos folders add`. Prints its identifier and its page. |
 | `talos sessions <session> send "<text>"` | Sends a session a message, as from the page; with no text, sends what's piped in. |
-| `talos sessions [<session>] attach` | Shows a session's conversation as a full-screen chat in your terminal (with no session named, the only one running, or one you choose from a list). Each message shows at once, marked `◌` until the session has it. Type a message (Enter sends it, Ctrl+J starts a new line, up and down bring back earlier ones), `y`/`n` for a permission question, a number for a question's choice; Claude's own questions come one at a time, each answered by number (like `1,3` when it takes several) or in your own words; Page Up, Page Down or the mouse wheel scroll, and selecting text with the mouse copies it, if your terminal allows that. With a message waiting for a turn to end, Tab picks it and Enter (or a click on `send now`) stops the turn and sends that message next; the others still wait. Messages are drawn as Markdown. Ctrl-C stops its turn (or leaves, if none is running), Ctrl-D leaves it running; Ctrl+P opens the command list, where Loop shows, starts, changes, restarts or stops the session's loop, and you can hand the session off, set when sessions do, or set how long this session's replies may be. |
+| `talos sessions [<session>] attach` | Shows a session's conversation as a full-screen chat in your terminal (with no session named, the only one running, or one you choose from a list). Each message shows at once, marked `░` until the session has it. Type a message (Enter sends it; Shift+Enter, Ctrl+J or `\` then Enter starts a new line; up and down bring back earlier ones), `y`/`n` for a permission question, a number for a question's choice; Claude's own questions come one at a time, each answered by number (like `1,3` when it takes several) or in your own words; Page Up, Page Down or the mouse wheel scroll, and selecting text with the mouse copies it, if your terminal allows that. With a message waiting for a turn to end, Tab picks it and Enter (or a click on `send now`) stops the turn and sends that message next; the others still wait. Messages are drawn as Markdown. Esc or Ctrl-C stops its turn (with none running, Ctrl-C leaves), Ctrl-D leaves it running; Ctrl+P opens the command list, where Loop shows, starts, changes, restarts or stops the session's loop, and you can hand the session off, set when sessions do, or set how long this session's replies may be. |
 | `talos sessions <session> open` | Prints the session's page address and opens it in the browser. |
 | `talos sessions <session> stop` | Ends a session. |
 | `talos sessions <session> loop "<text>"\|-f <file> --cron "<schedule>" --runs <n>\|--until <date>` | Starts a loop: sends the session that message (or, with `-f`/`--file`, the file's text, read again before every run) on a cron schedule, in the machine's own time, until it has sent it `--runs` times (999 at most) or until `--until` (7 days at most; a date alone means the end of that day). A run due while the session is busy, while the machine is off, or when its file is missing or empty, is skipped. A session has one loop at most, and it ends with the session. The session's loop button on the page starts, shows, changes, restarts and stops it too. There, a file has to be in a folder with file access (`talos folders files`), checked when it's saved and before every run. |
@@ -166,9 +168,11 @@ it couldn't, and `2` when a command was typed wrong. See
 
 Folders belong to the machine the command runs on. They're kept there (in
 `~/.talos/folders.json`), and a running `talos` tells the server straight
-away. The page lists them under Folders, where they (and machines) can be
-renamed too. Click one to go through its subfolders and start a session in
-any of them; symlinks are left out. The page also lists one layer ahead, and
+away. The page shows them under Folders in columns, like Finder's: the first
+holds the recent folders and each machine's top folders, and picking one opens
+its subfolders in the next column (a folder inside another is there, with a
+mark). Start a session in any of them, or rename a folder (machines can be
+renamed too); symlinks are left out. The page also lists one layer ahead, and
 remembers lists until it's closed or reloaded. Names pass through the server
 but aren't stored or logged there, except in session names.
 

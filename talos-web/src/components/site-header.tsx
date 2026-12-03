@@ -1,5 +1,5 @@
 import { EllipsisIcon } from "lucide-react";
-import { Fragment, useRef } from "react";
+import { Fragment, useRef, type ReactNode } from "react";
 import type { CurrentUserResponse } from "talos-shared";
 import { Block, Loading } from "@/components/blocks";
 import { IconButton } from "@/components/icon-button";
@@ -21,7 +21,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 // Every step but the last goes back to that page.
 export type Crumb = { label: string; onOpen?: () => void };
 
-type SiteHeaderProps = { crumbs: Crumb[]; isLive: boolean; currentUser: CurrentUserResponse; onSignOut: () => void };
+// quickSwitch: the button that switches between recent sessions.
+type SiteHeaderProps = { crumbs: Crumb[]; isLive: boolean; currentUser: CurrentUserResponse; onSignOut: () => void; quickSwitch?: ReactNode };
 
 // The header is one line, so a deep place keeps its first and last steps, and
 // the rest go in a menu. A phone keeps only the last.
@@ -81,7 +82,7 @@ const CrumbMenu = ({ crumbs }: { crumbs: Crumb[] }) => {
   );
 };
 
-export const SiteHeader = ({ crumbs, isLive, currentUser, onSignOut }: SiteHeaderProps) => {
+export const SiteHeader = ({ crumbs, isLive, currentUser, onSignOut, quickSwitch }: SiteHeaderProps) => {
   const { first, inMenu, last } = splitCrumbs(crumbs, useIsMobile());
   return (
     <header className="flex h-(--header-height) shrink-0 items-center border-b">
@@ -97,6 +98,7 @@ export const SiteHeader = ({ crumbs, isLive, currentUser, onSignOut }: SiteHeade
           </BreadcrumbList>
         </Breadcrumb>
         <div className="ml-auto flex shrink-0 items-center gap-2 pl-2">
+          {quickSwitch}
           <Tooltip>
             <TooltipTrigger asChild>
               <span role="status" aria-label={isLive ? "Live" : "Reconnecting"} className="inline-flex">

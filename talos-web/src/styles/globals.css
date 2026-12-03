@@ -210,27 +210,18 @@
   background: currentColor;
 }
 
-/* Each mark becomes the next, one step apart, so they move along the logo. */
-@keyframes block-steps {
-  0% {
-    background: conic-gradient(from 270deg, currentColor 25%, transparent 0) 0 0 / calc(var(--dot) * 2) calc(var(--dot) * 2);
+/* Loading's strip of five marks slides two marks along and back. It ends on
+ * the logo (░▒█), which is where reduced motion leaves it. */
+@keyframes block-slide {
+  from {
+    transform: translateX(calc(var(--dot) * -10));
   }
-  33.33% {
-    background: conic-gradient(currentColor 25%, transparent 0 50%, currentColor 0 75%, transparent 0) 0 0 / calc(var(--dot) * 2) calc(var(--dot) * 2);
-  }
-  66.66%,
-  100% {
-    background: currentColor;
+  to {
+    transform: translateX(0);
   }
 }
-.block-loading > * {
-  animation: block-steps 987ms step-end infinite;
-}
-.block-loading > :nth-child(2) {
-  animation-delay: -329ms;
-}
-.block-loading > :nth-child(3) {
-  animation-delay: -658ms;
+.block-loading {
+  animation: block-slide 500ms cubic-bezier(0.86, 0, 0.07, 1) infinite alternate;
 }
 
 /* Centered, but never by half a pixel, as auto margins can be: every mark in

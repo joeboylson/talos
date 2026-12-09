@@ -48,7 +48,7 @@ export const countWords = (text: string): number => {
   return words;
 };
 
-export type ReplyCheck = { fits: true } | { fits: false; words: number; level: number; maxWords: number };
+type ReplyCheck = { fits: true } | { fits: false; words: number; level: number; maxWords: number };
 
 // rewrites: how many this turn has had. A rewrite that already fits the next
 // level up is kept, which saves asking for another one there.

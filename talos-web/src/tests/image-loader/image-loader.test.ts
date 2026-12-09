@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createImageLoader } from "../../image-loader";
 
-const session = { machineId: "m", sessionName: "fix" };
+const session = { machineId: "m", sessionId: "fix" };
 const image = { mediaType: "image/png" as const, dataBase64: "aGk=" };
 const stay = () => new AbortController().signal;
 

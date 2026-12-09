@@ -5,6 +5,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { BottomNav } from "@/components/bottom-nav";
 import { FolderColumns } from "@/components/folder-columns";
 import { MachinesTable } from "@/components/machines-table";
+import { clearDrafts } from "@/components/message-composer";
 import { QuickSwitch } from "@/components/quick-switch";
 import { SessionView } from "@/components/session-view";
 import { SessionsTable } from "@/components/sessions-table";
@@ -18,6 +19,7 @@ import { useLocalStatus } from "@/hooks/use-local-status";
 import { useRecentSessions } from "@/hooks/use-recent-sessions";
 import { buildLocationPath, folderLocation, usePagePath } from "@/hooks/use-page-path";
 import { useServerSocket } from "@/hooks/use-server-socket";
+import { isStillThere } from "@/page-state";
 import { findSessionRow, sessionKey, type SessionRow } from "@/session-rows";
 
 const LAYOUT_SIZES = {
@@ -35,18 +37,22 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
   const localStatus = useLocalStatus();
   const machineList = machines ?? [];
 
-  const openView = (pageKind: View) => openPage({ pageKind, machineName: null, sessionName: null });
-  const openSession = ({ machineName, sessionName }: SessionRow) =>
-    openPage({ pageKind: "sessions", machineName, sessionName });
+  const openView = (pageKind: View) => openPage({ pageKind, machineName: null, sessionId: null });
+  const openSession = ({ machineName, sessionId }: SessionRow) =>
+    openPage({ pageKind: "sessions", machineName, sessionId });
 
-  const { machineName: openMachineName, sessionName: openSessionName } = pageLocation;
-  const isSessionOpen = activeView === "sessions" && openMachineName !== null && openSessionName !== null;
-  const openSessionRow = isSessionOpen ? findSessionRow(machineList, openMachineName, openSessionName) : null;
+  const { machineName: openMachineName, sessionId: openSessionId } = pageLocation;
+  const isSessionOpen = activeView === "sessions" && openMachineName !== null && openSessionId !== null;
+  const openSessionRow = isSessionOpen ? findSessionRow(machineList, openMachineName, openSessionId) : null;
   // Its sessions aren't known yet (the list hasn't come, or the server just
   // started and the machine hasn't reported), so it isn't "no such session" yet.
   const openMachine = machineList.find(({ machineName }) => machineName === openMachineName);
   const isOpenSessionLoading = machines === null || openMachine?.sessions === null;
-  const openSessionKey = openSessionRow ? sessionKey(openSessionRow.machineId, openSessionRow.sessionName) : "";
+  const openSessionKey = openSessionRow ? sessionKey(openSessionRow.machineId, openSessionRow.sessionId) : "";
+  // An ended session's draft goes, by the same rule as its entries.
+  useEffect(() => {
+    if (machines) clearDrafts(isStillThere(machines));
+  }, [machines]);
   const { takeReturned } = serverSocket;
   const takeOpenReturned = useCallback(() => takeReturned(openSessionKey), [takeReturned, openSessionKey]);
   // Missing: no folder is open. Null: its address can't be one.
@@ -71,18 +77,22 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
     : isSessionOpen
       ? [
           { label: VIEWS.sessions.title, onOpen: () => openView("sessions") },
-          { label: `${openMachineName} / ${openSessionName}` },
+          { label: `${openMachineName} / ${openSessionRow?.name ?? ""}` },
         ]
       : [{ label: VIEWS[activeView].title }];
 
   // Only sessions that are still there can be switched to.
-  const openVisit = isSessionOpen ? { machineName: openMachineName, sessionName: openSessionName } : null;
-  const switchableSessions = useRecentSessions(openVisit).filter(({ machineName, sessionName }) => findSessionRow(machineList, machineName, sessionName) !== null);
+  const openVisit = isSessionOpen ? { machineName: openMachineName, sessionId: openSessionId } : null;
+  const switchableSessions = useRecentSessions(openVisit).flatMap((visit) => {
+    const row = findSessionRow(machineList, visit.machineName, visit.sessionId);
+    return row ? [{ ...visit, name: row.name }] : [];
+  });
 
+  const openSessionName = openSessionRow?.name;
   // The browser tab names the open session, so it can be found among tabs.
   useEffect(() => {
-    document.title = isSessionOpen ? `${openSessionName} · Talos` : "Talos";
-  }, [isSessionOpen, openSessionName]);
+    document.title = openSessionName ? `${openSessionName} · Talos` : "Talos";
+  }, [openSessionName]);
 
   // Every page is inside one area that's always there. It takes the focus after
   // each move (not on the first page, or under an open dialog), and when what
@@ -111,6 +121,7 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
 
   const handleSignOut = async () => {
     await signOut();
+    clearDrafts();
     location.reload();
   };
 
@@ -132,7 +143,7 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
           isLive={isConnected}
           currentUser={currentUser}
           onSignOut={handleSignOut}
-          quickSwitch={<QuickSwitch sessions={switchableSessions} openSession={openVisit} onOpen={({ machineName, sessionName }) => openPage({ pageKind: "sessions", machineName, sessionName })} />}
+          quickSwitch={<QuickSwitch sessions={switchableSessions} openSession={openVisit} onOpen={({ machineName, sessionId }) => openPage({ pageKind: "sessions", machineName, sessionId })} />}
         />
         <div
           ref={pageArea}
@@ -173,37 +184,42 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
               notice={notice}
               {...startControls}
               onOpen={openSession}
-              onStop={({ machineId, sessionName }) => serverSocket.stopSession(machineId, sessionName)}
-              onAskUpdate={({ machineId, sessionName }) => serverSocket.askForUpdate(machineId, sessionName)}
+              onStop={({ machineId, sessionId }) => serverSocket.stopSession(machineId, sessionId)}
+              onRename={({ machineId, sessionId }, name) => serverSocket.renameSession(machineId, sessionId, name)}
+              onAskUpdate={({ machineId, sessionId }) => serverSocket.askForUpdate(machineId, sessionId)}
             />
           )}
           {isSessionOpen && (
             <SessionView
               sessionRow={openSessionRow}
               isLoading={isOpenSessionLoading}
-              draftKey={`${openMachineName}/${openSessionName}`}
+              draftKey={openSessionKey}
               entries={serverSocket.entriesBySession[openSessionKey] ?? []}
               waitingPrompts={serverSocket.waitingPromptsBySession[openSessionKey] ?? []}
               notice={notice}
               onSend={(text, images) =>
-                openSessionRow !== null && serverSocket.sendToSession(openSessionRow.machineId, openSessionRow.sessionName, text, images)
+                openSessionRow !== null && serverSocket.sendToSession(openSessionRow.machineId, openSessionRow.sessionId, text, images)
               }
               onAnswer={(outputId, choice) =>
-                openSessionRow && serverSocket.answerOutput(openSessionRow.machineId, openSessionRow.sessionName, outputId, choice)
+                openSessionRow && serverSocket.answerOutput(openSessionRow.machineId, openSessionRow.sessionId, outputId, choice)
               }
-              onInterrupt={() => openSessionRow && serverSocket.interruptSession(openSessionRow.machineId, openSessionRow.sessionName)}
-              onSendNow={(messageId) => openSessionRow && serverSocket.sendWaitingNow(openSessionRow.machineId, openSessionRow.sessionName, messageId)}
-              onHandOff={() => openSessionRow && serverSocket.handOffSession(openSessionRow.machineId, openSessionRow.sessionName)}
+              onInterrupt={() => openSessionRow && serverSocket.interruptSession(openSessionRow.machineId, openSessionRow.sessionId)}
+              onSendNow={(messageId) => openSessionRow && serverSocket.sendWaitingNow(openSessionRow.machineId, openSessionRow.sessionId, messageId)}
+              onHandOff={() => openSessionRow && serverSocket.handOffSession(openSessionRow.machineId, openSessionRow.sessionId)}
               onChangeHandoff={(settings) => openSessionRow && serverSocket.setHandoffSettings(openSessionRow.machineId, settings)}
-              onSaveLoop={(change) => openSessionRow && serverSocket.saveLoop(openSessionRow.machineId, openSessionRow.sessionName, change)}
-              onStopLoop={() => openSessionRow && serverSocket.stopLoop(openSessionRow.machineId, openSessionRow.sessionName)}
+              onSaveLoop={(change) => openSessionRow && serverSocket.saveLoop(openSessionRow.machineId, openSessionRow.sessionId, change)}
+              onStopLoop={() => openSessionRow && serverSocket.stopLoop(openSessionRow.machineId, openSessionRow.sessionId)}
               onAnswerPermission={(toolUseId, isAllowed) =>
-                openSessionRow && serverSocket.answerPermission(openSessionRow.machineId, openSessionRow.sessionName, toolUseId, isAllowed)
+                openSessionRow && serverSocket.answerPermission(openSessionRow.machineId, openSessionRow.sessionId, toolUseId, isAllowed)
               }
               onAnswerQuestions={(toolUseId, answers) =>
-                openSessionRow && serverSocket.answerQuestions(openSessionRow.machineId, openSessionRow.sessionName, toolUseId, answers)
+                openSessionRow && serverSocket.answerQuestions(openSessionRow.machineId, openSessionRow.sessionId, toolUseId, answers)
               }
-              onSetReplyLevel={(level) => openSessionRow && serverSocket.setReplyLevel(openSessionRow.machineId, openSessionRow.sessionName, level)}
+              onSetReplyLevel={(level) => openSessionRow && serverSocket.setReplyLevel(openSessionRow.machineId, openSessionRow.sessionId, level)}
+              onRename={(name) => openSessionRow !== null && serverSocket.renameSession(openSessionRow.machineId, openSessionRow.sessionId, name)}
+              onStop={() => {
+                if (openSessionRow && serverSocket.stopSession(openSessionRow.machineId, openSessionRow.sessionId)) openView("sessions");
+              }}
               onLoadImage={serverSocket.loadImage}
               returned={serverSocket.returnedBySession[openSessionKey]}
               onReturnedTaken={takeOpenReturned}

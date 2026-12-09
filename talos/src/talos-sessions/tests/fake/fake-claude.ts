@@ -23,6 +23,8 @@
 // - the handoff request: gives its note. In a folder named failing… that turn
 //   ends on an error instead, and in one named slow-note… it takes 2 s.
 // - "go-compact": a question, then Claude Code compacting the conversation.
+// - "env NAME": says NAME=<its value in this Claude's environment>.
+// - "say-long 12000000": says a text that long, as one stream line.
 // Anything else is a message it answers by ending its turn.
 // A message that arrives while a turn runs joins it, as in Claude Code: it's
 // saved as a "BUSY" line and starts no turn. Each message is noted in
@@ -97,6 +99,9 @@ const runTurnSteps = async (text: string): Promise<boolean> => {
     await callTool("mcp__talos__send_note", { text: "a note" }, "tool-note");
     await callTool("mcp__talos__ask_question", { question: "Which one?", choices: ["A", "B"] }, "tool-question");
   }
+  const sayLong = /^say-long (\d+)$/.exec(text);
+  if (sayLong) saveText("x".repeat(Number(sayLong[1])));
+  if (text.startsWith("env ")) saveText(`${text.slice(4)}=${process.env[text.slice(4)] ?? ""}`);
   if (text.startsWith("keep ")) await callTool("mcp__talos__send_kept", { text: text.slice(5) });
   if (text === "go2") {
     await callTool("mcp__talos__ask_question", { question: "First?", choices: ["A", "B"] });

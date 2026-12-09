@@ -52,17 +52,5 @@ export const SIGN_IN_STATE_LIFETIME_MS = 10 * MINUTE_MS;
 export const PAIRING_LIFETIME_MS = 10 * MINUTE_MS;
 
 
-export const GITHUB_URLS = {
-  authorize: "https://github.com/login/oauth/authorize",
-  accessToken: "https://github.com/login/oauth/access_token",
-  user: "https://api.github.com/user",
-} as const;
-
 // GitHub's API turns away requests without a User-Agent.
 export const GITHUB_USER_AGENT = "talos-server";
-
-// No 0/O or 1/I, so a code read off a screen can't be mistyped.
-export const USER_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-export const USER_CODE_GROUP_LENGTH = 4;
-
-export const RANDOM_SECRET_BYTES = 32;

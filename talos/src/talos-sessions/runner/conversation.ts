@@ -7,13 +7,13 @@ import { quarantine } from "./quarantine";
 import { placeOutputEntries } from "./session-state";
 import { broadcast, heldSessions } from "./store";
 
-export const addConversation = (sessionName: string, items: readonly TranscriptItem[]): void => {
-  const session = heldSessions.get(sessionName);
+export const addConversation = (sessionId: string, items: readonly TranscriptItem[]): void => {
+  const session = heldSessions.get(sessionId);
   if (!session || items.length === 0) return;
   const { items: numbered, nextPosition } = numberItems([...items], session.nextPosition);
   const { entries, knownTools, rejected, structuredCalls } = resolveTranscriptItems(numbered, session.runningTools);
-  quarantine(sessionName, rejected);
-  heldSessions.set(sessionName, {
+  quarantine(sessionId, rejected);
+  heldSessions.set(sessionId, {
     ...session,
     nextPosition,
     runningTools: knownTools,
@@ -21,6 +21,6 @@ export const addConversation = (sessionName: string, items: readonly TranscriptI
   });
   // Cut the way the kept list is cut, so talos gets every entry the runner keeps.
   const sentEntries = mergeSessionEntries([], entries, SESSION_LIMITS.maxEntriesKept);
-  if (sentEntries.length > 0) broadcast({ type: "session-entries", sessionName, entries: sentEntries });
-  placeOutputEntries(sessionName, [], structuredCalls);
+  if (sentEntries.length > 0) broadcast({ type: "session-entries", sessionId, entries: sentEntries });
+  placeOutputEntries(sessionId, [], structuredCalls);
 };

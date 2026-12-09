@@ -47,11 +47,11 @@ const removeOldest = async (folder: string): Promise<void> => {
 
 // Null once it's saved, or what the session is told. A disk that doesn't
 // answer holds one slot at most, however many images wait on it.
-export const saveShownImage = async (path: string, { sessionName, outputId }: { sessionName: string; outputId: string }): Promise<string | null> => {
+export const saveShownImage = async (path: string, { sessionId, outputId }: { sessionId: string; outputId: string }): Promise<string | null> => {
   const saved = await runDiskCheck({ key: IMAGES_FOLDER, limitMs: TALOS_LIMITS.saveImageMs }, async (shouldStop) => {
     const read = await readImageFile(path).catch(() => ({ problem: "There's no file there that can be read." }));
     if ("problem" in read) return read;
-    const folder = join(IMAGES_FOLDER, sessionName);
+    const folder = join(IMAGES_FOLDER, sessionId);
     if (shouldStop()) return { problem: null };
     await mkdir(folder, { recursive: true, mode: 0o700 });
     if (shouldStop()) return { problem: null };
@@ -63,12 +63,12 @@ export const saveShownImage = async (path: string, { sessionName, outputId }: { 
 };
 
 // Both names were checked as the message was read, so neither can lead elsewhere.
-export const readShownImage = async (sessionName: string, imageId: string): Promise<{ image: SentImage } | { problem: string }> => {
-  const bytes = await readFile(join(IMAGES_FOLDER, sessionName, imageId)).catch(() => null);
+export const readShownImage = async (sessionId: string, imageId: string): Promise<{ image: SentImage } | { problem: string }> => {
+  const bytes = await readFile(join(IMAGES_FOLDER, sessionId, imageId)).catch(() => null);
   const mediaType = bytes && imageTypeOf(bytes);
   return mediaType ? { image: { mediaType, dataBase64: bytes.toString("base64") } } : { problem: "No longer saved" };
 };
 
 // Synchronous, so a new session with the same name can't lose its images.
-export const removeShownImages = (sessionName: string): void => rmSync(join(IMAGES_FOLDER, sessionName), { recursive: true, force: true });
+export const removeShownImages = (sessionId: string): void => rmSync(join(IMAGES_FOLDER, sessionId), { recursive: true, force: true });
 export const removeAllShownImages = (): void => rmSync(IMAGES_FOLDER, { recursive: true, force: true });

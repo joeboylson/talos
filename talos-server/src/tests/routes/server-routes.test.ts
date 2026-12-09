@@ -4,7 +4,7 @@ import { SERVER_ROUTES } from "talos-shared";
 import { createAuthRoutes } from "../../auth-routes";
 import { createConnections, type SocketData } from "../../connections";
 import { HEALTH_ROUTE } from "../../constants";
-import { createMachineKey, formatMachineKey } from "../../machine-keys";
+import { createDeviceKey, createMemoryPairingStore, formatDeviceKey } from "../../talos-pairing";
 import { createMachineRoutes } from "../../machine-routes";
 import type { MachineRecord, MachinesTable } from "../../machines-table";
 import { createPairingRoutes } from "../../pairing-routes";
@@ -14,28 +14,28 @@ import { buildApiRoutes, decideSocket, type RouteHandler } from "../../server-ro
 import { createSettingsRoutes } from "../../settings-routes";
 import type { SettingsTable } from "../../settings-table";
 import { hashSecret } from "../../utils/crypto";
-import { ADMIN_GITHUB_ID, OTHER_ORIGIN, fakeSignInsTable, personIdOf, quietLog, testConfig, testRequest } from "../helpers/fakes";
+import { ADMIN_GITHUB_ID, TEST_ADDRESS, OTHER_ORIGIN, fakeSignInsTable, personIdOf, quietLog, testConfig, testRequest, stillSignedIn } from "../helpers/fakes";
 
 const JOE = 2;
-const joeKey = createMachineKey();
-const joesMachine: MachineRecord = { machineId: joeKey.machineId, machineName: "work-mac", ownerPersonId: personIdOf(JOE), keyHash: hashSecret(joeKey.secret), pairedAtMs: 0 };
+const joeKey = createDeviceKey();
+const joesMachine: MachineRecord = { machineId: joeKey.deviceId, machineName: "work-mac", ownerPersonId: personIdOf(JOE), keyHash: hashSecret(joeKey.secret), pairedAtMs: 0 };
 const machinesTable = {
   findMachine: async (machineId: string) => (machineId === joesMachine.machineId ? joesMachine : null),
-  listMachines: async () => [joesMachine],
+  listOwnMachines: async () => [joesMachine],
   removeMachine: async () => {},
-  saveMachine: async () => {},
+  renameMachine: async () => true,
 } as unknown as MachinesTable;
 const settingsTable = { readSettings: async () => ({ allowNewPeople: false }), saveSettings: async () => {} } as unknown as SettingsTable;
 const signIns = fakeSignInsTable([ADMIN_GITHUB_ID, JOE]).table;
 const checks = createRequestChecks(testConfig, signIns);
-const connections = createConnections(machinesTable, quietLog);
+const connections = createConnections(machinesTable, stillSignedIn, quietLog);
 const machineRoutes = createMachineRoutes(machinesTable, checks, connections, quietLog);
 const securityHeaders = buildSecurityHeaders(true);
 const apiRoutes = buildApiRoutes({
   authRoutes: createAuthRoutes(testConfig, checks, { signInsTable: signIns, settingsTable }, connections.disconnectPersonPages, quietLog),
   settingsRoutes: createSettingsRoutes(checks, settingsTable, quietLog),
   machineRoutes,
-  pairingRoutes: createPairingRoutes(machinesTable, checks, connections.sendMachineListToPages, quietLog),
+  pairingRoutes: createPairingRoutes(machinesTable, createMemoryPairingStore(), checks, connections.sendMachineListToPages, quietLog),
   securityHeaders,
 });
 const fakeServer = { requestIP: () => ({ address: "1.2.3.4" }) } as unknown as Server<SocketData>;
@@ -112,31 +112,31 @@ describe("who a socket belongs to", () => {
 
   test("a page socket belongs to the person whose session opened it, whatever the request says", async () => {
     const request = testRequest({ path: `${SERVER_ROUTES.pageSocket}?as=${personIdOf(ADMIN_GITHUB_ID)}`, githubId: JOE });
-    const decision = await decideSocket(request, checks, machineRoutes, quietLog);
+    const decision = await decideSocket(request, TEST_ADDRESS, checks, machineRoutes, quietLog);
     expect(decision && "data" in decision ? decision.data : null).toMatchObject({ role: "page", personId: personIdOf(JOE) });
   });
 
   test("a page socket opened from another site, or with no session, is refused", async () => {
-    const fromOtherSite = await decideSocket(testRequest({ path: SERVER_ROUTES.pageSocket, githubId: JOE, origin: OTHER_ORIGIN }), checks, machineRoutes, quietLog);
-    const signedOut = await decideSocket(testRequest({ path: SERVER_ROUTES.pageSocket }), checks, machineRoutes, quietLog);
+    const fromOtherSite = await decideSocket(testRequest({ path: SERVER_ROUTES.pageSocket, githubId: JOE, origin: OTHER_ORIGIN }), TEST_ADDRESS, checks, machineRoutes, quietLog);
+    const signedOut = await decideSocket(testRequest({ path: SERVER_ROUTES.pageSocket }), TEST_ADDRESS, checks, machineRoutes, quietLog);
     expect([fromOtherSite, signedOut].map((decision) => (decision && "response" in decision ? decision.response.status : null))).toEqual([401, 401]);
   });
 
   test("a machine socket gets its machine and owner from the key's record, nothing else", async () => {
-    const request = socketRequest(SERVER_ROUTES.machineSocket, { authorization: `Bearer ${formatMachineKey(joeKey)}`, "x-owner": "eve" });
-    const decision = await decideSocket(request, checks, machineRoutes, quietLog);
+    const request = socketRequest(SERVER_ROUTES.machineSocket, { authorization: `Bearer ${formatDeviceKey(joeKey)}`, "x-owner": "eve" });
+    const decision = await decideSocket(request, TEST_ADDRESS, checks, machineRoutes, quietLog);
     expect(decision && "data" in decision ? decision.data : null).toEqual({
       role: "machine", machineId: joesMachine.machineId, machineName: "work-mac", ownerPersonId: personIdOf(JOE), checkedAtMs: expect.any(Number),
     });
   });
 
   test("a machine socket with an unknown key is refused", async () => {
-    const request = socketRequest(SERVER_ROUTES.machineSocket, { authorization: `Bearer ${formatMachineKey({ ...joeKey, secret: "wrong" })}` });
-    const decision = await decideSocket(request, checks, machineRoutes, quietLog);
+    const request = socketRequest(SERVER_ROUTES.machineSocket, { authorization: `Bearer ${formatDeviceKey({ ...joeKey, secret: "wrong" })}` });
+    const decision = await decideSocket(request, TEST_ADDRESS, checks, machineRoutes, quietLog);
     expect(decision && "response" in decision ? decision.response.status : null).toBe(401);
   });
 
   test("any other path isn't a socket", async () => {
-    expect(await decideSocket(socketRequest("/elsewhere", {}), checks, machineRoutes, quietLog)).toBeNull();
+    expect(await decideSocket(socketRequest("/elsewhere", {}), TEST_ADDRESS, checks, machineRoutes, quietLog)).toBeNull();
   });
 });

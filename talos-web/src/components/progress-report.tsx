@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { ChevronDownIcon, ChevronUpIcon, HistoryIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, HistoryIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { progressPercent, type ProgressBar, type ProgressReport } from "talos-shared";
 import { IconButton } from "@/components/icon-button";
@@ -82,9 +82,10 @@ export const ProgressReportView = ({ report, atMs, isOld = false }: ProgressRepo
 // The newest report, under the message box: a few thin bars at a time, with
 // arrows for the rest. The whole report is in the conversation's earlier ones.
 const BARS_AT_ONCE = 3;
-type ProgressStripProps = { report: ProgressReport; isOld?: boolean };
+// onDismiss: hides it until a newer one comes.
+type ProgressStripProps = { report: ProgressReport; isOld?: boolean; onDismiss: () => void };
 
-export const ProgressStrip = ({ report, isOld = false }: ProgressStripProps) => {
+export const ProgressStrip = ({ report, isOld = false, onDismiss }: ProgressStripProps) => {
   const [firstShown, setFirstShown] = useState(0);
   const pageCount = Math.ceil(report.bars.length / BARS_AT_ONCE);
   // A newer report can have fewer bars than the page that was open.
@@ -111,6 +112,7 @@ export const ProgressStrip = ({ report, isOld = false }: ProgressStripProps) => 
           <IconButton label="Later bars" icon={<ChevronDownIcon />} className="size-11 md:size-6" disabled={first + BARS_AT_ONCE >= report.bars.length} onClick={() => setFirstShown(first + BARS_AT_ONCE)} />
         </div>
       )}
+      <IconButton label="Dismiss progress" icon={<XIcon />} className="size-11 shrink-0 self-start md:size-6" onClick={onDismiss} />
     </section>
   );
 };

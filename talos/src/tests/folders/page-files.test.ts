@@ -79,13 +79,13 @@ const runLoopOnce = () =>
   run(`
     import { checkLoops } from ${JSON.stringify(`${src}loops/loop-runner.ts`)};
     const sent = [];
-    const sessions = { sessions: async () => [{ sessionName: "web", state: "idle" }], send: async (_name, text) => (sent.push(text), { ok: true }) };
+    const sessions = { sessions: async () => [{ sessionId: "web", state: "idle" }], send: async (_name, text) => (sent.push(text), { ok: true }) };
     const nowMs = Date.now() + 60_000;
     await checkLoops(sessions, nowMs - 60_000, nowMs, { event() {}, detail() {}, warn() {} });
     console.log(JSON.stringify(sent));`);
 const saveLoop = (message: object) => {
   mkdirSync(join(home, "loops"), { recursive: true });
-  writeFileSync(join(home, "loops", "web.json"), JSON.stringify({ sessionName: "web", message, schedule: "* * * * *", limit: { runs: 9 }, startedAtMs: 1 }));
+  writeFileSync(join(home, "loops", "web.json"), JSON.stringify({ name: "web", job: message, schedule: "* * * * *", limit: { runs: 9 }, startedAtMs: 1 }));
 };
 
 test("each run checks the page's file again, so turning access off stops it; one chosen on the machine goes on", () => {

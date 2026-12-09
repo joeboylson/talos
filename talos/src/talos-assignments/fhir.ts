@@ -5,14 +5,13 @@
 import { ASSIGNMENT_LIMITS as LIMITS } from "./limits";
 
 // FHIR's statuses that assignments go through, and how one may change. The
-// others (draft, received, accepted, ready, entered-in-error) aren't used.
-export const ASSIGNMENT_STATUSES = ["requested", "rejected", "in-progress", "on-hold", "completed", "failed", "cancelled"] as const;
+// others (draft, received, accepted, rejected, ready, on-hold,
+// entered-in-error) aren't used: FHIR lets a Task use only some of them.
+export const ASSIGNMENT_STATUSES = ["requested", "in-progress", "completed", "failed", "cancelled"] as const;
 export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
 const CHANGES: Record<AssignmentStatus, readonly AssignmentStatus[]> = {
-  requested: ["in-progress", "rejected", "cancelled"],
-  "in-progress": ["completed", "failed", "on-hold", "cancelled"],
-  "on-hold": ["in-progress", "cancelled"],
-  rejected: [],
+  requested: ["in-progress", "cancelled"],
+  "in-progress": ["completed", "failed", "cancelled"],
   completed: [],
   failed: [],
   cancelled: [],
@@ -26,7 +25,8 @@ export const isOpen = (status: AssignmentStatus): boolean => CHANGES[status].len
 export const OUTPUT_TYPES = ["summary", "file", "check", "decision", "note", "finding"] as const;
 export type OutputType = (typeof OUTPUT_TYPES)[number];
 export const CHECK_PATTERN = /^(pass|fail|skipped): \S/;
-export const DECISION_PATTERN = /^(pass|send-back:\S+)$/;
+// "pass", or "send-back:<step>"; the step is the one capture.
+export const DECISION_PATTERN = /^(?:pass|send-back:(\S+))$/;
 // "<task id>: <what it has to know>"
 export const FINDING_PATTERN = /^([\w.-]+): \S/;
 

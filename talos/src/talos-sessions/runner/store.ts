@@ -100,16 +100,16 @@ export const runnerState = { handoffSettings: DEFAULT_HANDOFF_SETTINGS, isStoppi
 // Changes a held session only while it's the same instance (same heldId),
 // so a loop or read left over from a session that ended never touches a new
 // one started under its name.
-export const updateHeldSession = (sessionName: string, token: string, change: Partial<HeldSession>) => {
-  const session = heldSessions.get(sessionName);
-  if (session?.heldId === token) heldSessions.set(sessionName, { ...session, ...change });
+export const updateHeldSession = (sessionId: string, token: string, change: Partial<HeldSession>) => {
+  const session = heldSessions.get(sessionId);
+  if (session?.heldId === token) heldSessions.set(sessionId, { ...session, ...change });
 };
 
 export const listSessions = (): SessionSummary[] => [...heldSessions.values()].map(({ summary }) => (handoffInput() ? { ...summary, handoffSettings: runnerState.handoffSettings } : summary));
 
 // Sends a chunk to every listener, cutting off one too far behind (it stopped
 // reading), so the session runner never holds an unbounded backlog for it.
-export const sendToListeners = <T>(listeners: Set<ReadableStreamDefaultController<T>>, chunk: T) =>
+const sendToListeners = <T>(listeners: Set<ReadableStreamDefaultController<T>>, chunk: T) =>
   listeners.forEach((listener) => {
     const isTooFarBehind = (listener.desiredSize ?? 0) < -SESSION_LIMITS.maxStreamBacklogChunks;
     if (!isTooFarBehind) return listener.enqueue(chunk);

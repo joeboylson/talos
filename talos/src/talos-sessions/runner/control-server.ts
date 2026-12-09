@@ -3,8 +3,8 @@
 // reach it (see MODULES.md's known limit).
 import { rm } from "node:fs/promises";
 import type { BunRequest } from "bun";
-import { isIdentifierName, readSentImages } from "../shapes";
-import { RUNNER_ROUTES, encodeRunnerEvent, sessionNameOf } from "../client/runner-protocol";
+import { isIdentifierName, isSessionNameText, readSentImages } from "../shapes";
+import { RUNNER_ROUTES, encodeRunnerEvent, readSessionEnv, sessionIdOf } from "../client/runner-protocol";
 import { endSession, startSession, waitForStart } from "./lifecycle";
 import { noSuchSession } from "./refuse";
 import { handOffSession, setHandoffSettings } from "./handoff";
@@ -13,7 +13,8 @@ import { log, paths } from "./inputs";
 import { sendToSession } from "./messages";
 import { answerOutput, answerPermission, answerQuestions, askForOutput, interruptSession, sendWaitingNow } from "./session-state";
 import { SESSION_LIMITS } from "../limits";
-import { eventListeners, heldSessions, listSessions, runnerState } from "./store";
+import { removeControlCharacters } from "../clean";
+import { broadcastSessions, eventListeners, heldSessions, listSessions, runnerState } from "./store";
 
 const streamOf = <T>(
   onStart: (controller: ReadableStreamDefaultController<T>) => void,
@@ -37,8 +38,8 @@ const streamEvents = (): Response => {
   const stream = streamOf<string>(
     (controller) => {
       controller.enqueue(encodeRunnerEvent({ type: "sessions", sessions: listSessions() }));
-      heldSessions.forEach(({ entries }, sessionName) =>
-        controller.enqueue(encodeRunnerEvent({ type: "session-entries", sessionName, entries })),
+      heldSessions.forEach(({ entries }, sessionId) =>
+        controller.enqueue(encodeRunnerEvent({ type: "session-entries", sessionId, entries })),
       );
       eventListeners.add(controller);
     },
@@ -54,8 +55,8 @@ const readJson = async (request: Request): Promise<Record<string, unknown>> => {
 
 // Control routes only act on a held session; a non-identifier name can't be one.
 const heldSessionOf = (request: BunRequest) => {
-  const sessionName = sessionNameOf(request);
-  return isIdentifierName(sessionName) ? heldSessions.get(sessionName) : undefined;
+  const sessionId = sessionIdOf(request);
+  return isIdentifierName(sessionId) ? heldSessions.get(sessionId) : undefined;
 };
 
 // Answers once every session has exited, then leaves: the answer has to go out
@@ -104,65 +105,80 @@ export const controlServeOptions = (runnerSocket: string) => ({
     [RUNNER_ROUTES.sessions]: {
       GET: () => Response.json(listSessions()),
       POST: async (request: BunRequest) => {
-        const { sessionName, folderName, path } = await readJson(request);
-        const isRequest = isIdentifierName(sessionName) && isIdentifierName(folderName) && typeof path === "string";
-        if (!isRequest) return new Response("expected plain sessionName and folderName, and a path", { status: 400 });
-        return startSession({ sessionName, folderName, path });
+        const { sessionId, name, folderName, path, env: sentEnv } = await readJson(request);
+        const env = readSessionEnv(sentEnv);
+        const isRequest = isIdentifierName(sessionId) && isSessionNameText(name) && isIdentifierName(folderName) && typeof path === "string" && env !== null;
+        if (!isRequest) return new Response("expected plain sessionId and folderName, a name, a path, and env as names to strings", { status: 400 });
+        return startSession({ sessionId, name, folderName, path, ...(env && { env }) });
       },
     },
-    [`${RUNNER_ROUTES.sessions}/:sessionName/send`]: {
+    [`${RUNNER_ROUTES.sessions}/:sessionId/send`]: {
       POST: async (request: BunRequest) => {
         const body = await readJson(request);
         const text = typeof body.text === "string" ? body.text : "";
         const images = readSentImages(body.images);
-        if (!images || (!text.trim() && images.length === 0)) {
+        // Checked as it will go in: control characters are taken out first.
+        if (!images || (!removeControlCharacters(text).trim() && images.length === 0)) {
           return new Response("expected text or images", { status: 400 });
         }
         const requestId = typeof body.requestId === "string" && body.requestId.length <= SESSION_LIMITS.maxIdTextLength ? body.requestId : undefined;
-        return sendToSession(sessionNameOf(request), text, images, requestId);
+        return sendToSession(sessionIdOf(request), text, images, requestId);
       },
     },
-    [`${RUNNER_ROUTES.sessions}/:sessionName/answer-permission`]: {
+    [`${RUNNER_ROUTES.sessions}/:sessionId/rename`]: {
+      POST: async (request: BunRequest) => {
+        const { name } = await readJson(request);
+        if (!isSessionNameText(name)) return new Response("expected a name: text without line breaks or hidden characters", { status: 400 });
+        // A session still starting is renamed once it has.
+        if (isIdentifierName(sessionIdOf(request))) await waitForStart(sessionIdOf(request));
+        const session = heldSessionOf(request);
+        if (!session) return noSuchSession(sessionIdOf(request));
+        heldSessions.set(session.summary.sessionId, { ...session, summary: { ...session.summary, name } });
+        broadcastSessions();
+        return new Response(null, { status: 204 });
+      },
+    },
+    [`${RUNNER_ROUTES.sessions}/:sessionId/answer-permission`]: {
       POST: async (request: BunRequest) => {
         const { toolUseId, isAllowed } = await readJson(request);
-        return answerPermission(sessionNameOf(request), toolUseId, isAllowed);
+        return answerPermission(sessionIdOf(request), toolUseId, isAllowed);
       },
     },
-    [`${RUNNER_ROUTES.sessions}/:sessionName/answer-questions`]: {
+    [`${RUNNER_ROUTES.sessions}/:sessionId/answer-questions`]: {
       POST: async (request: BunRequest) => {
         const { toolUseId, answers } = await readJson(request);
-        return answerQuestions(sessionNameOf(request), toolUseId, answers);
+        return answerQuestions(sessionIdOf(request), toolUseId, answers);
       },
     },
-    [`${RUNNER_ROUTES.sessions}/:sessionName/reply-level`]: {
-      POST: async (request: BunRequest) => setReplyLevel(sessionNameOf(request), (await readJson(request)).level),
+    [`${RUNNER_ROUTES.sessions}/:sessionId/reply-level`]: {
+      POST: async (request: BunRequest) => setReplyLevel(sessionIdOf(request), (await readJson(request)).level),
     },
-    [`${RUNNER_ROUTES.sessions}/:sessionName/interrupt`]: {
-      POST: (request: BunRequest) => interruptSession(sessionNameOf(request)),
+    [`${RUNNER_ROUTES.sessions}/:sessionId/interrupt`]: {
+      POST: (request: BunRequest) => interruptSession(sessionIdOf(request)),
     },
-    [`${RUNNER_ROUTES.sessions}/:sessionName/send-now`]: {
-      POST: async (request: BunRequest) => sendWaitingNow(sessionNameOf(request), (await readJson(request)).messageId),
+    [`${RUNNER_ROUTES.sessions}/:sessionId/send-now`]: {
+      POST: async (request: BunRequest) => sendWaitingNow(sessionIdOf(request), (await readJson(request)).messageId),
     },
-    [`${RUNNER_ROUTES.sessions}/:sessionName/hand-off`]: {
-      POST: (request: BunRequest) => handOffSession(sessionNameOf(request)),
+    [`${RUNNER_ROUTES.sessions}/:sessionId/hand-off`]: {
+      POST: (request: BunRequest) => handOffSession(sessionIdOf(request)),
     },
-    [`${RUNNER_ROUTES.sessions}/:sessionName/stop`]: {
+    [`${RUNNER_ROUTES.sessions}/:sessionId/stop`]: {
       POST: async (request: BunRequest) => {
         // A session still starting is stopped once it has.
-        if (isIdentifierName(sessionNameOf(request))) await waitForStart(sessionNameOf(request));
+        if (isIdentifierName(sessionIdOf(request))) await waitForStart(sessionIdOf(request));
         const session = heldSessionOf(request);
-        if (!session) return noSuchSession(sessionNameOf(request));
+        if (!session) return noSuchSession(sessionIdOf(request));
         await endSession(session);
         return new Response(null, { status: 204 });
       },
     },
-    [`${RUNNER_ROUTES.sessions}/:sessionName/ask`]: {
-      POST: async (request: BunRequest) => askForOutput(sessionNameOf(request), (await readJson(request)).kind),
+    [`${RUNNER_ROUTES.sessions}/:sessionId/ask`]: {
+      POST: async (request: BunRequest) => askForOutput(sessionIdOf(request), (await readJson(request)).kind),
     },
-    [`${RUNNER_ROUTES.sessions}/:sessionName/answer`]: {
+    [`${RUNNER_ROUTES.sessions}/:sessionId/answer`]: {
       POST: async (request: BunRequest) => {
         const { outputId, choice } = await readJson(request);
-        return answerOutput(sessionNameOf(request), outputId, choice);
+        return answerOutput(sessionIdOf(request), outputId, choice);
       },
     },
   },

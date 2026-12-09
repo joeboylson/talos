@@ -23,33 +23,33 @@ import { writeWhole } from "./write-whole";
 
 const CLEAR_COMMAND = "/clear";
 
-const setHandoff = (sessionName: string, session: HeldSession, handoff: Handoff | null, changes: Partial<HeldSession> = {}): void => {
-  const current = heldSessions.get(sessionName);
+const setHandoff = (sessionId: string, session: HeldSession, handoff: Handoff | null, changes: Partial<HeldSession> = {}): void => {
+  const current = heldSessions.get(sessionId);
   if (current?.heldId !== session.heldId) return;
   const { handoff: _shown, ...summary } = current.summary;
-  heldSessions.set(sessionName, { ...current, ...changes, handoff, summary: handoff ? { ...summary, handoff: handoff.stage } : summary });
+  heldSessions.set(sessionId, { ...current, ...changes, handoff, summary: handoff ? { ...summary, handoff: handoff.stage } : summary });
   broadcastSessions();
 };
 
 // Ends the handoff, and an ask for its note. It won't start again by itself
 // until the person's next message, so one that keeps failing isn't repeated.
-const endHandoff = (sessionName: string, session: HeldSession): void => {
+const endHandoff = (sessionId: string, session: HeldSession): void => {
   const wasWriting = session.handoff?.stage === "writing";
-  setHandoff(sessionName, session, null, { isAutoHandoffPaused: true });
-  if (wasWriting) applyLaneEvent(sessionName, { type: "person-sent" });
+  setHandoff(sessionId, session, null, { isAutoHandoffPaused: true });
+  if (wasWriting) applyLaneEvent(sessionId, { type: "person-sent" });
 };
 
-const failHandoff = (sessionName: string, session: HeldSession, why: string): void => {
-  log.warn(`runner: ${sessionName} couldn't hand off: ${why}`);
-  endHandoff(sessionName, session);
-  broadcast({ type: "notice", sessionName, message: `Couldn't hand off: ${why}` });
-  sendWhenSettled(sessionName);
+const failHandoff = (sessionId: string, session: HeldSession, why: string): void => {
+  log.warn(`runner: ${sessionId} couldn't hand off: ${why}`);
+  endHandoff(sessionId, session);
+  broadcast({ type: "notice", sessionId, message: `Couldn't hand off: ${why}` });
+  sendWhenSettled(sessionId);
 };
 
 // The person stopped the turn. Once clearing has begun it has to finish.
-export const cancelHandoff = (sessionName: string): void => {
-  const session = heldSessions.get(sessionName);
-  if (session?.handoff && session.handoff.stage !== "clearing") endHandoff(sessionName, session);
+export const cancelHandoff = (sessionId: string): void => {
+  const session = heldSessions.get(sessionId);
+  if (session?.handoff && session.handoff.stage !== "clearing") endHandoff(sessionId, session);
 };
 
 const refusalFor = (session: HeldSession): Response | null => {
@@ -66,24 +66,24 @@ const refusalFor = (session: HeldSession): Response | null => {
 const canStopTurn = (session: HeldSession): boolean =>
   !session.isTurnOver && !session.isInterrupting && session.waitingPermissions.length === 0 && session.lane.stage === "none";
 
-const startHandoff = (sessionName: string, session: HeldSession, isAutomatic: boolean): Response => {
+const startHandoff = (sessionId: string, session: HeldSession, isAutomatic: boolean): Response => {
   const refusal = refusalFor(session);
   if (refusal) return refusal;
   const isStopping = runnerState.handoffSettings.timing === "mid-task" && canStopTurn(session) && writeLine(session, interruptLine(crypto.randomUUID()));
-  log.event(`runner: ${sessionName} will hand off${isAutomatic ? " by itself" : ""}`);
-  setHandoff(sessionName, session, { stage: "wanted", isAutomatic, sinceMs: steadyNow() }, isStopping ? { isInterrupting: true } : {});
-  sendWhenSettled(sessionName);
+  log.event(`runner: ${sessionId} will hand off${isAutomatic ? " by itself" : ""}`);
+  setHandoff(sessionId, session, { stage: "wanted", isAutomatic, sinceMs: steadyNow() }, isStopping ? { isInterrupting: true } : {});
+  sendWhenSettled(sessionId);
   return new Response(null, { status: 204 });
 };
 
-export const handOffSession = (sessionName: string): Response => {
-  const session = heldSessions.get(sessionName);
-  return session ? startHandoff(sessionName, session, false) : noSuchSession(sessionName);
+export const handOffSession = (sessionId: string): Response => {
+  const session = heldSessions.get(sessionId);
+  return session ? startHandoff(sessionId, session, false) : noSuchSession(sessionId);
 };
 
 // Each session's newest notes are kept, for a person to look back at.
-const saveNote = (sessionName: string, note: string): string => {
-  const folder = join(paths().handoffs, sessionName);
+const saveNote = (sessionId: string, note: string): string => {
+  const folder = join(paths().handoffs, sessionId);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const file = join(folder, `${new Date().toISOString().replace(/[:.]/g, "-")}.md`);
   writeWhole(file, `${note.trim()}\n`);
@@ -92,113 +92,123 @@ const saveNote = (sessionName: string, note: string): string => {
   return file;
 };
 
-const clearConversation = (sessionName: string, session: HeldSession, fields: Record<string, unknown>): void => {
-  const input = handoffInput();
-  if (!input) return failHandoff(sessionName, session, "sessions here don't hand off");
-  let notePath: string;
+// A session's notes go when it ends: its id is never used again, so they'd
+// pile up. One being written can't land after: it's saved only while held.
+export const removeNotes = (sessionId: string): void => {
   try {
-    notePath = saveNote(sessionName, input.noteOf(fields));
+    rmSync(join(paths().handoffs, sessionId), { recursive: true, force: true });
   } catch (error) {
-    log.warn(`runner: couldn't save ${sessionName}'s handoff note: ${error}`);
-    return failHandoff(sessionName, session, "its note couldn't be saved, so nothing was cleared");
+    log.warn(`runner: couldn't remove ${sessionId}'s handoff notes: ${error}`);
   }
-  setHandoff(sessionName, session, { stage: "clearing", isAutomatic: session.handoff?.isAutomatic ?? false, sinceMs: steadyNow(), notePath, fields });
-  applyLaneEvent(sessionName, { type: "settled" });
-  const current = heldSessions.get(sessionName);
-  if (current && !writeTurn(sessionName, current, CLEAR_COMMAND, [], false)) failHandoff(sessionName, current, "it's ending");
 };
 
-const pickUp = (sessionName: string, session: HeldSession, { notePath = "", fields = {} }: Handoff): void => {
+const clearConversation = (sessionId: string, session: HeldSession, fields: Record<string, unknown>): void => {
   const input = handoffInput();
-  setHandoff(sessionName, session, null);
-  const current = heldSessions.get(sessionName);
+  if (!input) return failHandoff(sessionId, session, "sessions here don't hand off");
+  let notePath: string;
+  try {
+    notePath = saveNote(sessionId, input.noteOf(fields));
+  } catch (error) {
+    log.warn(`runner: couldn't save ${sessionId}'s handoff note: ${error}`);
+    return failHandoff(sessionId, session, "its note couldn't be saved, so nothing was cleared");
+  }
+  setHandoff(sessionId, session, { stage: "clearing", isAutomatic: session.handoff?.isAutomatic ?? false, sinceMs: steadyNow(), notePath, fields });
+  applyLaneEvent(sessionId, { type: "settled" });
+  const current = heldSessions.get(sessionId);
+  if (current && !writeTurn(sessionId, current, CLEAR_COMMAND, [], false)) failHandoff(sessionId, current, "it's ending");
+};
+
+const pickUp = (sessionId: string, session: HeldSession, { notePath = "", fields = {} }: Handoff): void => {
+  const input = handoffInput();
+  setHandoff(sessionId, session, null);
+  const current = heldSessions.get(sessionId);
   if (!input || !current) return;
-  log.event(`runner: ${sessionName} handed off, with its note at ${notePath}`);
+  log.event(`runner: ${sessionId} handed off, with its note at ${notePath}`);
   // What the person sent meanwhile comes before carrying on.
   const text = input.resumeText(fields, notePath, current.queuedMessages.length > 0);
-  if (!writeTurn(sessionName, current, text, [], false)) log.warn(`runner: ${sessionName} ended before it could pick up`);
+  if (!writeTurn(sessionId, current, text, [], false)) log.warn(`runner: ${sessionId} ended before it could pick up`);
 };
 
 // Moves a handoff on, now that the turn is over. False when what's normally
 // next should go in instead.
-export const stepHandoff = (sessionName: string, session: HeldSession): boolean => {
+export const stepHandoff = (sessionId: string, session: HeldSession): boolean => {
   const { handoff, lane } = session;
   if (!handoff) return false;
   if (handoff.stage === "wanted") {
     const isWaitingOnPerson = session.heldAnswers.length > 0 || session.summary.openOutputs.length > 0;
     const input = handoffInput();
     if (!input || isWaitingOnPerson || lane.stage === "queued" || lane.stage === "asking") return false;
-    setHandoff(sessionName, session, { ...handoff, stage: "writing", sinceMs: steadyNow() });
-    if (lane.stage === "answered") applyLaneEvent(sessionName, { type: "settled" });
-    if (heldSessions.get(sessionName)?.lane.stage === "none") applyLaneEvent(sessionName, { type: "ask", kind: input.kind });
+    setHandoff(sessionId, session, { ...handoff, stage: "writing", sinceMs: steadyNow() });
+    if (lane.stage === "answered") applyLaneEvent(sessionId, { type: "settled" });
+    if (heldSessions.get(sessionId)?.lane.stage === "none") applyLaneEvent(sessionId, { type: "ask", kind: input.kind });
     return true;
   }
   if (handoff.stage === "writing") {
-    if (lane.stage === "queued") applyLaneEvent(sessionName, { type: "settled" });
-    else if (lane.stage === "answered" && handoff.fields) clearConversation(sessionName, session, handoff.fields);
-    else if (lane.stage === "answered") failHandoff(sessionName, session, "it wrote no note, so nothing was cleared");
+    if (lane.stage === "queued") applyLaneEvent(sessionId, { type: "settled" });
+    else if (lane.stage === "answered" && handoff.fields) clearConversation(sessionId, session, handoff.fields);
+    else if (lane.stage === "answered") failHandoff(sessionId, session, "it wrote no note, so nothing was cleared");
     // "none" is between its last ask ending and this one; "asking" ended its
     // turn without a note, and may still give one until the ask runs out.
     return true;
   }
-  if (handoff.hasReset) pickUp(sessionName, session, handoff);
+  if (handoff.hasReset) pickUp(sessionId, session, handoff);
   return true;
 };
 
 // Its note, from the asked-for turn. The last one it gives stands.
-export const takeNote = (sessionName: string, fields: Record<string, unknown>): void => {
-  const session = heldSessions.get(sessionName);
-  if (session?.handoff?.stage === "writing") updateHeldSession(sessionName, session.heldId, { handoff: { ...session.handoff, fields } });
+export const takeNote = (sessionId: string, fields: Record<string, unknown>): void => {
+  const session = heldSessions.get(sessionId);
+  if (session?.handoff?.stage === "writing") updateHeldSession(sessionId, session.heldId, { handoff: { ...session.handoff, fields } });
 };
 
 // A turn that fails while it writes the note (a usage limit) won't give one.
-export const noteTurnFailed = (sessionName: string): void => {
-  const session = heldSessions.get(sessionName);
+export const noteTurnFailed = (sessionId: string): void => {
+  const session = heldSessions.get(sessionId);
   const isFailed = session?.handoff?.stage === "writing" && session.lane.stage === "asking" && !session.handoff.fields;
-  if (isFailed) failHandoff(sessionName, session, "it stopped with an error, so nothing was cleared");
+  if (isFailed) failHandoff(sessionId, session, "it stopped with an error, so nothing was cleared");
 };
 
 // The conversation was cleared, by a handoff or by the person.
-export const noteReset = (sessionName: string): void => {
-  const session = heldSessions.get(sessionName);
+export const noteReset = (sessionId: string): void => {
+  const session = heldSessions.get(sessionId);
   if (!session) return;
   const handoff = session.handoff?.stage === "clearing" ? { ...session.handoff, hasReset: true } : session.handoff;
-  updateHeldSession(sessionName, session.heldId, { handoff, freshTokens: null, hasConversation: false });
+  updateHeldSession(sessionId, session.heldId, { handoff, freshTokens: null, hasConversation: false });
 };
 
 export const checkHandoffs = (): void =>
-  [...heldSessions.entries()].forEach(([sessionName, session]) => {
+  [...heldSessions.entries()].forEach(([sessionId, session]) => {
     const waitedMs = session.handoff ? steadyNow() - session.handoff.sinceMs : 0;
-    if (session.handoff?.stage === "writing" && waitedMs > SESSION_LIMITS.handoffNoteTimeoutMs) failHandoff(sessionName, session, "its note took too long, so nothing was cleared");
+    if (session.handoff?.stage === "writing" && waitedMs > SESSION_LIMITS.handoffNoteTimeoutMs) failHandoff(sessionId, session, "its note took too long, so nothing was cleared");
     if (session.handoff?.stage === "clearing" && !session.handoff.hasReset && waitedMs > SESSION_LIMITS.handoffClearTimeoutMs) {
-      failHandoff(sessionName, session, `it didn't say it was cleared. Its note is at ${session.handoff.notePath}`);
+      failHandoff(sessionId, session, `it didn't say it was cleared. Its note is at ${session.handoff.notePath}`);
     }
   });
 
 // Asks how full the conversation is. It costs no turn. isSoon: during a turn,
 // no more than every few seconds.
-export const askContextUse = (sessionName: string, isSoon = false): void => {
-  const session = heldSessions.get(sessionName);
+export const askContextUse = (sessionId: string, isSoon = false): void => {
+  const session = heldSessions.get(sessionId);
   if (!session || (isSoon && steadyNow() - session.contextAskedAtMs < SESSION_LIMITS.contextCheckMs)) return;
-  updateHeldSession(sessionName, session.heldId, { contextAskedAtMs: steadyNow() });
+  updateHeldSession(sessionId, session.heldId, { contextAskedAtMs: steadyNow() });
   writeLine(session, contextUsageLine(crypto.randomUUID()));
 };
 
-export const takeContextUse = (sessionName: string, context: ContextUse): void => {
-  const session = heldSessions.get(sessionName);
+export const takeContextUse = (sessionId: string, context: ContextUse): void => {
+  const session = heldSessions.get(sessionId);
   if (!session) return;
   const freshTokens = session.freshTokens ?? context.usedTokens;
   const { context: shown } = session.summary;
   const isSame = shown?.usedTokens === context.usedTokens && shown.maxTokens === context.maxTokens;
-  updateHeldSession(sessionName, session.heldId, { freshTokens, ...(!isSame && { summary: { ...session.summary, context } }) });
+  updateHeldSession(sessionId, session.heldId, { freshTokens, ...(!isSame && { summary: { ...session.summary, context } }) });
   if (!isSame) broadcastSessions();
-  const current = heldSessions.get(sessionName);
+  const current = heldSessions.get(sessionId);
   const isDue = current && !current.isAutoHandoffPaused && isHandoffDue(context, freshTokens, runnerState.handoffSettings);
   if (!current || !isDue || refusalFor(current)) return;
   // A turn that can't be stopped yet is tried again at the next reading.
   // Wanted now, it would wait for the turn's end instead.
   const hasToWait = runnerState.handoffSettings.timing === "mid-task" && !current.isTurnOver && !canStopTurn(current);
-  if (!hasToWait) startHandoff(sessionName, current, true);
+  if (!hasToWait) startHandoff(sessionId, current, true);
 };
 
 export const loadHandoffSettings = (): void => {
@@ -221,8 +231,8 @@ export const setHandoffSettings = (value: unknown): Response => {
   runnerState.handoffSettings = settings;
   // Turned off: one that hasn't begun its note was only the old settings' doing.
   if (!settings.isAuto) {
-    heldSessions.forEach((session, sessionName) => {
-      if (session.handoff?.stage === "wanted" && session.handoff.isAutomatic) setHandoff(sessionName, session, null);
+    heldSessions.forEach((session, sessionId) => {
+      if (session.handoff?.stage === "wanted" && session.handoff.isAutomatic) setHandoff(sessionId, session, null);
     });
   }
   broadcastSessions();

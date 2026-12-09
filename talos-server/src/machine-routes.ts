@@ -4,8 +4,10 @@ import type { Connections } from "./connections";
 import { parseMachineKey } from "./machine-keys";
 import type { MachineRecord, MachinesTable } from "./machines-table";
 import type { RequestChecks } from "./request-checks";
-import type { SessionPerson } from "./session";
+import type { Person as SessionPerson } from "./talos-sign-in";
+import { SERVER_LIMITS } from "./limits";
 import { hashSecret, isSameSecret } from "./utils/crypto";
+import { allowAttempt, forgetQuietKeys } from "./utils/rate-limit";
 import { readJsonBody, readStringField, textResponse } from "./utils/request";
 
 // A new name for a machine: cleaned up like any name, and unique among the
@@ -15,23 +17,41 @@ export const chooseMachineName = (typedName: string, ownMachines: MachineRecord[
   return pickUniqueName(toIdentifierName(typedName), otherNames);
 };
 
+export const TOO_MANY_KEY_FAILURES = "Too many unknown machine keys; wait a few minutes";
+
 export const createMachineRoutes = (
   machinesTable: MachinesTable,
   checks: RequestChecks,
   connections: Connections,
   log: Logger,
 ) => {
-  const findMachineForRequest = async (request: Request): Promise<MachineRecord | null> => {
+  const findKeyedMachine = async (request: Request): Promise<MachineRecord | null> => {
     const machineKey = parseMachineKey(request.headers.get("authorization"));
     if (!machineKey) return null;
-    const machine = await machinesTable.findMachine(machineKey.machineId);
+    const machine = await machinesTable.findMachine(machineKey.deviceId);
     if (!machine) return null;
     return isSameSecret(hashSecret(machineKey.secret), machine.keyHash) ? machine : null;
   };
 
+  // Each key check reads the table, so an address that keeps sending unknown
+  // keys is turned away before the read.
+  const failedTimesByAddress = new Map<string, number[]>();
+  const keyFailures = SERVER_LIMITS.machineKeyFailures;
+  const findMachineForRequest = async (request: Request, clientAddress: string): Promise<MachineRecord | null | "too-many-failures"> => {
+    forgetQuietKeys(failedTimesByAddress, Date.now(), keyFailures.windowMs);
+    const isUnderLimit = allowAttempt(failedTimesByAddress.get(clientAddress) ?? [], Date.now(), keyFailures).isAllowed;
+    if (!isUnderLimit) return "too-many-failures";
+    const machine = await findKeyedMachine(request);
+    if (machine) return machine;
+    // Read again after the await, so failures at the same time all count.
+    failedTimesByAddress.set(clientAddress, allowAttempt(failedTimesByAddress.get(clientAddress) ?? [], Date.now(), keyFailures).timesMs);
+    return null;
+  };
+
   // talos calls this before connecting, so a removed machine knows to pair again.
-  const check = async (request: Request): Promise<Response> => {
-    const machine = await findMachineForRequest(request);
+  const check = async (request: Request, clientAddress: string): Promise<Response> => {
+    const machine = await findMachineForRequest(request, clientAddress);
+    if (machine === "too-many-failures") return textResponse(TOO_MANY_KEY_FAILURES, 429);
     if (!machine) {
       log.event("a machine checked a key the server doesn't know (removed, or the emulator restarted); it will pair again");
       return textResponse("Unknown machine key", 401);
@@ -77,9 +97,11 @@ export const createMachineRoutes = (
     if ("response" in renameRequest) return renameRequest.response;
     const { person, machine, typedName } = renameRequest;
 
-    const ownMachines = (await machinesTable.listMachines()).filter((candidate) => candidate.ownerPersonId === person.personId);
+    if (typedName.length > SERVER_LIMITS.maxMachineNameLength) return textResponse("That name is too long", 400);
+    const ownMachines = await machinesTable.listOwnMachines(person.personId);
     const machineName = chooseMachineName(typedName, ownMachines, machine.machineId);
-    await machinesTable.saveMachine({ ...machine, machineName });
+    const isRenamed = await machinesTable.renameMachine(machine.machineId, machineName);
+    if (!isRenamed) return textResponse("No such machine", 404);
     connections.renameConnectedMachine(machine.machineId, machineName);
     log.event(`${person.displayName} renamed "${machine.machineName}" to "${machineName}"`);
     await connections.sendMachineListToPages(person.personId);

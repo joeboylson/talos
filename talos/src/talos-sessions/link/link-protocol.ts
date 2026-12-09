@@ -9,7 +9,7 @@ export const LINK_ROUTES = { checkIn: "/check-in", heartbeat: "/heartbeat", tool
 // unsets it, and swaps it for the secret it sends on every request after.
 export const LINK_ENV_KEYS = { socket: "TALOS_LINK_SOCKET", token: "TALOS_LINK_TOKEN" } as const;
 
-export type CheckIn = { token: string; sessionId: string; version: string; snapshot: string };
+type CheckIn = { token: string; sessionId: string; version: string; snapshot: string };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isShortText = (value: unknown): value is string =>
@@ -28,11 +28,11 @@ export type CheckInAnswer = { secret: string; tools: OfferedTool[] };
 
 // A call to one of talos's tools, for the runner to check. agentId marks a
 // sub-agent's call. The answer is the reply the session reads, or why not.
-export type ToolCallAsk = { tool: string; toolUseId: string; isSubagent: boolean; input: unknown };
+type ToolCallAsk = { tool: string; toolUseId: string; isSubagent: boolean; input: unknown };
 export type ToolCallAnswer = { result: string } | { deny: string };
 // Any other tool call the session's own turn makes: deny says it may not run
 // now (an asked-for turn allows only its tool), and why.
-export type ToolCheckAsk = { tool: string; isSubagent: boolean };
+type ToolCheckAsk = { tool: string; isSubagent: boolean };
 export type ToolCheckAnswer = { deny?: string };
 // A message going in: context is what the session is told beside it, which the
 // person never sees.

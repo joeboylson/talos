@@ -53,7 +53,7 @@ export const addFolderAt = async (absolutePath: string, flags: Flags, note?: str
 };
 
 export const sessionsStartedIn = (folderPath: string, sessions: readonly SessionSummary[]): string[] =>
-  sessions.filter(({ path }) => subfolderPathWithin(folderPath, path) !== null).map(({ sessionName }) => sessionName);
+  sessions.filter(({ path }) => subfolderPathWithin(folderPath, path) !== null).map(({ sessionId }) => sessionId);
 
 // What removing a folder leaves running. A list that can't be read is never
 // taken to mean there are none.

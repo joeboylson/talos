@@ -45,6 +45,17 @@ const saveDraft = (draftKey: string, text: string): void => {
     // Not kept; see readDraft.
   }
 };
+// All of them on sign-out, so the next person on this browser doesn't see
+// them; otherwise those of sessions that ended.
+export const clearDrafts = (isKept: (draftKey: string) => boolean = () => false): void => {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
+    const draftKeys = keys.filter((key): key is string => key?.startsWith(DRAFT_PREFIX) ?? false);
+    draftKeys.filter((key) => !isKept(key.slice(DRAFT_PREFIX.length))).forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // Nothing was kept; see readDraft.
+  }
+};
 
 // The box for a new message. Images come from the attach button or from
 // pasting.
@@ -52,6 +63,12 @@ export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend,
   const [typedText, setTypedText] = useState(() => readDraft(draftKey));
   useEffect(() => saveDraft(draftKey, typedText), [draftKey, typedText]);
   const [images, setImages] = useState<PreparedImage[]>([]);
+  // Each preview holds its image in the browser until it's freed.
+  const shownImages = useRef(images);
+  useEffect(() => {
+    shownImages.current = images;
+  }, [images]);
+  useEffect(() => () => shownImages.current.forEach(({ previewUrl }) => URL.revokeObjectURL(previewUrl)), []);
 
   useEffect(() => {
     if (!returned) return;

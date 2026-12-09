@@ -1,0 +1,24 @@
+{
+  "accounts": [
+    { "name": "home", "token": "dummy-login-home" },
+    { "name": "studio", "token": "dummy-login-studio" }
+  ],
+  "rules": { "kind": "switch", "order": ["home", "studio"], "moveAt": { "five-hour": 90, "weekly": 95 }, "onLimit": "move", "moveBack": true },
+  "windowMinutes": { "five-hour": 300, "weekly": 10080 },
+  "start": {
+    "home": { "five-hour": { "percent": 70, "resetsInMinutes": 100 }, "weekly": { "percent": 40, "resetsInMinutes": 4000 } },
+    "studio": { "five-hour": { "percent": 10, "resetsInMinutes": 250 }, "weekly": { "percent": 20, "resetsInMinutes": 6000 } }
+  },
+  "minutesPerJob": 20,
+  "jobCost": { "five-hour": 6, "weekly": 1 },
+  "chapters": [
+    "1. The Harbour",
+    "2. The Lighthouse Keeper",
+    "3. Fog",
+    "4. A Letter from Brest",
+    "5. The Storm",
+    "6. Salvage",
+    "7. The Inquest",
+    "8. Spring Tide"
+  ]
+}

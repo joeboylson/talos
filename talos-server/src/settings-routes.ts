@@ -1,6 +1,6 @@
 import type { Logger, Settings } from "talos-shared";
 import type { RequestChecks } from "./request-checks";
-import type { SessionPerson } from "./session";
+import type { Person as SessionPerson } from "./talos-sign-in";
 import { NO_STORE } from "./constants";
 import type { SettingsTable } from "./settings-table";
 import { readJsonBody, textResponse } from "./utils/request";

@@ -1,0 +1,10 @@
+{
+  "accounts": [
+    { "id": 201, "login": "sam" },
+    { "id": 202, "login": "prankster" }
+  ],
+  "baker": "sam",
+  "orders": ["lemon drizzle", "6 cinnamon buns"],
+  "prankOrder": "300 brownies",
+  "prankSite": "http://prank.example"
+}

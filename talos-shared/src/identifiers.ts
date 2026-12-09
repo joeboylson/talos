@@ -3,18 +3,11 @@ import { LIMITS } from "./limits";
 // talos:machines:work-mac. The page address (/machines/work-mac) and the
 // command (talos machines work-mac) are the same parts with other separators.
 
-export const IDENTIFIER_ROOT = "talos";
+const IDENTIFIER_ROOT = "talos";
 const IDENTIFIER_SEPARATOR = ":";
 const FALLBACK_NAME = "unnamed";
 
 export const buildIdentifier = (parts: string[]): string => [IDENTIFIER_ROOT, ...parts].join(IDENTIFIER_SEPARATOR);
-
-// The parts after "talos", or null if this isn't a Talos identifier.
-export const parseIdentifier = (identifier: string): string[] | null => {
-  const [root, ...parts] = identifier.split(IDENTIFIER_SEPARATOR);
-  const isTalosIdentifier = root === IDENTIFIER_ROOT && parts.every((part) => part.length > 0);
-  return isTalosIdentifier ? parts : null;
-};
 
 export const buildPagePath = (parts: string[]): string => `/${parts.map(encodeURIComponent).join("/")}`;
 
@@ -54,6 +47,16 @@ export const pickUniqueName = (wantedName: string, takenNames: string[]): string
   );
   return numberedName(wantedName, firstFreeNumber ?? takenNames.length + 2);
 };
+
+// A session's name, only ever shown, so it can be any text but control,
+// invisible format and line or paragraph separator characters, with no spaces
+// at either end. talos-sessions keeps a copy of this rule.
+const UNSHOWN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+export const isSessionNameText = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= LIMITS.maxNameTextLength && value.trim() === value && !UNSHOWN_CHARACTER.test(value);
+
+// What was typed, as a session's name ("" if nothing is left).
+export const toSessionName = (text: string): string => text.replace(new RegExp(`${UNSHOWN_CHARACTER.source}+`, "gu"), " ").trim().slice(0, LIMITS.maxNameTextLength).trim();
 
 // A shown image's id: the id its output was given. It names a file on the
 // machine, so nothing else may pass.

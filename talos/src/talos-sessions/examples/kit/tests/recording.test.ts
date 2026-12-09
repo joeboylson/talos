@@ -5,7 +5,7 @@ import type { ExampleView } from "../view";
 const ID = "0f4c6a52-1b2d-4e8f-9a3b-5c6d7e8f9a0b";
 const sessions: RecordedLine = recordEvent({
   type: "sessions",
-  sessions: [{ sessionName: "example", folderName: "work", path: "/work", state: "idle", asks: {}, openOutputs: [{ id: ID, kind: "question", fields: { file: "/tmp/run/work/a.txt" }, atMs: 1795200000000 }] }],
+  sessions: [{ sessionId: "example", name: "example", folderName: "work", path: "/work", state: "idle", asks: {}, openOutputs: [{ id: ID, kind: "question", fields: { file: "/tmp/run/work/a.txt" }, atMs: 1795200000000 }] }],
 });
 
 describe("recordings", () => {

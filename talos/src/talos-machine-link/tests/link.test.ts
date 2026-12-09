@@ -134,6 +134,25 @@ describe("staying connected", () => {
     expect(changes).toContainEqual(expect.objectContaining({ isConnected: false, closeCode: null, reason: "heard nothing from the hub" }));
   });
 
+  test("once it gives up on a silent hub, it isn't connected and sends nothing", async () => {
+    const hub = startHub();
+    cleanups.push(hub.stop);
+    // Sees the link at the moment it closes the socket, before the close is done.
+    const seenAtClose: { isConnected: boolean; isSent: boolean }[] = [];
+    const RealWebSocket = globalThis.WebSocket;
+    let link: HubLink | undefined;
+    globalThis.WebSocket = class extends RealWebSocket {
+      close(code?: number, reason?: string) {
+        if (link) seenAtClose.push({ isConnected: link.isConnected(), isSent: link.send({ type: "hello" }) });
+        super.close(code, reason);
+      }
+    };
+    cleanups.push(() => void (globalThis.WebSocket = RealWebSocket));
+    link = linkTo(hub.url, { limits: { silentAfterMs: 100 } }).link;
+    await until(() => seenAtClose.length >= 1);
+    expect(seenAtClose[0]).toEqual({ isConnected: false, isSent: false });
+  });
+
   test("a connection that never opens is given up on", async () => {
     // Takes the connection but never answers it.
     const mute = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => {} } });

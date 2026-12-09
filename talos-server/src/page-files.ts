@@ -7,7 +7,7 @@ import { PAGE_ASSETS_ROUTE } from "./constants";
 // The page, built once when the server starts, so the server can send each
 // file itself, with its own security headers. (Bun's built-in page serving
 // can't add headers.) Development keeps Bun's own serving, for live reload.
-export type PageFiles = { pageHtml: Blob; assetsByPath: Map<string, Blob> };
+type PageFiles = { pageHtml: Blob; assetsByPath: Map<string, Blob> };
 
 // Keeps fonts as files: Bun writes them into the styles, where the security
 // header blocks them. Browsers keep files for good, so a font's name has its hash.

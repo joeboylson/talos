@@ -13,20 +13,21 @@ export type Command =
   | { name: "folders-files"; nameOrPath: string; isOn: boolean }
   | { name: "sessions-list" }
   | { name: "sessions-start"; folder: string }
-  | { name: "sessions-send"; sessionName: string; text: string | null }
+  | { name: "sessions-send"; sessionId: string; text: string | null }
   // No session name: choose one of those running.
-  | { name: "sessions-attach"; sessionName: string | null }
-  | { name: "sessions-open"; sessionName: string }
-  | { name: "sessions-stop"; sessionName: string }
-  | { name: "sessions-handoff"; sessionName: string }
+  | { name: "sessions-attach"; sessionId: string | null }
+  | { name: "sessions-open"; sessionId: string }
+  | { name: "sessions-stop"; sessionId: string }
+  | { name: "sessions-rename"; sessionId: string; newName: string }
+  | { name: "sessions-handoff"; sessionId: string }
   // When every session on this machine hands off.
   | { name: "sessions-handoff-settings" }
-  | { name: "sessions-loop-start"; sessionName: string; message: string }
-  | { name: "sessions-loop-show"; sessionName: string }
+  | { name: "sessions-loop-start"; sessionId: string; message: string }
+  | { name: "sessions-loop-show"; sessionId: string }
   // No message: keep the loop's own.
-  | { name: "sessions-loop-edit"; sessionName: string; message: string | null }
-  | { name: "sessions-loop-restart"; sessionName: string }
-  | { name: "sessions-loop-stop"; sessionName: string }
+  | { name: "sessions-loop-edit"; sessionId: string; message: string | null }
+  | { name: "sessions-loop-restart"; sessionId: string }
+  | { name: "sessions-loop-stop"; sessionId: string }
   | { name: "runner-stop" }
   | { name: "service-install" }
   | { name: "service-uninstall" }
@@ -90,6 +91,7 @@ const HELP_GROUPS: readonly HelpGroup[] = [
       ["talos sessions [<session>] attach", "follow its conversation and type to it (Enter sends, Ctrl+J: new line, Tab: send a waiting message now, Ctrl+P: commands, like its loop; Ctrl-D leaves it running); with no session, choose one"],
       ["talos sessions <session> open", "open it on the page"],
       ["talos sessions <session> stop", "end a session"],
+      ['talos sessions <session> rename "<name>"', "give it a new name (any text); its id never changes"],
       ["talos sessions <session> handoff", "have it write a note, clear its conversation and pick up from the note"],
       ["talos handoff [--auto on|off] [--warn <percent>] [--at <percent>] [--timing after-task|mid-task] [--json]", "show or change when sessions hand off: whether by themselves, how full a conversation is at the warning and at the handoff, and whether a task is stopped for it"],
       ['talos sessions <session> loop "<text>"|-f <file> --cron "<schedule>" --runs <n>|--until <date>', "send it a message (or a file, read each run) on a schedule, until a limit (999 runs or 7 days at most)"],
@@ -151,39 +153,40 @@ const parseFoldersCommand = (args: string[], typed: string): Command => {
 };
 
 // `sessions start [<folder>]` starts one, here if no folder is named;
-// otherwise the first word names a
-// session and the second says what to do with it. A message to send is the
-// rest of the words, or, with none, what's piped in.
-const SESSION_ACTIONS = ["attach", "open", "stop", "handoff"] as const;
+// otherwise the first word is a session (its id or its name) and the second
+// says what to do with it. A message to send, or a new name, is the rest of
+// the words; with no message, what's piped in.
+const SESSION_ACTIONS = ["attach", "open", "stop", "rename", "handoff"] as const;
 const parseSessionsCommand = (args: string[], typed: string): Command => {
   const [first, action, ...rest] = args;
   if (first === undefined) return { name: "sessions-list" };
   if (first === "start" && action === undefined) return { name: "sessions-start", folder: "." };
-  if (first === "attach" && action === undefined) return { name: "sessions-attach", sessionName: null };
-  if (first === "start" && action && rest.length === 0 && !SESSION_ACTIONS.some((known) => known === action) && action !== "send") {
+  if (first === "attach" && action === undefined) return { name: "sessions-attach", sessionId: null };
+  if (first === "start" && action && rest.length === 0 && !SESSION_ACTIONS.some((known) => known === action) && action !== "send" && action !== "loop") {
     return { name: "sessions-start", folder: action };
   }
-  if (action === "send") return { name: "sessions-send", sessionName: first, text: rest.length > 0 ? rest.join(" ") : null };
+  if (action === "send") return { name: "sessions-send", sessionId: first, text: rest.length > 0 ? rest.join(" ") : null };
   if (action === "loop") return parseLoopCommand(first, rest, typed);
+  if (action === "rename") return rest.length > 0 ? { name: "sessions-rename", sessionId: first, newName: rest.join(" ") } : { name: "unknown", typed };
   if (rest.length > 0) return { name: "unknown", typed };
-  if (action === "attach") return { name: "sessions-attach", sessionName: first };
-  if (action === "open") return { name: "sessions-open", sessionName: first };
-  if (action === "stop") return { name: "sessions-stop", sessionName: first };
-  if (action === "handoff") return { name: "sessions-handoff", sessionName: first };
+  if (action === "attach") return { name: "sessions-attach", sessionId: first };
+  if (action === "open") return { name: "sessions-open", sessionId: first };
+  if (action === "stop") return { name: "sessions-stop", sessionId: first };
+  if (action === "handoff") return { name: "sessions-handoff", sessionId: first };
   return { name: "unknown", typed };
 };
 
 // `loop` alone shows it; `edit`, `restart` and `stop` act on it; any other
 // words are a new loop's message.
-const parseLoopCommand = (sessionName: string, rest: string[], typed: string): Command => {
+const parseLoopCommand = (sessionId: string, rest: string[], typed: string): Command => {
   const [loopAction, ...words] = rest;
   const text = words.length > 0 ? words.join(" ") : null;
-  if (loopAction === undefined) return { name: "sessions-loop-show", sessionName };
-  if (loopAction === "edit") return { name: "sessions-loop-edit", sessionName, message: text };
+  if (loopAction === undefined) return { name: "sessions-loop-show", sessionId };
+  if (loopAction === "edit") return { name: "sessions-loop-edit", sessionId, message: text };
   if (loopAction === "restart" || loopAction === "stop") {
-    return text === null ? { name: loopAction === "stop" ? "sessions-loop-stop" : "sessions-loop-restart", sessionName } : { name: "unknown", typed };
+    return text === null ? { name: loopAction === "stop" ? "sessions-loop-stop" : "sessions-loop-restart", sessionId } : { name: "unknown", typed };
   }
-  return { name: "sessions-loop-start", sessionName, message: rest.join(" ") };
+  return { name: "sessions-loop-start", sessionId, message: rest.join(" ") };
 };
 
 const WHOLE_COMMANDS: Record<string, Command> = {

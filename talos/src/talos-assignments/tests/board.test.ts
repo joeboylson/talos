@@ -158,6 +158,15 @@ describe("reports", () => {
     expect(notes.map((note) => note.text)).toEqual([`finding from t1 (${id}): crust is hard, use a bread knife`]);
   });
 
+  test("a report is looked at once: a second accept, or accepting a rejected one, is refused", () => {
+    const { board, id } = started(ok(addTask(building(), { id: "t2", title: "Slice bread", description: "Thin" })));
+    const reported = ok(reportAssignment(board, id, reportFor(board, id, { output: [{ type: { text: "summary" }, valueString: "Baked it" }, { type: { text: "check" }, valueString: "pass: it rose" }, { type: { text: "finding" }, valueString: "t2: crust is hard" }] })));
+    expect(refusal(acceptReport(ok(acceptReport(reported, id)), id))).toBe("wrong-status");
+    const rejected = ok(rejectReport(reported, id, "it didn't rise"));
+    expect(refusal(acceptReport(rejected, id))).toBe("wrong-status");
+    expect(rejected.notes.filter((note) => note.task === "t2")).toEqual([]);
+  });
+
   test("a finished report can't be sent again, even to fix it", () => {
     const { board, id } = started();
     const reported = ok(reportAssignment(board, id, reportFor(board, id)));
@@ -192,6 +201,14 @@ describe("reports", () => {
     expect(refusal(reportAssignment(board, id, reportFor(board, id)))).toBe("bad-report");
     const decided = reportFor(board, id, { output: [{ type: { text: "summary" }, valueString: "Checked" }, { type: { text: "decision" }, valueString: "send-back:building" }] });
     expect(ok(reportAssignment(board, id, decided)).assignments[0]!.fhir.status).toBe("completed");
+  });
+
+  test("a review can't send a task back to a step that isn't there", () => {
+    const { board, id } = started(ok(moveTask(building(), "t1", "reviewing", { isConfirmed: false })));
+    const typo = reportFor(board, id, { output: [{ type: { text: "summary" }, valueString: "Checked" }, { type: { text: "decision" }, valueString: "send-back:bulding" }] });
+    const refused = reportAssignment(board, id, typo);
+    expect(refusal(refused)).toBe("bad-report");
+    expect("refused" in refused && refused.refused.reason).toContain("bulding, and there's no such step");
   });
 
   test("the report format names every rule a report is held to", () => {

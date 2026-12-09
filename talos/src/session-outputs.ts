@@ -202,7 +202,7 @@ export const readHandoff = (toolInput: unknown): { note: string; next: "continue
 };
 
 const HANDOFF_TOOL_NAME = "save_handoff";
-export const HANDOFF_KIND: OutputKind = {
+const HANDOFF_KIND: OutputKind = {
   kind: "handoff",
   toolName: HANDOFF_TOOL_NAME,
   description:

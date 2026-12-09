@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
-import { addVisit, firstPick, nextPick, parseVisited } from "@/recent-sessions";
+import { addVisit, firstPick, nextPick, parseVisited, stillListed } from "@/recent-sessions";
 
-const fix = { machineName: "atlas", sessionName: "fix" };
-const docs = { machineName: "atlas", sessionName: "docs" };
-const web = { machineName: "spark", sessionName: "web" };
+const fix = { machineName: "atlas", sessionId: "fix" };
+const docs = { machineName: "atlas", sessionId: "docs" };
+const web = { machineName: "spark", sessionId: "web" };
 
 test("an opened session goes to the top, once", () => {
   expect(addVisit([fix, docs], docs)).toEqual([docs, fix]);
   expect(addVisit([fix], web)).toEqual([web, fix]);
-  expect(addVisit(Array.from({ length: 8 }, (_, index) => ({ machineName: "m", sessionName: `s${index}` })), fix)).toHaveLength(8);
+  expect(addVisit(Array.from({ length: 8 }, (_, index) => ({ machineName: "m", sessionId: `s${index}` })), fix)).toHaveLength(8);
 });
 
 test("only a stored list of sessions is read back", () => {
@@ -23,4 +23,9 @@ test("the pick starts on the session before the open one, and goes round", () =>
   expect(firstPick([fix], fix)).toBe(0);
   expect(nextPick(1, 3)).toBe(2);
   expect(nextPick(2, 3)).toBe(0);
+});
+
+test("a pick that ended while it rested isn't opened", () => {
+  expect(stillListed([fix, web], { ...web })).toBe(web);
+  expect(stillListed([fix], web)).toBeUndefined();
 });

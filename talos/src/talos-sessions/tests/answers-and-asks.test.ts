@@ -14,8 +14,8 @@ const calls = connectToSessions({ home, runnerScript: new URL("./fake/fake-runne
 const entries: Record<string, SessionEntry[]> = {};
 const latest: Record<string, SessionSummary> = {};
 const onEvent = (event: RunnerEvent) => {
-  if (event.type === "sessions") event.sessions.forEach((session) => (latest[session.sessionName] = session));
-  if (event.type === "session-entries") entries[event.sessionName] = mergeSessionEntries(entries[event.sessionName] ?? [], event.entries, 500);
+  if (event.type === "sessions") event.sessions.forEach((session) => (latest[session.sessionId] = session));
+  if (event.type === "session-entries") entries[event.sessionId] = mergeSessionEntries(entries[event.sessionId] ?? [], event.entries, 500);
 };
 
 const waitUntil = async (isDone: () => boolean, what: string, ms = 10_000): Promise<void> => {
@@ -223,7 +223,7 @@ test(
     mkdirSync(work);
     expect(await calls.start("latest", "latest", work)).toEqual({ ok: true });
     await waitUntil(() => latest.latest?.state === "idle", "the session to be ready");
-    const keptNow = async () => (await calls.sessions()).find(({ sessionName }) => sessionName === "latest")?.latestOutputs;
+    const keptNow = async () => (await calls.sessions()).find(({ sessionId }) => sessionId === "latest")?.latestOutputs;
     const keep = async (text: string) => {
       expect(await calls.send("latest", `keep ${text}`)).toEqual({ ok: true });
       const giveUpAt = Date.now() + 5000;

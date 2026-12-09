@@ -1,5 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { RANDOM_SECRET_BYTES } from "../constants";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 // Compares in constant time so a secret can't be guessed one character at a time.
 export const isSameSecret = (given: string, expected: string): boolean => {
@@ -10,8 +9,3 @@ export const isSameSecret = (given: string, expected: string): boolean => {
 };
 
 export const hashSecret = (secret: string): string => createHash("sha256").update(secret).digest("hex");
-
-export const signText = (text: string, signingSecret: string): string =>
-  createHmac("sha256", signingSecret).update(text).digest("base64url");
-
-export const createRandomSecret = (): string => randomBytes(RANDOM_SECRET_BYTES).toString("base64url");

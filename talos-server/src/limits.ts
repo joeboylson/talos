@@ -26,14 +26,18 @@ export const SERVER_LIMITS = {
   pairStart: { windowMs: 10 * MINUTE_MS, maxAttempts: 10 },
   pairApprove: { windowMs: 10 * MINUTE_MS, maxAttempts: 10 },
   maxMachinesPerPerson: 20,
+  // Unknown machine keys one address may try before it's turned away unread,
+  // since each costs a table read. A real machine fails only after it's
+  // removed, then pairs again.
+  machineKeyFailures: { windowMs: 10 * MINUTE_MS, maxAttempts: 20 },
   // Machines send a few messages per session per second; this is well above that.
   maxSocketMessagesPerWindow: 1000,
   // Waiting pairings one address may hold, so a few addresses can't fill the
   // server's whole queue and lock pairing for everyone.
   maxWaitingPairingsPerAddress: 2,
   maxMachineNameLength: 64,
-  // A started session's name stays taken this long while the machine hasn't
+  // A started session counts as waiting this long while the machine hasn't
   // reported it yet, and no more than this many wait per machine.
-  startedNameWaitMs: 30_000,
+  startingWaitMs: 30_000,
   maxStartingSessions: 100,
 } as const;

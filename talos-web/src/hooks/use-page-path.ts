@@ -9,7 +9,7 @@ const DEFAULT_PAGE_KIND: PageKind = "machines";
 // → that folder, however deep. Anything unknown shows machines.
 // folder: a folder's page (null: its address can't be one, so "No such
 // folder"). Missing on every other page.
-export type PageLocation = { pageKind: PageKind; machineName: string | null; sessionName: string | null; folder?: FolderAddress | null };
+export type PageLocation = { pageKind: PageKind; machineName: string | null; sessionId: string | null; folder?: FolderAddress | null };
 
 const decodeParts = (pathname: string): string[] | null => {
   try {
@@ -28,19 +28,19 @@ export const readPageLocation = (pathname: string): PageLocation => {
   // The first part is always plain, so it's known even if the rest can't be decoded.
   const isFolderPage = pathname.startsWith("/folders/") && pathname.replaceAll("/", "") !== "folders";
   const parts = decodeParts(pathname);
-  if (isFolderPage) return { pageKind: "folders", machineName: null, sessionName: null, folder: readFolderAddress(parts?.slice(1) ?? null) };
-  const [firstPart, machineName, sessionName] = parts ?? pathname.split("/").filter(Boolean).slice(0, 1);
+  if (isFolderPage) return { pageKind: "folders", machineName: null, sessionId: null, folder: readFolderAddress(parts?.slice(1) ?? null) };
+  const [firstPart, machineName, sessionId] = parts ?? pathname.split("/").filter(Boolean).slice(0, 1);
   const pageKind = PAGE_KINDS.find((kind) => kind === firstPart) ?? DEFAULT_PAGE_KIND;
-  const isSession = pageKind === "sessions" && machineName !== undefined && sessionName !== undefined;
-  return { pageKind, machineName: isSession ? machineName : null, sessionName: isSession ? sessionName : null };
+  const isSession = pageKind === "sessions" && machineName !== undefined && sessionId !== undefined;
+  return { pageKind, machineName: isSession ? machineName : null, sessionId: isSession ? sessionId : null };
 };
 
-export const SESSIONS_PAGE: PageLocation = { pageKind: "sessions", machineName: null, sessionName: null };
+export const SESSIONS_PAGE: PageLocation = { pageKind: "sessions", machineName: null, sessionId: null };
 
-export const folderLocation = (folder: FolderAddress): PageLocation => ({ pageKind: "folders", machineName: null, sessionName: null, folder });
+export const folderLocation = (folder: FolderAddress): PageLocation => ({ pageKind: "folders", machineName: null, sessionId: null, folder });
 
-export const buildLocationPath = ({ pageKind, machineName, sessionName, folder }: PageLocation): string =>
-  folder ? buildPagePath([pageKind, folder.machineName, folder.folderName, ...folder.subfolderPath]) : buildPagePath(machineName && sessionName ? [pageKind, machineName, sessionName] : [pageKind]);
+export const buildLocationPath = ({ pageKind, machineName, sessionId, folder }: PageLocation): string =>
+  folder ? buildPagePath([pageKind, folder.machineName, folder.folderName, ...folder.subfolderPath]) : buildPagePath(machineName && sessionId ? [pageKind, machineName, sessionId] : [pageKind]);
 
 // Keeps the shown page and the address bar in step, including back and forward.
 export const usePagePath = () => {

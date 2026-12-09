@@ -1,11 +1,10 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import fc from "fast-check";
-import { quietLog } from "../helpers/fakes";
+import { quietLog, stillSignedIn } from "../helpers/fakes";
 import { LIMITS } from "talos-shared";
 import { createConnections, type SocketData } from "../../connections";
 import { SERVER_LIMITS } from "../../limits";
 import type { MachinesTable } from "../../machines-table";
-import { allowBytes, type ByteWindow } from "../../utils/rate-limit";
 
 // Rules: a socket's budget is never exceeded, and one socket's flood never
 // uses another socket's budget.
@@ -17,36 +16,6 @@ const START_MS = Date.UTC(2026, 0, 1);
 
 afterEach(() => setSystemTime());
 
-test("rule: allowBytes never lets a window hold more than its budget, and a window lasts one window", () => {
-  const limit = { windowMs: 1000, maxBytes: 500 };
-  const step = fc.record({ waitMs: fc.oneof(fc.nat({ max: 50 }), fc.integer({ min: 990, max: 1010 })), size: fc.nat({ max: 600 }) });
-  fc.assert(
-    fc.property(fc.array(step, { maxLength: 200 }), (steps) => {
-      let nowMs = 0;
-      let window: ByteWindow | undefined;
-      let allowedInWindow = 0;
-      for (const { waitMs, size } of steps) {
-        nowMs += waitMs;
-        const result = allowBytes(window, nowMs, size, limit);
-        const isNewWindow = window === undefined || result.window.startMs !== window.startMs;
-        if (isNewWindow) {
-          // A new window starts only once the old one is over, and never in the future.
-          if (window) expect(result.window.startMs).toBeGreaterThanOrEqual(window.startMs + limit.windowMs);
-          expect(result.window.startMs).toBeLessThanOrEqual(nowMs);
-          allowedInWindow = 0;
-        }
-        if (result.isAllowed) allowedInWindow += size;
-        expect(allowedInWindow).toBeLessThanOrEqual(limit.maxBytes);
-        expect(result.window.bytes).toBe(allowedInWindow);
-        // Anything that fits in a fresh window gets through once the window is over.
-        if (window && nowMs - window.startMs >= limit.windowMs && size <= limit.maxBytes) expect(result.isAllowed).toBe(true);
-        window = result.window;
-      }
-    }),
-    { seed: 20261122, numRuns: 1000 },
-  );
-});
-
 // A frame that claims to be `size` bytes without building it. The server
 // reads its length, then parses String(frame), which isn't JSON, so every
 // frame it parses earns exactly one "couldn't be sent" reply.
@@ -55,7 +24,7 @@ const fakeFrame = (size: number) => ({ length: size, toString: () => "not json" 
 const openPage = (handlers: Record<string, (...args: unknown[]) => void>, personId: string) => {
   const replies: number[] = [];
   const socket = {
-    data: { role: "page", personId, displayName: personId, expiresAtMs: Infinity, checkedAtMs: Date.now() } satisfies SocketData,
+    data: { role: "page", signInId: "github-id:0", signOutCount: 0, personId, displayName: personId, expiresAtMs: Infinity, checkedAtMs: Date.now() } satisfies SocketData,
     send: () => replies.push(Date.now()),
     close: () => {},
     ping: () => {},
@@ -67,7 +36,7 @@ const openPage = (handlers: Record<string, (...args: unknown[]) => void>, person
 const runBudget = async (steps: { socket: number; size: number; count: number; waitMs: number }[], quietOnly: boolean) => {
   let nowMs = START_MS;
   setSystemTime(new Date(nowMs));
-  const connections = createConnections({ listMachines: async () => [] } as unknown as MachinesTable, quietLog);
+  const connections = createConnections({ listOwnMachines: async () => [] } as unknown as MachinesTable, stillSignedIn, quietLog);
   const handlers = connections.websocketHandlers as unknown as Record<string, (...args: unknown[]) => void>;
   const flood = openPage(handlers, "flooder");
   const quiet = openPage(handlers, "quiet");

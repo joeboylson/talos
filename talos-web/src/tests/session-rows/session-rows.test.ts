@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { MachineSummary } from "talos-shared";
+import { LIMITS, type MachineSummary } from "talos-shared";
 import { groupSessionRows, buildSessionRows, findSessionRow, removeAnsweredPrompt, type SessionRow } from "../../session-rows";
 
 const machine = (machineName: string, sessions: MachineSummary["sessions"]): MachineSummary => ({
@@ -15,7 +15,8 @@ const machine = (machineName: string, sessions: MachineSummary["sessions"]): Mac
 const MACHINES = [
   machine("spark", [
     {
-      sessionName: "fix-login",
+      sessionId: "fix-login",
+      name: "Fix login",
       folderName: "talos",
       path: "/work",
       state: "working",
@@ -24,14 +25,14 @@ const MACHINES = [
     },
   ]),
   machine("atlas", [
-    { sessionName: "web", folderName: "website", path: "/work", state: "idle", asks: {}, openOutputs: [] },
-    { sessionName: "api", folderName: "talos", path: "/work", state: "needs-you", asks: {}, openOutputs: [] },
+    { sessionId: "web", name: "web", folderName: "website", path: "/work", state: "idle", asks: {}, openOutputs: [] },
+    { sessionId: "api", name: "api", folderName: "talos", path: "/work", state: "needs-you", asks: {}, openOutputs: [] },
   ]),
   machine("laptop", null),
 ];
 
 test("lists every connected machine's sessions, by machine then session", () => {
-  expect(buildSessionRows(MACHINES).map((row) => `${row.machineName}/${row.sessionName}/${row.state}`)).toEqual([
+  expect(buildSessionRows(MACHINES).map((row) => `${row.machineName}/${row.sessionId}/${row.state}`)).toEqual([
     "atlas/api/needs-you",
     "atlas/web/idle",
     "spark/fix-login/working",
@@ -74,13 +75,19 @@ describe("removeAnsweredPrompt", () => {
   test("matches a message with control characters the session runner strips (copied terminal colours)", () => {
     expect(removeAnsweredPrompt([waiting("\x1b[31merror\x1b[0m\fhere")], saved("[31merror[0mhere"))).toEqual([]);
   });
+
+  test("matches a message past the saved length whose cut lands on whitespace", () => {
+    const sentText = `${"x".repeat(LIMITS.maxEntryTextLength - 1)}\n${"y".repeat(5000)}`;
+    const savedText = sentText.slice(0, LIMITS.maxEntryTextLength).trim();
+    expect(removeAnsweredPrompt([waiting(sentText)], saved(savedText))).toEqual([]);
+  });
 });
 
 test("buildSessionRows carries a session's reported status", () => {
   const rows = buildSessionRows(MACHINES);
-  const fix = rows.find((r) => r.sessionName === "fix-login");
+  const fix = rows.find((r) => r.sessionId === "fix-login");
   expect(fix?.status).toEqual({ state: "stuck", note: "blocked on the API", atMs: 1 });
-  const withoutStatus = rows.find((r) => r.sessionName === "web");
+  const withoutStatus = rows.find((r) => r.sessionId === "web");
   expect(withoutStatus).toBeDefined();
   expect(withoutStatus).not.toHaveProperty("status");
 });
@@ -88,14 +95,14 @@ test("buildSessionRows carries a session's reported status", () => {
 test("buildSessionRows carries a session's open decision", () => {
   const decision = { id: "d1", question: "Which database?", choices: ["Postgres", "SQLite"], atMs: 2 };
   const openOutputs = [{ id: "d1", kind: "decision", fields: { question: decision.question, choices: decision.choices }, atMs: 2 }];
-  const machine = { ...MACHINES[0], sessions: [{ sessionName: "pick-db", folderName: "talos", path: "/work", state: "needs-you" as const, asks: {}, openOutputs }] };
+  const machine = { ...MACHINES[0], sessions: [{ sessionId: "pick-db", name: "pick-db", folderName: "talos", path: "/work", state: "needs-you" as const, asks: {}, openOutputs }] };
   expect(buildSessionRows([machine])[0]?.decision).toEqual(decision);
 });
 
 test("sessions are grouped with what needs the person first, and an offline machine's on their own", () => {
-  const row = (sessionName: string, state: SessionRow["state"], isMachineConnected = true) => ({ sessionName, state, isMachineConnected }) as SessionRow;
+  const row = (sessionId: string, state: SessionRow["state"], isMachineConnected = true) => ({ sessionId, state, isMachineConnected }) as SessionRow;
   const groups = groupSessionRows([row("a", "idle"), row("b", "needs-you"), row("c", "starting"), row("d", "needs-you", false), row("e", "working"), row("f", "needs-you")]);
-  expect(groups.map(({ group, rows }) => [group, rows.map(({ sessionName }) => sessionName)])).toEqual([
+  expect(groups.map(({ group, rows }) => [group, rows.map(({ sessionId }) => sessionId)])).toEqual([
     ["Needs you", ["b", "f"]],
     ["Working", ["c", "e"]],
     ["Ready", ["a"]],

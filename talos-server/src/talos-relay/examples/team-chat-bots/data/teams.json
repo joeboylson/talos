@@ -1,0 +1,16 @@
+{
+  "botsByTeam": {
+    "design": ["weather-bot", "standup-bot"],
+    "ops": ["pager-bot"]
+  },
+  "replies": {
+    "weather-bot": "Light rain after 3pm, bring a coat",
+    "standup-bot": "Mia goes first, then Noah",
+    "pager-bot": "Nobody is paged right now"
+  },
+  "questions": [
+    { "member": "mia", "team": "design", "bot": "weather-bot", "question": "rain today?" },
+    { "member": "noah", "team": "design", "bot": "standup-bot", "question": "who's up first?" },
+    { "member": "noah", "team": "design", "bot": "pager-bot", "question": "who's on call?" }
+  ]
+}

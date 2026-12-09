@@ -68,11 +68,11 @@ const KEPT: OutputKind = {
   kind: "kept",
   toolName: "send_kept",
   keepsLatest: true,
-  save: async ({ text }, { sessionName, outputId }) => {
+  save: async ({ text }, { sessionId, outputId }) => {
     if (text === "refused") return "That can't be kept.";
     if (text === "broken") throw new Error("broken");
     if (text === "stuck") await new Promise(() => {});
-    appendFileSync(join(home, "kept.log"), `saved ${sessionName} ${outputId}\n`);
+    appendFileSync(join(home, "kept.log"), `saved ${sessionId} ${outputId}\n`);
     return null;
   },
 };
@@ -111,7 +111,7 @@ await runSessionRunner({
     replyLength: { defaultLevel: 1, levels: [5, 10, 20, null].map((maxWords, index) => ({ maxWords, instructions: `level ${index + 1}` })) },
   }),
   proseTurn: { output: "prose", optional: ["note", "question", "kept"] },
-  onSessionEnd: (sessionName) => appendFileSync(join(home, "kept.log"), `ended ${sessionName}\n`),
+  onSessionEnd: (sessionId) => appendFileSync(join(home, "kept.log"), `ended ${sessionId}\n`),
   claudeCommand: [process.execPath, new URL("./fake-claude.ts", import.meta.url).pathname],
   // Shortened on request, so a test can see a start that never comes.
   ...(process.env.FAKE_START_WAIT_MS && { startLongestWaitMs: Number(process.env.FAKE_START_WAIT_MS) }),

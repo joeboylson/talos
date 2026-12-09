@@ -84,10 +84,14 @@ screenshots: PAGE_SCRIPT = dev/screenshots/take-screenshots.ts
 # and no Claude. Needs Docker and Playwright's Chromium, so it isn't part of test.
 page-tests: PAGE_SCRIPT = dev/page-tests/run.ts
 
+# The script gets 10 minutes: one stuck waiting on the page or a socket would
+# otherwise hang make for good. perl's alarm, since macOS has no `timeout`.
+PAGE_SCRIPT_LIMIT_S = 600
+
 screenshots page-tests: node_modules
 	@trap 'docker compose -p talos-screenshots down -v >/dev/null 2>&1' EXIT; \
 	docker compose -p talos-screenshots -f docker-compose.yml -f dev/screenshots/compose.override.yml up --build --detach --wait >/dev/null && \
-	AWS_ENDPOINT_URL=https://localhost:9497 AWS_REGION=us-east-1 NODE_TLS_REJECT_UNAUTHORIZED=0 bun $(PAGE_SCRIPT)
+	AWS_ENDPOINT_URL=https://localhost:9497 AWS_REGION=us-east-1 NODE_TLS_REJECT_UNAUTHORIZED=0 perl -e 'alarm shift; exec @ARGV or die "$$!\n"' $(PAGE_SCRIPT_LIMIT_S) bun $(PAGE_SCRIPT)
 
 # The deploy's checks (deploy/buildspec.yml's pre-build), in Linux as root in
 # Docker, as the deploy runs them. Catches what only fails there before a push.

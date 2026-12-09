@@ -25,7 +25,9 @@ export type LatestOutput = { id: string; fields: Record<string, unknown>; atMs: 
 
 // The fields are talos's kinds' own; talos's session-bridge.ts checks them.
 export type SessionSummary = {
-  sessionName: string;
+  // The caller's key for it, which never changes; name is what's shown.
+  sessionId: string;
+  name: string;
   folderName: string;
   // The folder it started in: the named folder, or one inside it.
   path: string;
@@ -114,6 +116,12 @@ const IDENTIFIER_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const isIdentifierName = (value: unknown): value is string =>
   typeof value === "string" && value.length <= LIMITS.maxIdentifierLength && IDENTIFIER_NAME.test(value);
 
+// A session's name, only ever shown: any text but line breaks, other control
+// characters and ones that hide or reorder text (zero-width, bidi, line and
+// paragraph separators), with no spaces at either end.
+export const isSessionNameText = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= LIMITS.maxNameTextLength && value.trim() === value && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
+
 
 export const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -186,13 +194,14 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
   const isSession = (item: unknown): boolean =>
     typeof item === "object" &&
     item !== null &&
-    isIdentifierName(fieldOf(item, "sessionName")) &&
+    isIdentifierName(fieldOf(item, "sessionId")) &&
+    isSessionNameText(fieldOf(item, "name")) &&
     isIdentifierName(fieldOf(item, "folderName")) &&
     isPathText(fieldOf(item, "path")) &&
     isOneOf(SESSION_STATES, fieldOf(item, "state"));
   // Each session is checked on its own: a bad one is left out, not the whole list.
   return value.filter(isSession).map((item) => {
-    const { sessionName, folderName, path, state } = item as SessionSummary;
+    const { sessionId, name, folderName, path, state } = item as SessionSummary;
     const isTurnOver = fieldOf(item as object, "isTurnOver");
     const link = fieldOf(item as object, "link");
     const isSelfStarted = fieldOf(item as object, "isSelfStarted");
@@ -208,7 +217,8 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
       waitingMessages.length <= LIMITS.maxQueuedMessages &&
       waitingMessages.every(isWaitingMessage);
     return {
-      sessionName,
+      sessionId,
+      name,
       folderName,
       path,
       state,
@@ -250,7 +260,7 @@ const readUnnumberedEntry = (item: object): UnnumberedEntry | null => {
     const imageCount = fieldOf(item, "imageCount");
     const hasImageCount = Number.isInteger(imageCount) && Number(imageCount) >= 0;
     return isTextUpTo(text, LIMITS.maxEntryTextLength) && hasImageCount
-      ? { kind, entryId, text, imageCount: Number(imageCount) }
+      ? { kind, entryId, text, imageCount: Math.min(Number(imageCount), LIMITS.maxImagesPerMessage) }
       : null;
   }
   if (kind === "text") {

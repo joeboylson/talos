@@ -1,7 +1,7 @@
 // The only way into talos-assignments: everything a program passes in and
 // gets out. See docs/MODULES.md.
-export { TASK_STATUSES, readPipeline, findStep, stepAfter, type Pipeline, type Step, type TaskStatus } from "./pipeline";
-export { ASSIGNMENT_STATUSES, OUTPUT_TYPES, REPORT_FORMAT, reportProblems, type AssignmentStatus, type FhirTask, type OutputType } from "./fhir";
+export { readPipeline, type Pipeline, type Step, type TaskStatus } from "./pipeline";
+export { REPORT_FORMAT, type AssignmentStatus, type FhirTask, type OutputType } from "./fhir";
 export {
   REFUSAL_CODES,
   acceptReport,

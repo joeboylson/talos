@@ -22,7 +22,7 @@ export type OutputsEvent =
   | { type: "answered"; id: string };
 
 // opened: the output just taken, for the lane to count.
-export type OutputsStep = { outputs: Outputs; opened: TakenOutput | null; closedIds: string[] };
+type OutputsStep = { outputs: Outputs; opened: TakenOutput | null; closedIds: string[] };
 
 const step = (outputs: Outputs, opened: TakenOutput | null = null, closedIds: string[] = []): OutputsStep => ({ outputs, opened, closedIds });
 

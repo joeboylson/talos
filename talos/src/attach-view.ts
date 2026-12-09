@@ -192,7 +192,7 @@ export type SentMessage = { requestId: string; text: string; problem?: string };
 export const withoutSaved = (sent: readonly SentMessage[], saved: readonly SessionEntry[]): readonly SentMessage[] =>
   saved.reduce((left, entry) => {
     if (entry.kind !== "prompt") return left;
-    const index = left.findIndex(({ text }) => textAsSaved(text) === entry.text.trim());
+    const index = left.findIndex(({ text }) => textAsSaved(text).trim() === entry.text.trim());
     return index === -1 ? left : left.filter((_, at) => at !== index);
   }, sent);
 

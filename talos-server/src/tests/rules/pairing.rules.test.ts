@@ -4,6 +4,7 @@ import { quietLog } from "../helpers/fakes";
 import { PAIRING_LIFETIME_MS } from "../../constants";
 import type { MachineRecord, MachinesTable } from "../../machines-table";
 import { createPairingRoutes } from "../../pairing-routes";
+import { createMemoryPairingStore } from "../../talos-pairing";
 import type { RequestChecks } from "../../request-checks";
 
 // Rules: a pairing code is approved at most once, never at or after it
@@ -36,7 +37,7 @@ const runScenario = async (actions: Action[]) => {
   setSystemTime(new Date(nowMs));
   const saved: MachineRecord[] = [];
   const machinesTable = {
-    listMachines: async () => saved,
+    listOwnMachines: async (personId: string) => saved.filter((machine) => machine.ownerPersonId === personId),
     saveMachine: async (machine: MachineRecord) => void saved.push(machine),
   } as unknown as MachinesTable;
   const checks = {
@@ -45,7 +46,7 @@ const runScenario = async (actions: Action[]) => {
       return personId ? { personId, signInId: `github-id:${personId}`, displayName: personId, expiresAtMs: Infinity } : null;
     },
   } as unknown as RequestChecks;
-  const routes = createPairingRoutes(machinesTable, checks, async () => {}, quietLog);
+  const routes = createPairingRoutes(machinesTable, createMemoryPairingStore(), checks, async () => {}, quietLog);
   const post = (body: unknown, personId?: string) =>
     new Request("https://talos.test", { method: "POST", body: JSON.stringify(body), headers: personId ? { "x-test-person": personId } : {} });
   const known: Known[] = [];

@@ -1,17 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { chooseMachineName } from "../../machine-routes";
-import { createMachineKey, formatMachineKey, parseMachineKey } from "../../machine-keys";
+import { parseMachineKey } from "../../machine-keys";
+import { createDeviceKey, formatDeviceKey } from "../../talos-pairing";
 
 test("a formatted key parses back to itself", () => {
-  const machineKey = createMachineKey();
-  expect(parseMachineKey(`Bearer ${formatMachineKey(machineKey)}`)).toEqual(machineKey);
-});
-
-test("each new key is different", () => {
-  const firstKey = createMachineKey();
-  const secondKey = createMachineKey();
-  expect(firstKey.machineId).not.toBe(secondKey.machineId);
-  expect(firstKey.secret).not.toBe(secondKey.secret);
+  const machineKey = createDeviceKey();
+  expect(parseMachineKey(`Bearer ${formatDeviceKey(machineKey)}`)).toEqual(machineKey);
 });
 
 test.each([
@@ -23,6 +17,7 @@ test.each([
   ["empty secret", "Bearer id."],
   ["empty id", "Bearer .secret"],
   ["too many parts", "Bearer id.secret.extra"],
+  ["a machine id that isn't a UUID", "Bearer id.secret"],
 ])("rejects %s", (_label, authorizationHeader) => {
   expect(parseMachineKey(authorizationHeader)).toBeNull();
 });

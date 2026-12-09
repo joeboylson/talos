@@ -59,10 +59,10 @@ const FOLDER_TREE: Record<string, object> = {
 };
 const answerAsAtlas: MadeUpAnswer = (request, socket) => {
   if (request.type === "list-subfolders") return { type: "subfolders", ...(FOLDER_TREE[request.place.subfolderPath.join("/")] ?? { names: [], hasMore: false }) };
-  const { sessionName } = request;
-  if (sessionName !== "ready") return { type: "start-failed", problem: "slow" };
-  socket.send(JSON.stringify({ type: "sessions", sessions: [{ sessionName, folderName: "talos", path: "/Users/joe/code/talos", state: "idle", asks: {}, openOutputs: [] }] }));
-  return { type: "session-started", sessionName };
+  const { sessionId, name } = request;
+  if (name !== "ready") return { type: "start-failed", problem: "slow" };
+  socket.send(JSON.stringify({ type: "sessions", sessions: [{ sessionId, name, folderName: "talos", path: "/Users/joe/code/talos", state: "idle", asks: {}, openOutputs: [] }] }));
+  return { type: "session-started", sessionId };
 };
 
 // The image a session shows: the first screenshot, taken above.
@@ -83,7 +83,8 @@ const atlas = await connectMachine(
   ],
   [
     {
-      sessionName: "fix-login",
+      sessionId: "fix-login",
+      name: "Fix login",
       folderName: "talos",
       path: "/Users/joe/code/talos/talos-web/src",
       state: "idle",
@@ -108,7 +109,8 @@ const atlas = await connectMachine(
       },
     },
     {
-      sessionName: "new-homepage",
+      sessionId: "new-homepage",
+      name: "New homepage",
       folderName: "website",
       path: "/Users/joe/code/website",
       state: "working",
@@ -122,7 +124,20 @@ const atlas = await connectMachine(
       handoffSettings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" },
     },
     {
-      sessionName: "levels",
+      sessionId: "handing-off",
+      name: "Handing off",
+      folderName: "website",
+      path: "/Users/joe/code/website",
+      state: "working",
+      asks: {},
+      openOutputs: [],
+      context: { usedTokens: 812_000, maxTokens: 1_000_000 },
+      handoff: "writing",
+      handoffSettings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" },
+    },
+    {
+      sessionId: "levels",
+      name: "Reply levels",
       folderName: "website",
       path: "/Users/joe/code/website",
       state: "idle",
@@ -152,7 +167,8 @@ const atlas = await connectMachine(
       },
     },
     {
-      sessionName: "migrate",
+      sessionId: "migrate",
+      name: "Migrate the DB",
       folderName: "talos",
       path: "/Users/joe/code/talos",
       state: "needs-you",
@@ -164,7 +180,8 @@ const atlas = await connectMachine(
       permissionAsks: [{ id: "toolu_1", tool: "Bash", details: [{ name: "command", text: "bun run migrate --apply" }, { name: "description", text: "Apply the migration" }] }],
     },
     {
-      sessionName: "retry",
+      sessionId: "retry",
+      name: "Retry",
       folderName: "talos",
       path: "/Users/joe/code/talos",
       state: "needs-you",
@@ -188,7 +205,8 @@ const atlas = await connectMachine(
       ],
     },
     {
-      sessionName: "shelf",
+      sessionId: "shelf",
+      name: "Shelf",
       folderName: "website",
       path: "/Users/joe/code/website",
       state: "needs-you",
@@ -217,7 +235,8 @@ const atlas = await connectMachine(
       ],
     },
     {
-      sessionName: "cleanup",
+      sessionId: "cleanup",
+      name: "Clean up",
       folderName: "talos",
       path: "/Users/joe/code/talos",
       state: "idle",
@@ -227,7 +246,8 @@ const atlas = await connectMachine(
       link: "lost",
     },
     {
-      sessionName: "deploy",
+      sessionId: "deploy",
+      name: "Deploy @ prod",
       folderName: "talos",
       path: "/Users/joe/code/talos",
       state: "needs-you",
@@ -244,7 +264,7 @@ const atlas = await connectMachine(
   ],
   [
     {
-      sessionName: "fix-login",
+      sessionId: "fix-login",
       entries: [
         { kind: "prompt", position: 0, entryId: "p1", text: "Why does sign-in fail after the session expires?", imageCount: 0 },
         { kind: "tool", position: 0, entryId: "t1", toolName: "Read", summary: "talos-server/src/auth-routes.ts", outcome: "done" },
@@ -262,7 +282,7 @@ const atlas = await connectMachine(
       ],
     },
     {
-      sessionName: "deploy",
+      sessionId: "deploy",
       entries: [
         { kind: "prompt", position: 0, entryId: "d-p1", text: "Ship the sign-in fix", imageCount: 0 },
         { kind: "dropped", position: 0, entryId: "d-x1", droppedKind: "text", reason: "too long or malformed" },
@@ -276,7 +296,7 @@ const atlas = await connectMachine(
       ],
     },
     {
-      sessionName: "cleanup",
+      sessionId: "cleanup",
       entries: [
         { kind: "prompt", position: 0, entryId: "c-p1", text: "Can you show me the sign-in page?", imageCount: 0 },
         { kind: "output", position: 0, entryId: "7c1d9f3e-2b4a-4c6d-8e0f-a1b2c3d4e5f6", outputKind: "image", fields: { path: "/Users/joe/code/talos/sign-in.png", caption: "The sign-in page" } },
@@ -352,8 +372,9 @@ await takeShot({
 await takeShot({ name: "sessions", path: "/sessions" });
 await takeShot({ name: "sessions-dark", path: "/sessions", dark: true });
 await takeShot({ name: "sessions-phone", path: "/sessions", viewport: PHONE });
-await takeShot({ name: "sessions-menu", path: "/sessions", viewport: PHONE, before: clickButton("fix-login actions") });
-await takeShot({ name: "stop-session-dialog", path: "/sessions", viewport: PHONE, before: chooseAction("fix-login actions", "Stop") });
+await takeShot({ name: "sessions-menu", path: "/sessions", viewport: PHONE, before: clickButton("Fix login actions") });
+await takeShot({ name: "stop-session-dialog", path: "/sessions", viewport: PHONE, before: chooseAction("Fix login actions", "Stop") });
+await takeShot({ name: "rename-session-dialog", path: "/sessions/atlas/fix-login", before: chooseAction("Session actions", "Rename") });
 await takeShot({ name: "start-session-dialog", path: "/sessions", before: clickButton("Start a session") });
 await takeShot({ name: "session", path: "/sessions/atlas/fix-login" });
 await takeShot({ name: "session-dark", path: "/sessions/atlas/fix-login", dark: true });
@@ -361,6 +382,7 @@ await takeShot({ name: "session-phone", path: "/sessions/atlas/new-homepage", vi
 await takeShot({ name: "session-decision", path: "/sessions/atlas/deploy" });
 await takeShot({ name: "session-working", path: "/sessions/atlas/new-homepage" });
 await takeShot({ name: "session-handoff", path: "/sessions/atlas/new-homepage", before: clickButton("Context 68%") });
+await takeShot({ name: "session-handing-off", path: "/sessions/atlas/handing-off", viewport: PHONE });
 await takeShot({ name: "session-loop", path: "/sessions/atlas/fix-login", before: clickButton("Loop, running") });
 await takeShot({ name: "session-image", path: "/sessions/atlas/cleanup", viewport: PHONE });
 await takeShot({ name: "session-permission", path: "/sessions/atlas/migrate" });
@@ -377,7 +399,7 @@ await takeShot({ name: "session-text-size", path: "/sessions/atlas/fix-login", b
   await clickButton("Bigger")(page);
 } });
 // Sessions opened before in this browser, newest first; the list opens on the one before.
-const visited = ["fix-login", "deploy", "new-homepage", "levels"].map((sessionName) => ({ machineName: "atlas", sessionName }));
+const visited = ["fix-login", "deploy", "new-homepage", "levels"].map((sessionId) => ({ machineName: "atlas", sessionId }));
 const withVisited = async (page: Page) => {
   await page.evaluate((list) => localStorage.setItem("talos-recent-sessions", JSON.stringify(list)), visited);
   await page.reload();

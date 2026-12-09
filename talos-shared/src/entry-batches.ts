@@ -6,7 +6,7 @@ import { LIMITS } from "./limits";
 // also holds at most LIMITS.maxEntriesKept entries, the most a list may carry. Entries
 // keep their order. One entry is never split, so an entry bigger than maxBytes
 // gets a batch to itself (an entry's text is capped far below any batch size).
-export type EntriesBatch = { entries: SessionEntry[]; byteCount: number };
+type EntriesBatch = { entries: SessionEntry[]; byteCount: number };
 
 // TextEncoder, not Buffer, so this runs in the page too.
 const textEncoder = new TextEncoder();

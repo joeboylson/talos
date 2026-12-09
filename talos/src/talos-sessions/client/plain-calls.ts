@@ -55,31 +55,37 @@ export const connectToSessions = ({ home, runnerScript }: { home: string; runner
   return {
     isRunning: () => isRunnerRunning(home),
     ensureRunning: () => ensureRunnerRunning(home, runnerScript),
-    start: (sessionName: string, folderName: string, path: string) => post(RUNNER_ROUTES.sessions, { sessionName, folderName, path }),
+    // env: extra environment for this session's Claude Code alone, like the
+    // login it should run on.
+    // sessionId: the caller's own key for the session (an identifier name, like
+    // a UUID). name: any text to show for it (the id if none), which rename changes.
+    start: (sessionId: string, folderName: string, path: string, { env, name = sessionId }: { env?: Record<string, string>; name?: string } = {}) =>
+      post(RUNNER_ROUTES.sessions, { sessionId, name, folderName, path, ...(env && { env }) }),
+    rename: (sessionId: string, name: string) => post(sessionRoute(sessionId, "rename"), { name }),
     // requestId: given back with the message if it's returned (message-returned).
-    send: (sessionName: string, text: string, images: SentImage[] = [], requestId?: string) =>
-      post(sessionRoute(sessionName, "send"), { text, images, ...(requestId && { requestId }) }),
+    send: (sessionId: string, text: string, images: SentImage[] = [], requestId?: string) =>
+      post(sessionRoute(sessionId, "send"), { text, images, ...(requestId && { requestId }) }),
     // Stops the running turn and sends this waiting message next (its id from
     // the session's waitingMessages). The others still wait.
-    sendNow: (sessionName: string, messageId: string) => post(sessionRoute(sessionName, "send-now"), { messageId }),
+    sendNow: (sessionId: string, messageId: string) => post(sessionRoute(sessionId, "send-now"), { messageId }),
     // Writes a note, clears the conversation and picks up from the note.
-    handOff: (sessionName: string) => post(sessionRoute(sessionName, "hand-off"), {}),
+    handOff: (sessionId: string) => post(sessionRoute(sessionId, "hand-off"), {}),
     setHandoffSettings: (settings: HandoffSettings) => post(RUNNER_ROUTES.handoffSettings, settings),
     handoffSettings,
-    interrupt: (sessionName: string) => post(sessionRoute(sessionName, "interrupt"), {}),
+    interrupt: (sessionId: string) => post(sessionRoute(sessionId, "interrupt"), {}),
     // Answers a permission question the session waits on (its id from the
     // session's permissionAsks).
-    answerPermission: (sessionName: string, toolUseId: string, isAllowed: boolean) =>
-      post(sessionRoute(sessionName, "answer-permission"), { toolUseId, isAllowed }),
+    answerPermission: (sessionId: string, toolUseId: string, isAllowed: boolean) =>
+      post(sessionRoute(sessionId, "answer-permission"), { toolUseId, isAllowed }),
     // Answers Claude's own questions (a permission question that has questions),
     // one answer for each, in order. Saying no to them is answerPermission.
-    answerQuestions: (sessionName: string, toolUseId: string, answers: QuestionAnswer[]) =>
-      post(sessionRoute(sessionName, "answer-questions"), { toolUseId, answers }),
+    answerQuestions: (sessionId: string, toolUseId: string, answers: QuestionAnswer[]) =>
+      post(sessionRoute(sessionId, "answer-questions"), { toolUseId, answers }),
     // How long its replies may be, from its next check on (the program's levels, from 1).
-    setReplyLevel: (sessionName: string, level: number) => post(sessionRoute(sessionName, "reply-level"), { level }),
-    ask: (sessionName: string, kind: string) => post(sessionRoute(sessionName, "ask"), { kind }),
-    answer: (sessionName: string, outputId: string, choice: number) => post(sessionRoute(sessionName, "answer"), { outputId, choice }),
-    stop: (sessionName: string) => post(sessionRoute(sessionName, "stop"), {}),
+    setReplyLevel: (sessionId: string, level: number) => post(sessionRoute(sessionId, "reply-level"), { level }),
+    ask: (sessionId: string, kind: string) => post(sessionRoute(sessionId, "ask"), { kind }),
+    answer: (sessionId: string, outputId: string, choice: number) => post(sessionRoute(sessionId, "answer"), { outputId, choice }),
+    stop: (sessionId: string) => post(sessionRoute(sessionId, "stop"), {}),
     stopRunner: () => post(RUNNER_ROUTES.stop, {}),
     sessions,
     follow,

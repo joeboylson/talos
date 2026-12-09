@@ -6,14 +6,15 @@ import type { RunnerEvent, SessionEntry as RunnerEntry, SessionSummary as Runner
 
 export type SharedRunnerEvent =
   | { type: "sessions"; sessions: SessionSummary[] }
-  | { type: "session-entries"; sessionName: string; entries: SessionEntry[] }
-  | { type: "notice"; sessionName: string; message: string }
-  | { type: "message-returned"; sessionName: string; text: string; requestId?: string };
+  | { type: "session-entries"; sessionId: string; entries: SessionEntry[] }
+  | { type: "notice"; sessionId: string; message: string }
+  | { type: "message-returned"; sessionId: string; text: string; requestId?: string };
 
 // The module's summary is the shared one's general shape; its kinds' fields are
 // checked where they're read (talos-shared's statusOf and openDecisionOf).
-const toSharedSummary = ({ sessionName, folderName, path, state, asks, openOutputs, isTurnOver, link, isSelfStarted, waitingMessages, permissionAsks, latestOutputs, replyLevel, context, handoff, handoffSettings }: RunnerSummary): SessionSummary => ({
-  sessionName,
+const toSharedSummary = ({ sessionId, name, folderName, path, state, asks, openOutputs, isTurnOver, link, isSelfStarted, waitingMessages, permissionAsks, latestOutputs, replyLevel, context, handoff, handoffSettings }: RunnerSummary): SessionSummary => ({
+  sessionId,
+  name,
   folderName,
   path,
   state,
@@ -37,5 +38,5 @@ const toSharedEntry = (entry: RunnerEntry): SessionEntry => entry;
 export const toSharedEvent = (runnerEvent: RunnerEvent): SharedRunnerEvent => {
   if (runnerEvent.type === "sessions") return { type: "sessions", sessions: runnerEvent.sessions.map(toSharedSummary) };
   if (runnerEvent.type === "notice" || runnerEvent.type === "message-returned") return runnerEvent;
-  return { type: "session-entries", sessionName: runnerEvent.sessionName, entries: runnerEvent.entries.map(toSharedEntry) };
+  return { type: "session-entries", sessionId: runnerEvent.sessionId, entries: runnerEvent.entries.map(toSharedEntry) };
 };

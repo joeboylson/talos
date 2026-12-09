@@ -1,9 +1,9 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
-import { ENV_KEYS, buildIdentifier, contextPercent, deepestFolderFor, pickUniqueName, requireEnv, toIdentifierName, type Folder } from "talos-shared";
+import { ENV_KEYS, buildIdentifier, contextPercent, deepestFolderFor, requireEnv, toSessionName, type Folder } from "talos-shared";
 import { cliError, formatTable, type Flags } from "./cli";
 import { isLoopCommand, type SessionCommand } from "./commands";
-import { removeLoop, runLoopCommand } from "./loops";
+import { runLoopCommand } from "./loops";
 import { RUNNER_SCRIPT, TALOS_FOLDER } from "./constants";
 import { readCredentials } from "./credentials";
 import { readFolders } from "./folders";
@@ -36,14 +36,15 @@ const listSessions = async (flags: Flags): Promise<void> => {
   if (flags.json) return say(JSON.stringify(list, null, 2));
   if (list.length === 0) return tell("talos: no sessions (talos sessions start <folder>)");
   // Escaped when piped too: a path is the last column, and a tab or line break in one would split its row.
-  const rows = list.map(({ sessionName, folderName, state, context, path }) => [
-    sessionName,
+  const rows = list.map(({ sessionId, name, folderName, state, context, path }) => [
+    name,
+    sessionId,
     folderName,
     state === "idle" ? "ready" : state,
     context ? `${contextPercent(context)}%` : "-",
     showPath(path),
   ]);
-  say(formatTable(["session", "folder", "state", "context", "path"], rows, process.stdout.isTTY === true));
+  say(formatTable(["session", "id", "folder", "state", "context", "path"], rows, process.stdout.isTTY === true));
 };
 
 // Where a start goes: a folder by its name, or the deepest of this machine's
@@ -58,10 +59,18 @@ export const chooseStartPlace = (typed: string, folders: readonly Folder[], real
   return covering ? { folder: covering, path: realPath } : { pathToAdd: realPath };
 };
 
-// A new session's name: the folder it starts in, unless --name says
-// otherwise, made a name like an identifier, and unique among the sessions running.
-export const sessionNameFor = ({ folder, path }: StartPlace, wantedName: string | undefined, takenNames: readonly string[]): string =>
-  pickUniqueName(toIdentifierName(wantedName ?? (path === folder.path ? folder.folderName : basename(path))), [...takenNames]);
+// A new session's name: the folder it starts in, unless --name says otherwise.
+export const sessionNameFor = ({ folder, path }: StartPlace, wantedName: string | undefined): string =>
+  toSessionName(wantedName ?? "") || (path === folder.path ? folder.folderName : toSessionName(basename(path)) || folder.folderName);
+
+// The session typed: its id, or its name if only one running session has it.
+// Anything else is left as typed, for the runner to say there's no such session.
+export const findSessionId = (typed: string, running: readonly SessionSummary[]): string => {
+  if (running.some(({ sessionId }) => sessionId === typed)) return typed;
+  const named = running.filter(({ name }) => name === typed);
+  if (named.length > 1) throw cliError(`more than one session is called ${typed}; use its id`, "talos sessions");
+  return named[0]?.sessionId ?? typed;
+};
 
 const ALLOWS_LATER_STARTS = "talos: allowing this folder also lets the Talos page start sessions in it later, even if this start fails\n";
 const allowForStart = async (path: string, flags: Flags): Promise<StartPlace> => {
@@ -70,7 +79,7 @@ const allowForStart = async (path: string, flags: Flags): Promise<StartPlace> =>
   return { folder, path };
 };
 
-// The new session's name.
+// Returns the new session's id.
 export const startSession = async (typed: string, flags: Flags): Promise<string> => {
   const folders = await readFolders();
   const machineName = await machineNameOrFail();
@@ -78,13 +87,12 @@ export const startSession = async (typed: string, flags: Flags): Promise<string>
   const chosen = chooseStartPlace(typed, folders, realPath);
   const place = "folder" in chosen ? chosen : await allowForStart(chosen.pathToAdd, flags);
   await sessions.ensureRunning();
-  const takenNames = (await sessions.sessions()).map(({ sessionName }) => sessionName);
-  const sessionName = sessionNameFor(place, flags.name, takenNames);
-  succeedOrFail(await sessions.start(sessionName, place.folder.folderName, place.path));
-  say(`started ${buildIdentifier(["machines", machineName, "sessions", sessionName])}`);
-  say(pageAddress(["sessions", machineName, sessionName]));
+  const sessionId = crypto.randomUUID();
+  succeedOrFail(await sessions.start(sessionId, place.folder.folderName, place.path, { name: sessionNameFor(place, flags.name) }));
+  say(`started ${buildIdentifier(["machines", machineName, "sessions", sessionId])}`);
+  say(pageAddress(["sessions", machineName, sessionId]));
   await saveRecentFolder(place.path, tell);
-  return sessionName;
+  return sessionId;
 };
 
 // The text typed after `send`, or, with none, what's piped in.
@@ -94,11 +102,11 @@ const readMessage = async (text: string | null): Promise<string> => {
   return (await Bun.stdin.text()).trim();
 };
 
-const sendMessage = async (sessionName: string, text: string | null): Promise<void> => {
+const sendMessage = async (sessionId: string, sessionName: string, text: string | null): Promise<void> => {
   const message = await readMessage(text);
   if (!message) throw cliError("the message is empty");
-  if (!(await sessions.isRunning())) throw cliError(`there's no session ${sessionName}`, "talos sessions");
-  succeedOrFail(await sessions.send(sessionName, message), "talos sessions");
+  if (!(await sessions.isRunning())) throw cliError(`there's no session ${sessionId}`, "talos sessions");
+  succeedOrFail(await sessions.send(sessionId, message), "talos sessions");
   say(`sent to ${sessionName}`);
 };
 
@@ -107,9 +115,9 @@ const sendMessage = async (sessionName: string, text: string | null): Promise<vo
 const chooseSession = async (): Promise<string> => {
   const running = await runningSessions();
   if (running.length === 0) throw cliError("no sessions are running", "talos sessions start <folder>");
-  if (running.length === 1) return running[0]!.sessionName;
+  if (running.length === 1) return running[0]!.sessionId;
   if (!process.stdin.isTTY) throw cliError("there's more than one session; name one", "talos sessions <session> attach", 2);
-  const choices = running.map(({ sessionName, path, state }) => ({ value: sessionName, label: sessionName, hint: `${showPath(path)}, ${state === "idle" ? "ready" : state}` }));
+  const choices = running.map(({ sessionId, name, path, state }) => ({ value: sessionId, label: name, hint: `${showPath(path)}, ${state === "idle" ? "ready" : state}` }));
   const chosen = await askChoice("Attach to which session?", choices);
   if (!chosen) throw cliError("nothing attached");
   return chosen;
@@ -118,49 +126,55 @@ const chooseSession = async (): Promise<string> => {
 // The session's conversation in your terminal, and a line to type into,
 // until Ctrl-D (or Ctrl-C with no turn running) leaves it running.
 const attach = async (named: string | null): Promise<void> => {
-  const sessionName = named ?? (await chooseSession());
-  const isRunning = (await runningSessions()).some((session) => session.sessionName === sessionName);
-  if (!isRunning) throw cliError(`there's no session ${sessionName}`, "talos sessions");
+  const sessionId = named ?? (await chooseSession());
+  const isRunning = (await runningSessions()).some((session) => session.sessionId === sessionId);
+  if (!isRunning) throw cliError(`there's no session ${sessionId}`, "talos sessions");
   // Only attach loads the terminal UI and its native code, so if it can't load,
   // everything else (the service too) still runs.
   const { attachToSession } = await import("./attach");
-  await attachToSession(sessions, sessionName);
+  await attachToSession(sessions, sessionId);
 };
 
-export const stopSession = async (sessionName: string): Promise<void> => {
-  succeedOrFail(await sessions.stop(sessionName), "talos sessions");
-  // Remove it now, not at the next check, so a new session with this name doesn't get it.
-  await removeLoop(sessionName);
+export const stopSession = async (sessionId: string, sessionName: string): Promise<void> => {
+  succeedOrFail(await sessions.stop(sessionId), "talos sessions");
   say(`stopped ${sessionName}`);
 };
 
-export const openSession = async (sessionName: string): Promise<void> => {
-  const isRunning = (await runningSessions()).some((session) => session.sessionName === sessionName);
-  if (!isRunning) throw cliError(`there's no session ${sessionName}`, "talos sessions");
-  openPage(pageAddress(["sessions", await machineNameOrFail(), sessionName]));
+export const openSession = async (sessionId: string): Promise<void> => {
+  const isRunning = (await runningSessions()).some((session) => session.sessionId === sessionId);
+  if (!isRunning) throw cliError(`there's no session ${sessionId}`, "talos sessions");
+  openPage(pageAddress(["sessions", await machineNameOrFail(), sessionId]));
 };
 
-export const runSessionCommand = async (command: SessionCommand, flags: Flags): Promise<void> => {
-  if (isLoopCommand(command)) {
-    const isSessionRunning = async () => (await runningSessions()).some((session) => session.sessionName === command.sessionName);
-    return runLoopCommand(command, flags, isSessionRunning);
-  }
+export const runSessionCommand = async (typedCommand: SessionCommand, flags: Flags): Promise<void> => {
+  const running = "sessionId" in typedCommand && typedCommand.sessionId ? await runningSessions() : [];
+  const command = "sessionId" in typedCommand && typedCommand.sessionId ? { ...typedCommand, sessionId: findSessionId(typedCommand.sessionId, running) } : typedCommand;
+  // Shown by its name where it's running; a session that isn't keeps its id.
+  const runningNameOf = (sessionId: string) => running.find((session) => session.sessionId === sessionId)?.name ?? null;
+  const nameOf = (sessionId: string) => runningNameOf(sessionId) ?? sessionId;
+  if (isLoopCommand(command)) return runLoopCommand(command, flags, runningNameOf(command.sessionId));
   if (command.name === "sessions-list") return listSessions(flags);
   if (command.name === "sessions-handoff-settings") return runHandoffSettings(sessions, flags);
   if (command.name === "sessions-start") return void (await startSession(command.folder, flags));
-  if (command.name === "sessions-send") return sendMessage(command.sessionName, command.text);
-  if (command.name === "sessions-attach") return attach(command.sessionName);
-  if (command.name === "sessions-open") return openSession(command.sessionName);
+  if (command.name === "sessions-send") return sendMessage(command.sessionId, nameOf(command.sessionId), command.text);
+  if (command.name === "sessions-attach") return attach(command.sessionId);
+  if (command.name === "sessions-open") return openSession(command.sessionId);
   if (!(await sessions.isRunning())) {
     if (command.name === "runner-stop") return tell("talos: the session runner isn't running");
-    throw cliError(`there's no session ${command.sessionName}`, "talos sessions");
+    throw cliError(`there's no session ${command.sessionId}`, "talos sessions");
   }
   if (command.name === "sessions-handoff") {
-    succeedOrFail(await sessions.handOff(command.sessionName), "talos sessions");
-    return say(`${command.sessionName} will hand off`);
+    succeedOrFail(await sessions.handOff(command.sessionId), "talos sessions");
+    return say(`${nameOf(command.sessionId)} will hand off`);
   }
   if (command.name === "sessions-stop") {
-    return stopSession(command.sessionName);
+    return stopSession(command.sessionId, nameOf(command.sessionId));
+  }
+  if (command.name === "sessions-rename") {
+    const name = toSessionName(command.newName);
+    if (!name) throw cliError("the name is empty");
+    succeedOrFail(await sessions.rename(command.sessionId, name), "talos sessions");
+    return say(`renamed ${nameOf(command.sessionId)} to ${name}`);
   }
   await sessions.stopRunner();
   say("stopped the session runner and its sessions");

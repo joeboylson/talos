@@ -4,7 +4,7 @@ import { IMAGE_WAIT_MS } from "@/constants";
 
 type WithoutId<T> = T extends unknown ? Omit<T, "type" | "requestId"> : never;
 export type LoadedImage = WithoutId<ImageAnswer>;
-export type ImageSession = { machineId: string; sessionName: string };
+export type ImageSession = { machineId: string; sessionId: string };
 export type LoadImage = (session: ImageSession, imageId: string, signal: AbortSignal) => Promise<LoadedImage>;
 
 // One at a time, so a conversation full of big images can't back up the page's

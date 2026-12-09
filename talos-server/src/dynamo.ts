@@ -9,10 +9,14 @@ import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import type { Logger } from "talos-shared";
 
 // Each table and the one field that identifies a row in it.
+// The pairings table's rows also carry expiresAtS for DynamoDB's own expiry
+// (TTL), switched on with the real table; the emulator's table doesn't need
+// it, since every read checks the expiry anyway.
 export const TABLES = {
   machines: { suffix: "machines", keyField: "machineId" },
   signIns: { suffix: "sign-ins", keyField: "signInId" },
   settings: { suffix: "settings", keyField: "settingName" },
+  pairings: { suffix: "pairings", keyField: "pairingId" },
 } as const;
 
 export type TableName = keyof typeof TABLES;

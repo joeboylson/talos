@@ -7,7 +7,7 @@ import { changeFromFlags, describeHandoffSettings, runHandoffSettings } from "..
 const SETTINGS: HandoffSettings = { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" };
 
 test("the commands are read, flags and all", () => {
-  expect(parseCommand(["sessions", "web", "handoff"])).toEqual({ name: "sessions-handoff", sessionName: "web" });
+  expect(parseCommand(["sessions", "web", "handoff"])).toEqual({ name: "sessions-handoff", sessionId: "web" });
   expect(parseCommand(["sessions", "web", "handoff", "now"]).name).toBe("unknown");
   const { words, flags } = parseArgs(["handoff", "--auto", "off", "--warn", "40", "--at", "70", "--timing", "mid-task"]);
   expect(parseCommand(words)).toEqual({ name: "sessions-handoff-settings" });

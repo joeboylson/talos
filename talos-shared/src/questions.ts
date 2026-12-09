@@ -1,4 +1,5 @@
 import { LIMITS } from "./limits";
+import { isRecord, isTextUpTo } from "./value-checks";
 
 // Claude Code's own questions, which the person answers on the page or in attach.
 export type AskedQuestion = { question: string; header: string; options: { label: string; description: string }[]; multiSelect: boolean };
@@ -7,15 +8,13 @@ export type AskedQuestion = { question: string; header: string; options: { label
 // against the questions it holds.
 export type QuestionAnswer = { choices: number[]; text?: string };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const isText = (value: unknown, maxLength: number): value is string => typeof value === "string" && value.length <= maxLength;
 const isList = (value: unknown, maxLength: number): value is unknown[] => Array.isArray(value) && value.length > 0 && value.length <= maxLength;
 
 // All of them, or null if any can't be read: part of them would get only part
 // of an answer.
 export const readAskedQuestions = (value: unknown): AskedQuestion[] | null => {
   if (!isList(value, LIMITS.maxAskedQuestions)) return null;
-  const isShown = (text: unknown): text is string => isText(text, LIMITS.maxQuestionTextLength);
+  const isShown = (text: unknown): text is string => isTextUpTo(text, LIMITS.maxQuestionTextLength);
   const questions = value.map((asked): AskedQuestion | null => {
     if (!isRecord(asked) || !isShown(asked.question) || !isShown(asked.header) || !isList(asked.options, LIMITS.maxQuestionOptions)) return null;
     const options = asked.options.flatMap((option) => (isRecord(option) && isShown(option.label) && isShown(option.description) ? [{ label: option.label, description: option.description }] : []));
@@ -31,7 +30,7 @@ export const readQuestionAnswers = (value: unknown): QuestionAnswer[] | null => 
     const { choices, text } = answer;
     if (!choices.every((choice) => Number.isInteger(choice) && choice >= 0 && choice < LIMITS.maxQuestionOptions)) return null;
     if (text === undefined) return { choices };
-    return isText(text, LIMITS.maxOwnAnswerLength) ? { choices, text } : null;
+    return isTextUpTo(text, LIMITS.maxOwnAnswerLength) ? { choices, text } : null;
   });
   return answers.every((answer) => answer !== null) ? answers : null;
 };

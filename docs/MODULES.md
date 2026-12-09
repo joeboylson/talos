@@ -68,7 +68,9 @@ Each block below is listed as what goes in → what comes out.
     runs as Claude; otherwise it runs the pinned Claude Code, headless (no
     terminal: JSON lines on its input and output).
   - In, through its plain calls (`connectToSessions({ home, runnerScript })`):
-    start a session in a folder, send it a message with any images (one per
+    start a session in a folder under the caller's own id for it (with a name
+    to show, and any extra env for it alone, like the login it runs on, kept
+    out of its command line), rename it (its id stays), send it a message with any images (one per
     turn, waiting while a turn runs), send a waiting one now by its id (it
     stops the turn and goes in next), hand it off, read and set when
     sessions hand off, interrupt its turn, answer a
@@ -106,7 +108,7 @@ Each block below is listed as what goes in → what comes out.
     `runner.lock.turn` (held while a starting runner looks at that lock and takes it),
     `runner.log` (moved to `runner.log.1` past 10 MB when a runner starts),
     `quarantine.log` (dropped items' data), `handoff.json` (the handoff
-    settings), `handoffs/<session>/` (each session's newest 50 notes) and `session-groups.json` (what a runner that dies outright leaves to end).
+    settings), `handoffs/<session>/` (each session's newest 50 notes, removed when it ends) and `session-groups.json` (what a runner that dies outright leaves to end).
   - Holds: the session runner, the mod (`mod/`, run inside every session's
     Claude Code, with its own tests under Claude Code's kit; it gives the
     session talos's tools, asks the runner about each tool call and Stop,
@@ -143,51 +145,136 @@ Each block below is listed as what goes in → what comes out.
     `sendLive` / `dropFeed` (an ordered list of items, resent in batches),
     `isConnected` and `stop`. Its keep-alive is its own: the hub sends
     `{type: "ping", id}`, the link answers `{type: "pong", id}`.
+    `retryWaitFor(failedAttempts, firstRetryMs, longestRetryMs)` is its
+    doubling wait, for a program that picks its own (`retryWaitMs`).
   - Shown by: `examples/notes-sync`, `examples/greenhouse-sensor`,
     `examples/build-worker` (a small hub of their own in `examples/kit/`).
   - Lives in: `talos/src/talos-machine-link/`, tests in its own `tests/` and
     each example's `tests/`, all run by its `check.sh`.
-- **`talos-relay`** (not created). The hub between devices and viewers, by
+- **`talos-relay`** (created). The hub between devices and viewers, by
   owner (talos: the server, between machines and pages). It carries messages
   without reading them; talos reads them and tells it what to do. Runs on
   Bun's sockets (a known limit).
-  - In: each socket as it opens, already checked by the program (a device
-    with its id and owner; a viewer with its owner, when its sign-in expires
-    and when its check began); each owner's device list, with a read number;
-    sign-outs and removals with their times; a device's new name; and, per
-    message the program has read: keep a report field, keep a feed's entries
-    (with the program's merge), end a feed, send to a device or to viewers,
-    remember or take back a request id.
-  - Out: each message a device or viewer sent, with who sent it; a device
-    connected or disconnected, a viewer opened; what's kept, when asked.
+  - In: each socket as it opens, already checked by the program (its own
+    socket data, which `identify` turns into a device with its id and owner,
+    or a viewer with its owner, when its sign-in expires and when its check
+    began); a way to read an owner's device list, and the message the list
+    is sent as; the report a device has before it says anything; the
+    program's feed merge; sign-outs and removals (timed by the relay);
+    optionally, a way to ask which open viewers have signed out, and which
+    connected devices were removed, where the relay can't see (talos: on the
+    other server process during a deploy); a
+    change to a connected device's data (talos: its new name); and, per
+    message the program has read: keep report fields, keep a feed's entries,
+    end a feed, send to a device or to viewers, remember or take back a
+    request id. Also close codes, a device keep-alive message, and limits.
+  - Out: each message a device or viewer sent, unread, with its socket; a
+    device connected or disconnected, a viewer opened (after its device
+    list) or closed; a socket's handler failing, a device list that couldn't
+    be read; whether a send to a device went (false when it isn't connected
+    or Bun dropped it); what's kept, when asked.
   - Holds: open sockets by owner, a newer device connection replacing the
-    older; per-socket budgets, checked before anything is parsed; each
-    viewer's backed-up send queue and its cap; the keep-alive timer, silence
-    and sign-in expiry; remembered request ids, capped per viewer; per
-    device, its last report (shown while offline), its live report and its
-    feeds; the coalesced device-list send.
-  - Will be shown by: `examples/thermostats`, `examples/deliveries`,
-    `examples/team-chat-bots`.
-  - Will live in: `talos-server/src/talos-relay/`.
-- **`talos-pairing`** (not created). Gives a new machine its key.
-  - In: a machine's name, the code a person enters, who approved it.
-  - Out: a machine key, or a pairing still waiting.
-  - Will live in: `talos-server/src/talos-pairing/`, with the machine's half in
-    `talos/src/talos-pairing/`.
-- **`talos-loops`** (not created; built inside talos for now, in
-  `talos/src/loops/`). Runs something on a schedule until a limit.
-  - In: what to run each time (talos: send a session a message), a cron
-    schedule, a limit (a number of runs or an end time), whether it can run
-    now (talos: the session is free), and where to keep its loops and their
-    history.
-  - Out: each run as it comes due, sent or skipped (busy, couldn't read what
-    to send, the machine was off), the next run, and when it's reached its limit.
-  - Holds: reading cron, the run rules (late runs, limits, restarts, edits from
-    the next run), and the history. Most of it is already free of talos:
-    `cron.ts` doesn't touch it, and `loop.ts` only takes its types and limits
-    from `talos-shared`, which the page uses too. `loop-page.ts` stays in talos.
+    older; per-socket budgets, checked before the program sees a message;
+    each viewer's backed-up send queue and its cap; the keep-alive tick
+    (`pingAll`, on the program's timer), silence, sign-in expiry and those
+    sign-out and removal checks;
+    remembered request ids, capped per viewer; per device, its last report
+    (shown while offline), its live report and its feeds; each owner's
+    device list from its newest read, and the coalesced device-list send.
+  - Calls: `createRelay(options)` gives `websocketHandlers` (for
+    `Bun.serve`), `pingAll`, `sendToDevice`, `sendToViewer`,
+    `sendToViewers`, `deviceData`, `updateDevice`, `connectedDeviceIds`,
+    `keepReport`, `liveReport`, `shownReport`, `keepFeed`, `endFeed`,
+    `feedNames`, `feed`, `rememberRequest`, `takeRequest`,
+    `refreshDeviceList`, `deviceList`, `signOut` and `removeDevice`; plus
+    `RELAY_DEFAULTS`, `RELAY_CLOSES` and `steadyNow` (the clock a socket's
+    `checkedAtMs` is on).
+  - Shown by: `examples/thermostats`, `examples/deliveries`,
+    `examples/team-chat-bots` (a small hub of their own in `examples/kit/`).
+  - Lives in: `talos-server/src/talos-relay/`, tests in its own `tests/` and
+    each example's `tests/`, all run by its `check.sh`.
+- **`talos-pairing`** (created). Gives a new device its key (talos: a
+  machine). Two halves, one on each side, each its own module with its own
+  `index.ts`, since the device and the hub are separate programs. Neither
+  knows the transport: talos carries them over its HTTP routes.
+  - The hub's half. In: a device's name and where it asked from (talos: its
+    address), the code a person types, who approved it (any shape the program
+    likes), the limits (a code's lifetime, how many may wait in all and
+    from one source), and where waiting pairings are kept (a store: list,
+    find, add, and approve and take, each checked and changed in one step;
+    talos: a DynamoDB table, so every server instance shares them). Out: a code to show; whether a pairing is waiting,
+    approved (and by whom) or expired; and, once, the device's key
+    (`<deviceId>.<secret>`). Refusals: `too-many-from-source`,
+    `too-many-waiting`, `no-such-code`, `not-approved`.
+  - Holds (hub): the rules on waiting pairings (expiry, checked on every
+    read; the caps; approving once and collecting once, through the store's
+    one-step changes); an in-memory store for one hub alone; the codes (8
+    letters with no 0/O or 1/I, typed in any case, with or without the dash);
+    making keys, and reading them back (device and pairing ids are only ever
+    UUIDs; anything else is turned down unread). Talos keeps
+    the database, the hash of each key's secret, the per-address and
+    per-person attempt limits, the machine limit, naming and the log.
+  - Calls (hub): `createPairings({ lifetimeMs, maxWaiting,
+    maxWaitingPerSource, store, now? })` gives `start(deviceName, source)`,
+    `check(pairingId)`, `approve(typedCode, approver)` and
+    `collect(pairingId)`, each answering later (a promise); plus
+    `createMemoryPairingStore`, `createDeviceKey`, `formatDeviceKey` and
+    `parseDeviceKey`.
+  - The device's half. In: the hub's three calls (`start`, `check`,
+    `collect`), which hub it is, the device's name, a place to keep the code
+    being waited on (`read`, `save`, `forget`), how often to check, and the
+    owner's yes or no to whoever entered the code. Out: the key the hub gave,
+    with who approved it, or `not-confirmed`; the code to show, still waiting,
+    and a code that ran out.
+  - Holds (device): showing the kept code again after a restart (same hub and
+    name, until it runs out), checking until it's entered, a new code when one
+    runs out, forgetting an entered code either way, and asking the owner
+    before any key is collected.
+  - Calls (device): `pairDevice(options)`.
+  - Shown by: the hub's half, `examples/tv-sign-in`, `examples/office-printers`,
+    `examples/lab-scales`; the device's half, `examples/cli-login`,
+    `examples/kiosk-restart`, `examples/baby-monitor` (a small hub of their own
+    in `examples/kit/`).
+  - Lives in: `talos-server/src/talos-pairing/` (the hub's half) and
+    `talos/src/talos-pairing/` (the device's half), tests in each one's own
+    `tests/` and each example's `tests/`, all run by each one's `check.sh`.
+- **`talos-loops`** (created). Runs something on a schedule until a limit.
+  - In: where to keep the loops (a folder), how to read a kept job (the
+    program's own shape; talos: the message to send), and an optional step
+    before every write (talos: check that `~/.talos` is this user's own).
+    Each loop is a name, a job, a cron schedule, a limit (a number of runs,
+    or an end time) and when it started. At each check: whether each loop
+    can run now (ready, busy, or gone; talos: the session is free, busy, or
+    ended), and what to run (talos: send the session the message), which
+    answers ran, busy or unreadable.
+  - Out: each check's runs, per loop: ran or skipped (busy, unreadable,
+    missed while nothing was checking), and ended once it reaches its
+    limit; a loop that's gone, or one that failed (its error, so the others
+    still run); the next run; why a schedule or limit isn't allowed.
+  - Holds: reading cron (local time; when the clocks go back, a fixed time
+    like `30 1 * * *` runs once and any other schedule runs in both hours),
+    the run rules (a run due over a minute ago was missed,
+    counted once; at most 999 runs or 7 days; a restart counts from its new
+    start; every check reads each loop again, so an edit counts from the
+    next run), the checks over time (each starting after the last ends, from
+    its time), and the files: one private file per loop, swapped in whole,
+    and one history per loop that only the checks add to (a last line a
+    crash cut off is dropped).
+  - Calls: `parseCron`, `dueTimesBetween`, `loopProblem`, `checkLoop`,
+    `nextRunMs`, `ranRunCount`, `hasLoopEnded`, `openLoopStore` (names, read,
+    save, remove, removeAll, readHistory, addToHistory), `checkLoops`,
+    `repeatChecks` (with a clock that can be a pretend one), plus
+    `LOOP_LIMITS`. Talos converts its runs to `talos-shared`'s words (sent,
+    machine-off, unreadable-file) for the page and `--json`; a talos test
+    fails if `talos-shared`'s limits drift from `LOOP_LIMITS`.
+  - Stays in talos (`talos/src/loops/`): the talos command, attach's menu,
+    the page's view and changes (`loop-page.ts`), the message and its file
+    checks, the text, and sending to a session.
   - Grows into: loop templates and tasks (docs/TASKS.md).
-  - Will live in: `talos/src/talos-loops/`.
+  - Shown by: `examples/study-plan`, `examples/photo-backup`,
+    `examples/cafe-board` (a pretend clock in `examples/kit/`).
+  - Lives in: `talos/src/talos-loops/`, tests in its own `tests/` and each
+    example's `tests/`, all run by its `check.sh`.
 - **`talos-assignments`** (created). Moves tasks through a pipeline's steps,
   gives out each step's work as an assignment, and checks what comes back
   (docs/TASKS.md, 100–105). Every call is pure: a board in, the next board or
@@ -203,7 +290,8 @@ Each block below is listed as what goes in → what comes out.
     assign, tasks held); a briefing for whoever takes an assignment.
   - Holds: assignments as HL7 FHIR R5 Tasks, and only the status changes
     FHIR allows; reports held to a short shape (one summary, files, checks
-    as pass/fail/skipped, a review's decision, notes; 4,000 bytes at most);
+    as pass/fail/skipped, a review's decision, which can only send back to
+    a step the pipeline has, notes; 4,000 bytes at most);
     one open assignment per task; a yes to move into a step with another
     status; two failed tries in a row at a step hold the task until a person
     releases it.
@@ -215,23 +303,71 @@ Each block below is listed as what goes in → what comes out.
     `examples/home-repairs`.
   - Lives in: `talos/src/talos-assignments/`, tests in its own `tests/` and
     each example's `tests/`, all run by its `check.sh`.
-- **`talos-accounts`** (not created). Keeps several Claude logins and says which
-  one a session should use, so talos can replace janus.
-  - In: the saved logins (long-lived tokens), the switching rules (pin to one,
-    or move at a % of the weekly or 5-hour limit, notify only, move back on
-    reset).
-  - Out: each account's usage and when it resets, and which account a session
-    should use now, with the settings to start it on that account.
-  - Holds: the logins, reading usage, the switching rules.
-  - Needs from `talos-sessions`: extra settings for one session when it
-    starts, and restarting a session with new settings while keeping its
-    conversation, between turns.
-  - Will live in: `talos/src/talos-accounts/`.
-- **`talos-sign-in`** (not created). Signs people in.
-  - In: a request.
-  - Out: the signed-in person, or none.
-  - Holds: GitHub sign-in and session cookies.
-  - Will live in: `talos-server/src/talos-sign-in/`.
+- **`talos-accounts`** (created). Keeps several Claude logins and says which
+  one a worker should use (talos: a session), so talos can replace janus.
+  Every choice is pure: usage and the time in, an account out. It stores
+  nothing: the program keeps the logins and hands them in.
+  - In: the saved accounts (a name and a long-lived login, from
+    `claude setup-token`); the switching rules per worker (pin to one, or a
+    switch through accounts in order that moves at a percent of any usage
+    limit, or only notifies, and moves back once an earlier one resets), with
+    the limit names the usage reader reports, so a misspelled one is refused; a
+    usage reader (a function, so tests and examples use fakes); the last
+    usage known; the account the worker is on now; the time.
+  - Out: each account's usage (percent and reset time per limit), the last
+    known when a read fails, with why (any login in it hidden); the accounts
+    whose login was refused, for the program to leave out of the choice (an
+    account with no usage known counts as having room); which
+    account a worker should use now and why (`pinned`, `first-with-room`,
+    `has-room`, `moved`, `moved-back`, `notify-only`, `all-at-limit`,
+    `no-account`); every limit reached, and which are new since the last
+    choice; the start settings for an account (its login in
+    `CLAUDE_CODE_OAUTH_TOKEN`, for the environment only, never the command
+    line).
+  - Holds: the switching rules and reading them, reset handling, and
+    Claude's usage reader: the endpoint Claude Code's `/usage` reads
+    (undocumented, so it may change), with `fetch` passed in.
+  - Calls: `chooseAccount`, `newHits`, `checkUsage`, `readRules`,
+    `claudeUsageReader`, `readClaudeUsageAnswer`, `startSettings`,
+    `limitsHit`, `windowAt`, `hideLogins`.
+  - Needs from `talos-sessions`: extra env for one session when it starts
+    (done: `start(..., { env })`), and restarting a session with new env
+    while keeping its conversation, between turns (not built yet).
+  - Shown by: `examples/night-batch`, `examples/usage-board`,
+    `examples/ci-runners`.
+  - Lives in: `talos/src/talos-accounts/`, tests in its own `tests/` and each
+    example's `tests/`, all run by its `check.sh`.
+- **`talos-sign-in`** (created). Signs people in with GitHub and keeps them
+  signed in with a session cookie.
+  - In: a request; the site's origin, a signing secret, cookie names and
+    lifetimes; the GitHub app (id, secret, callback, User-Agent, and a fake
+    GitHub's addresses for tests); where sign-ins are kept, as functions
+    (find one, save a new one only if none is there yet, in one step, saying
+    whether it saved, end a sign-in's sessions: add one to its sign-out count
+    in one step); who may join (asked only for a sign-in seen
+    for the first time); where to send the browser once signed in or turned
+    away; and, optionally, a logger and what to do on a sign out.
+  - Out: the signed-in person (person id, sign-in id, name, when the session
+    ends, and the sign-out count it was made under), or none; the
+    redirects and cookies of signing in and out; a sign out, to the program.
+  - Holds: the GitHub round trip (the state in a cookie, checked in constant
+    time before GitHub is asked anything, and the code swapped for GitHub's
+    permanent account number); one person per account, even when its first
+    two sign-ins come at once; session tokens signed with the secret, which
+    count only before they expire and while their sign-in still exists,
+    belongs to the same person and hasn't signed out since; trusted requests
+    (a session and the site's own Origin); cookies that are HttpOnly,
+    SameSite=Lax, Path=/, and on https Secure and `__Host-`.
+  - Calls: `createGithubSignIn(options)` gives `startSignIn`,
+    `finishSignIn`, `signOut`, `readPerson` and `readTrustedPerson`;
+    `createSessions(options)` gives only the reading (plus making and ending
+    a session cookie). Also `buildGithubSignInId`, `createSessionToken`,
+    `cookieName` and `GITHUB_URLS`.
+  - Shown by: `examples/book-club`, `examples/bake-sale`,
+    `examples/lending-desk` (a fake GitHub, a pretend browser and a small
+    site of their own in `examples/kit/`).
+  - Lives in: `talos-server/src/talos-sign-in/`, tests in its own `tests/`
+    and each example's `tests/`, all run by its `check.sh`.
 
 ## `talos-utils`: general helpers (not created)
 

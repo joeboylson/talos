@@ -1,28 +1,30 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { Logger } from "talos-shared";
 import type { MachineRecord, MachinesTable } from "../../machines-table";
-import { createPairingRoutes } from "../../pairing-routes";
+import { createPairingRoutes, type Approver } from "../../pairing-routes";
+import { createMemoryPairingStore } from "../../talos-pairing";
 import type { RequestChecks } from "../../request-checks";
-import { allowAttempt, allowBytes, readClientAddress } from "../../utils/rate-limit";
+import { allowAttempt, readClientAddress } from "../../utils/rate-limit";
 import { PAIRING_LIFETIME_MS } from "../../constants";
 import { SERVER_LIMITS } from "../../limits";
 
 const ORIGIN = "https://talos.test";
 const people = { joe: { personId: "joe", signInId: "github-id:1", displayName: "joe" }, eve: { personId: "eve", signInId: "github-id:2", displayName: "eve" } };
 
-const setUp = (existingMachines: MachineRecord[] = []) => {
+// store: where waiting pairings are kept; two setUps sharing one are two server instances.
+const setUp = (existingMachines: MachineRecord[] = [], store = createMemoryPairingStore<Approver>()) => {
   const logLines: string[] = [];
   const log: Logger = { event: (line) => logLines.push(line), detail: (line) => logLines.push(line), warn: (line) => logLines.push(line) };
   const savedMachines: MachineRecord[] = [...existingMachines];
   const machinesTable = {
-    listMachines: async () => savedMachines,
+    listOwnMachines: async (personId: string) => savedMachines.filter((machine) => machine.ownerPersonId === personId),
     saveMachine: async (machine: MachineRecord) => void savedMachines.push(machine),
   } as unknown as MachinesTable;
   // The fake sign-in check reads who is asking from a test-only header.
   const checks = {
     readTrustedPerson: async (request: Request) => people[request.headers.get("x-test-person") as keyof typeof people] ?? null,
   } as unknown as RequestChecks;
-  const routes = createPairingRoutes(machinesTable, checks, async () => {}, log);
+  const routes = createPairingRoutes(machinesTable, store, checks, async () => {}, log);
   const post = (body: unknown, person?: keyof typeof people) =>
     new Request(ORIGIN, { method: "POST", body: JSON.stringify(body), headers: person ? { "x-test-person": person } : {} });
   return { routes, post, savedMachines, logLines };
@@ -42,6 +44,16 @@ describe("pairing", () => {
     const collected = (await (await setup.routes.collect(setup.post({ pairingId }))).json()) as { machineKey: string };
     expect(collected.machineKey).toBeString();
     expect(setup.savedMachines.map((machine) => machine.ownerPersonId)).toEqual(["joe"]);
+  });
+
+  test("a machine can start on one server instance and be approved and collected on another", async () => {
+    const store = createMemoryPairingStore<Approver>();
+    const [first, second] = [setUp([], store), setUp([], store)];
+    const { pairingId, userCode } = await startPairing(first);
+    expect((await second.routes.approve(second.post({ userCode }, "joe"))).status).toBe(200);
+    expect(await (await first.routes.poll(first.post({ pairingId }))).json()).toEqual({ status: "approved", approvedBy: "joe" });
+    expect((await second.routes.collect(second.post({ pairingId }))).status).toBe(200);
+    expect((await first.routes.collect(first.post({ pairingId }))).status).toBe(404);
   });
 
   test("a code can be approved once: someone entering it second gets nothing", async () => {
@@ -186,20 +198,6 @@ describe("allowAttempt", () => {
   });
   test("an attempt exactly one window old has fallen out", () => {
     expect(allowAttempt([0, 500], 1000, limit)).toEqual({ isAllowed: true, timesMs: [500, 1000] });
-  });
-});
-
-describe("allowBytes", () => {
-  const limit = { windowMs: 1000, maxBytes: 100 };
-  test("allows up to the byte budget in the window, then drops", () => {
-    expect(allowBytes(undefined, 0, 60, limit)).toEqual({ isAllowed: true, window: { startMs: 0, bytes: 60 } });
-    // A message over the remaining budget is dropped and NOT counted (it wasn't parsed)...
-    expect(allowBytes({ startMs: 0, bytes: 60 }, 10, 60, limit)).toEqual({ isAllowed: false, window: { startMs: 0, bytes: 60 } });
-    // ...so a small one still fits.
-    expect(allowBytes({ startMs: 0, bytes: 60 }, 10, 40, limit)).toEqual({ isAllowed: true, window: { startMs: 0, bytes: 100 } });
-  });
-  test("the budget resets after the window", () => {
-    expect(allowBytes({ startMs: 0, bytes: 100 }, 1500, 80, limit)).toEqual({ isAllowed: true, window: { startMs: 1500, bytes: 80 } });
   });
 });
 

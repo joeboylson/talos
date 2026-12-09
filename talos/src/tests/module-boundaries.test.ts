@@ -162,12 +162,61 @@ const TALOS_ASSIGNMENTS: ModuleLayout = {
   scripts: [],
 };
 
+const TALOS_PAIRING: ModuleLayout = {
+  moduleFolder: join(SOURCE_ROOT, "talos-pairing"),
+  utilsFolder: join(SOURCE_ROOT, "talos-utils"),
+  reachIns: {},
+  scripts: [],
+};
+
+const SERVER_SOURCE_ROOT = join(REPO_ROOT, "talos-server", "src");
+const TALOS_PAIRING_HUB: ModuleLayout = {
+  moduleFolder: join(SERVER_SOURCE_ROOT, "talos-pairing"),
+  utilsFolder: join(SERVER_SOURCE_ROOT, "talos-utils"),
+  reachIns: {},
+  scripts: [],
+};
+
+const TALOS_ACCOUNTS: ModuleLayout = {
+  moduleFolder: join(SOURCE_ROOT, "talos-accounts"),
+  utilsFolder: join(SOURCE_ROOT, "talos-utils"),
+  reachIns: {},
+  scripts: [],
+};
+
+const TALOS_LOOPS: ModuleLayout = {
+  moduleFolder: join(SOURCE_ROOT, "talos-loops"),
+  utilsFolder: join(SOURCE_ROOT, "talos-utils"),
+  reachIns: {},
+  scripts: [],
+};
+
+const TALOS_RELAY: ModuleLayout = {
+  moduleFolder: join(SERVER_SOURCE_ROOT, "talos-relay"),
+  utilsFolder: join(SERVER_SOURCE_ROOT, "talos-utils"),
+  reachIns: {},
+  scripts: [],
+};
+
+const TALOS_SIGN_IN: ModuleLayout = {
+  moduleFolder: join(SERVER_SOURCE_ROOT, "talos-sign-in"),
+  utilsFolder: join(SERVER_SOURCE_ROOT, "talos-utils"),
+  reachIns: {},
+  scripts: [],
+};
+
 describe("module boundaries", () => {
   const tree = readSourceTree(REPO_ROOT);
   test.each([
     ["talos-sessions", TALOS_SESSIONS],
     ["talos-machine-link", TALOS_MACHINE_LINK],
     ["talos-assignments", TALOS_ASSIGNMENTS],
+    ["talos-pairing (the device's half)", TALOS_PAIRING],
+    ["talos-pairing (the hub's half)", TALOS_PAIRING_HUB],
+    ["talos-accounts", TALOS_ACCOUNTS],
+    ["talos-loops", TALOS_LOOPS],
+    ["talos-relay", TALOS_RELAY],
+    ["talos-sign-in", TALOS_SIGN_IN],
   ])("%s is used only through its index.ts and stands on its own", (_name, layout) => {
     expect([...findBoundaryBreaks(tree, layout), ...linksIn(layout.moduleFolder)]).toEqual([]);
   });

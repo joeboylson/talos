@@ -13,11 +13,11 @@ const readStored = () => {
 // Each session opened goes to the top of the list.
 export const useRecentSessions = (openSession: VisitedSession | null): VisitedSession[] => {
   const [visited, setVisited] = useState(readStored);
-  const { machineName = null, sessionName = null } = openSession ?? {};
+  const { machineName = null, sessionId = null } = openSession ?? {};
   useEffect(() => {
-    if (machineName === null || sessionName === null) return;
+    if (machineName === null || sessionId === null) return;
     setVisited((current) => {
-      const next = addVisit(current, { machineName, sessionName });
+      const next = addVisit(current, { machineName, sessionId });
       try {
         localStorage.setItem(RECENT_SESSIONS_STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -25,6 +25,6 @@ export const useRecentSessions = (openSession: VisitedSession | null): VisitedSe
       }
       return next;
     });
-  }, [machineName, sessionName]);
+  }, [machineName, sessionId]);
   return visited;
 };

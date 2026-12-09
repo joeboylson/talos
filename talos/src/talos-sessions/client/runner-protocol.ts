@@ -6,12 +6,12 @@ import { readSessionEntries, readSessionList, type SessionEntry, type SessionSum
 // changes, and each session's entries as Claude Code saves them.
 export type RunnerEvent =
   | { type: "sessions"; sessions: SessionSummary[] }
-  | { type: "session-entries"; sessionName: string; entries: SessionEntry[] }
+  | { type: "session-entries"; sessionId: string; entries: SessionEntry[] }
   // Something the owner asked for that didn't happen, like a held answer dropped.
-  | { type: "notice"; sessionName: string; message: string }
+  | { type: "notice"; sessionId: string; message: string }
   // A message that waited for its turn and won't go in (after an interrupt),
   // given back to the page that sent it (its request id).
-  | { type: "message-returned"; sessionName: string; text: string; requestId?: string };
+  | { type: "message-returned"; sessionId: string; text: string; requestId?: string };
 
 // What the session runner sends when it turns a request down: a fixed code a
 // program can check, and a reason to show. A malformed request isn't a refusal:
@@ -48,7 +48,19 @@ export const readRefusal = (value: unknown): Refusal | null => {
   return knownCode && typeof reason === "string" ? { code: knownCode, reason } : null;
 };
 
-export type StartSessionRequest = { sessionName: string; folderName: string; path: string };
+// env: extra environment for this one session's Claude Code (like a login).
+export type StartSessionRequest = { sessionId: string; name: string; folderName: string; path: string; env?: Record<string, string> };
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+// Extra env as sent: names a shell takes, string values. undefined when none was sent.
+export const readSessionEnv = (value: unknown): Record<string, string> | undefined | null => {
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const entries = Object.entries(value);
+  const isEnv = entries.every(([name, text]) => ENV_NAME.test(name) && typeof text === "string" && !text.includes("\0"));
+  return isEnv ? Object.fromEntries(entries) : null;
+};
 
 export const RUNNER_ROUTES = {
   health: "/health",
@@ -59,10 +71,10 @@ export const RUNNER_ROUTES = {
 } as const;
 
 export const sessionRoute = (
-  sessionName: string,
-  action: "send" | "send-now" | "hand-off" | "stop" | "interrupt" | "ask" | "answer" | "answer-permission" | "answer-questions" | "reply-level",
+  sessionId: string,
+  action: "send" | "rename" | "send-now" | "hand-off" | "stop" | "interrupt" | "ask" | "answer" | "answer-permission" | "answer-questions" | "reply-level",
 ) =>
-  `${RUNNER_ROUTES.sessions}/${encodeURIComponent(sessionName)}/${action}`;
+  `${RUNNER_ROUTES.sessions}/${encodeURIComponent(sessionId)}/${action}`;
 
 // One event per line, so a stream can be read line by line.
 export const encodeRunnerEvent = (runnerEvent: RunnerEvent): string => `${JSON.stringify(runnerEvent)}\n`;
@@ -76,21 +88,21 @@ export const parseRunnerEvent = (line: string): RunnerEvent | null => {
     return sessions ? { type: "sessions", sessions } : null;
   }
   if (eventType === "session-entries") {
-    const sessionName: unknown = Reflect.get(value, "sessionName");
+    const sessionId: unknown = Reflect.get(value, "sessionId");
     const entries = readSessionEntries(Reflect.get(value, "entries"));
-    return typeof sessionName === "string" && entries ? { type: "session-entries", sessionName, entries } : null;
+    return typeof sessionId === "string" && entries ? { type: "session-entries", sessionId, entries } : null;
   }
   if (eventType === "notice") {
-    const sessionName: unknown = Reflect.get(value, "sessionName");
+    const sessionId: unknown = Reflect.get(value, "sessionId");
     const message: unknown = Reflect.get(value, "message");
-    return typeof sessionName === "string" && typeof message === "string" ? { type: "notice", sessionName, message } : null;
+    return typeof sessionId === "string" && typeof message === "string" ? { type: "notice", sessionId, message } : null;
   }
   if (eventType === "message-returned") {
-    const [sessionName, text, requestId] = ["sessionName", "text", "requestId"].map((field) => Reflect.get(value, field));
-    if (typeof sessionName !== "string" || typeof text !== "string") return null;
-    return { type: "message-returned", sessionName, text, ...(typeof requestId === "string" && { requestId }) };
+    const [sessionId, text, requestId] = ["sessionId", "text", "requestId"].map((field) => Reflect.get(value, field));
+    if (typeof sessionId !== "string" || typeof text !== "string") return null;
+    return { type: "message-returned", sessionId, text, ...(typeof requestId === "string" && { requestId }) };
   }
   return null;
 };
 
-export const sessionNameOf = (request: BunRequest): string => request.params.sessionName ?? "";
+export const sessionIdOf = (request: BunRequest): string => request.params.sessionId ?? "";

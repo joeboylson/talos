@@ -18,8 +18,8 @@ const run = (call: string): unknown => {
   if (ran.exitCode !== 0) throw new Error(ran.stderr.toString());
   return JSON.parse(ran.stdout.toString());
 };
-const save = (path: string, outputId = "one", sessionName = "fix") => run(`saveShownImage(${JSON.stringify(path)}, ${JSON.stringify({ sessionName, outputId })})`);
-const read = (imageId: string, sessionName = "fix") => run(`readShownImage(${JSON.stringify(sessionName)}, ${JSON.stringify(imageId)})`);
+const save = (path: string, outputId = "one", sessionId = "fix") => run(`saveShownImage(${JSON.stringify(path)}, ${JSON.stringify({ sessionId, outputId })})`);
+const read = (imageId: string, sessionId = "fix") => run(`readShownImage(${JSON.stringify(sessionId)}, ${JSON.stringify(imageId)})`);
 
 const PNG_START = Buffer.from("89504e470d0a1a0a", "hex");
 const pngOf = (size: number) => Buffer.concat([PNG_START, Buffer.alloc(size - PNG_START.length)]);

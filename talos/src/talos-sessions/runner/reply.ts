@@ -22,34 +22,34 @@ const levelOf = (session: HeldSession | undefined) => {
 };
 
 // What the session is told about its reply, with each message that goes in.
-export const replyInstructions = (sessionName: string): string | null => {
-  const found = levelOf(heldSessions.get(sessionName));
+export const replyInstructions = (sessionId: string): string | null => {
+  const found = levelOf(heldSessions.get(sessionId));
   return found?.levels[found.chosen - 1]?.instructions ?? null;
 };
 
 // Why the reply is sent back, or null to let it through.
-export const checkReply = (sessionName: string, text: string): string | null => {
-  const found = levelOf(heldSessions.get(sessionName));
+export const checkReply = (sessionId: string, text: string): string | null => {
+  const found = levelOf(heldSessions.get(sessionId));
   if (!found || found.session.isInterrupting || !text.trim()) return null;
   const { session, levels, chosen } = found;
   const { rewrites } = session.reply;
   const check = checkReplyLength(levels, chosen, rewrites, text);
-  updateHeldSession(sessionName, session.heldId, { reply: { ...session.reply, rewrites: check.fits ? rewrites : rewrites + 1, isLetThrough: check.fits } });
+  updateHeldSession(sessionId, session.heldId, { reply: { ...session.reply, rewrites: check.fits ? rewrites : rewrites + 1, isLetThrough: check.fits } });
   if (check.fits) return null;
-  log.detail(`runner: ${sessionName}'s reply was ${check.words} words, over ${check.maxWords}; asked for rewrite ${rewrites + 1}`);
+  log.detail(`runner: ${sessionId}'s reply was ${check.words} words, over ${check.maxWords}; asked for rewrite ${rewrites + 1}`);
   return sentBackReason(check, levels[check.level - 1]!);
 };
 
-const replaceEntries = (sessionName: string, session: HeldSession, changed: SessionEntry[], reply: ReplyState): void => {
-  heldSessions.set(sessionName, { ...session, reply, entries: mergeSessionEntries(session.entries, changed, SESSION_LIMITS.maxEntriesKept) });
-  if (changed.length > 0) broadcast({ type: "session-entries", sessionName, entries: changed });
+const replaceEntries = (sessionId: string, session: HeldSession, changed: SessionEntry[], reply: ReplyState): void => {
+  heldSessions.set(sessionId, { ...session, reply, entries: mergeSessionEntries(session.entries, changed, SESSION_LIMITS.maxEntriesKept) });
+  if (changed.length > 0) broadcast({ type: "session-entries", sessionId, entries: changed });
 };
 
 // Claude Code has said on the stream that it sent the reply back, so the reply
 // is the text just before. Anything else (a tool, talos's own tool's hidden
 // call, a message) takes a place of its own, which ends it.
-export const hideReply = (sessionName: string): void => {
-  const session = heldSessions.get(sessionName);
+export const hideReply = (sessionId: string): void => {
+  const session = heldSessions.get(sessionId);
   if (!session || session.reply.rewrites === 0) return;
   const byPosition = new Map(session.entries.map((entry) => [entry.position, entry]));
   const textAt = (position: number): SessionEntry[] => {
@@ -58,25 +58,25 @@ export const hideReply = (sessionName: string): void => {
   };
   const hidden = textAt(session.nextPosition - 1);
   if (hidden.length === 0) return;
-  replaceEntries(sessionName, session, hidden.map((entry) => ({ ...entry, isReplaced: true }) as SessionEntry), { ...session.reply, hidden });
+  replaceEntries(sessionId, session, hidden.map((entry) => ({ ...entry, isReplaced: true }) as SessionEntry), { ...session.reply, hidden });
 };
 
 // The turn is over. If it stopped before a rewrite was let through (it was
 // interrupted, it failed, or the rewrite was empty), the last reply is shown
 // again, so the person still gets their answer.
-export const settleReply = (sessionName: string): void => {
-  const session = heldSessions.get(sessionName);
+export const settleReply = (sessionId: string): void => {
+  const session = heldSessions.get(sessionId);
   if (!session) return;
   const { hidden, isLetThrough } = session.reply;
-  replaceEntries(sessionName, session, isLetThrough ? [] : [...hidden], { ...NO_REPLY, turnStart: session.nextPosition });
+  replaceEntries(sessionId, session, isLetThrough ? [] : [...hidden], { ...NO_REPLY, turnStart: session.nextPosition });
 };
 
-export const setReplyLevel = (sessionName: string, level: unknown): Response => {
+export const setReplyLevel = (sessionId: string, level: unknown): Response => {
   const levels = replyLengthInput()?.levels;
   if (!levels || !isLevel(levels, level)) return new Response("expected a reply level", { status: 400 });
-  const session = heldSessions.get(sessionName);
-  if (!session) return noSuchSession(sessionName);
-  heldSessions.set(sessionName, { ...session, summary: { ...session.summary, replyLevel: level } });
+  const session = heldSessions.get(sessionId);
+  if (!session) return noSuchSession(sessionId);
+  heldSessions.set(sessionId, { ...session, summary: { ...session.summary, replyLevel: level } });
   broadcastSessions();
   return new Response(null, { status: 204 });
 };

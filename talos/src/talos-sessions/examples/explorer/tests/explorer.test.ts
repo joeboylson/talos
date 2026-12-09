@@ -71,7 +71,7 @@ describe("drawing", () => {
 describe("what's drawn is true to the data at any width", () => {
   const screen = (fields: Record<string, unknown>, outputKind: string, columns: number) => {
     const entry = { kind: "output" as const, position: 1, entryId: "o1", outputKind, fields };
-    const state = explorerView.step(explorerView.initial, { type: "event", event: { type: "session-entries", sessionName: "example", entries: [entry] } }).state;
+    const state = explorerView.step(explorerView.initial, { type: "event", event: { type: "session-entries", sessionId: "example", entries: [entry] } }).state;
     return plain(fitScreen(explorerView.render(state, columns), columns, 100));
   };
   test("a line chart too long for the terminal shows its newest points and its real range", () => {

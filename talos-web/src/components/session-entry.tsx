@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { BracesIcon, CircleXIcon, EyeOffIcon, ImageIcon, MessageCircleQuestionIcon } from "lucide-react";
-import { Component, type ReactNode } from "react";
+import { Component, memo, type ReactNode } from "react";
 import { PROGRESS_KIND_NAME, handoffMessageLabel, readProgressReport, readSessionDecision, type SessionEntry, type ToolOutcome } from "talos-shared";
 import { Block } from "@/components/blocks";
 import { ChatImage } from "@/components/chat-image";
@@ -171,7 +171,9 @@ export class EntryBoundary extends Component<{ children: ReactNode }, { hasFaile
     );
 }
 
-export const SessionEntryView = ({ entry }: { entry: SessionEntry }) => {
+// Memoized: merging new entries keeps the unchanged ones as the same objects,
+// so each new message draws only itself, not the whole conversation again.
+export const SessionEntryView = memo(({ entry }: { entry: SessionEntry }) => {
   const handoffLabel = entry.kind === "prompt" ? handoffMessageLabel(entry.text) : null;
   if (handoffLabel) {
     return (
@@ -195,4 +197,4 @@ export const SessionEntryView = ({ entry }: { entry: SessionEntry }) => {
       </MessageContent>
     </Message>
   );
-};
+});

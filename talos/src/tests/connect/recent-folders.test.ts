@@ -75,10 +75,10 @@ test(
     stopTalos = () => talos.kill();
     await waitFor("the folders, despite the broken file", () => latestRecent()?.length === 0);
 
-    const start = async (sessionName: string, subfolderPath: string[]) => {
-      machineSocket?.send(JSON.stringify({ type: "start-session", sessionName, place: { folderName: "code", folderPath: code, subfolderPath }, requestId: sessionName }));
-      await waitFor(`${sessionName}'s answer`, () => answerTo(sessionName) !== undefined);
-      return answerTo(sessionName)?.type;
+    const start = async (sessionId: string, subfolderPath: string[]) => {
+      machineSocket?.send(JSON.stringify({ type: "start-session", sessionId, name: sessionId, place: { folderName: "code", folderPath: code, subfolderPath }, requestId: sessionId }));
+      await waitFor(`${sessionId}'s answer`, () => answerTo(sessionId) !== undefined);
+      return answerTo(sessionId)?.type;
     };
     expect(await start("one", ["web"])).toBe("session-started");
     await waitFor("web", () => latestRecent()?.[0] === join(code, "web"));

@@ -4,16 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseCommand } from "../../commands";
 import { limitFromFlags } from "../../loops/loop-commands";
-import { parseUntil } from "../../loops/loop-text";
+import { loopDetails, parseUntil } from "../../loops/loop-text";
 
 describe("loop commands", () => {
   test("parse", () => {
-    expect(parseCommand(["sessions", "web", "loop"])).toEqual({ name: "sessions-loop-show", sessionName: "web" });
-    expect(parseCommand(["sessions", "web", "loop", "check the build"])).toEqual({ name: "sessions-loop-start", sessionName: "web", message: "check the build" });
-    expect(parseCommand(["sessions", "web", "loop", "edit"])).toEqual({ name: "sessions-loop-edit", sessionName: "web", message: null });
-    expect(parseCommand(["sessions", "web", "loop", "edit", "check", "again"])).toEqual({ name: "sessions-loop-edit", sessionName: "web", message: "check again" });
-    expect(parseCommand(["sessions", "web", "loop", "restart"])).toEqual({ name: "sessions-loop-restart", sessionName: "web" });
-    expect(parseCommand(["sessions", "web", "loop", "stop"])).toEqual({ name: "sessions-loop-stop", sessionName: "web" });
+    expect(parseCommand(["sessions", "web", "loop"])).toEqual({ name: "sessions-loop-show", sessionId: "web" });
+    expect(parseCommand(["sessions", "web", "loop", "check the build"])).toEqual({ name: "sessions-loop-start", sessionId: "web", message: "check the build" });
+    expect(parseCommand(["sessions", "web", "loop", "edit"])).toEqual({ name: "sessions-loop-edit", sessionId: "web", message: null });
+    expect(parseCommand(["sessions", "web", "loop", "edit", "check", "again"])).toEqual({ name: "sessions-loop-edit", sessionId: "web", message: "check again" });
+    expect(parseCommand(["sessions", "web", "loop", "restart"])).toEqual({ name: "sessions-loop-restart", sessionId: "web" });
+    expect(parseCommand(["sessions", "web", "loop", "stop"])).toEqual({ name: "sessions-loop-stop", sessionId: "web" });
     expect(parseCommand(["sessions", "web", "loop", "stop", "now"]).name).toBe("unknown");
   });
 
@@ -29,6 +29,14 @@ describe("loop commands", () => {
     expect(parseUntil("2026-11-30")).toBe(new Date(2026, 10, 30, 23, 59, 59).getTime());
     expect(parseUntil("2026-11-30T09:00")).toBe(new Date(2026, 10, 30, 9, 0).getTime());
   });
+
+  test("a runs loop with no run in the next 7 days still has one coming", () => {
+    const nowMs = new Date(2026, 10, 2, 12, 0).getTime();
+    const monthly = { sessionId: "s", message: { text: "x" }, schedule: "0 9 1 * *", startedAtMs: nowMs };
+    const nextRunLine = (limit: { runs: number } | { untilMs: number }) => loopDetails({ ...monthly, limit }, [], nowMs, false).split("\n").at(-1);
+    expect(nextRunLine({ runs: 3 })).toBe("next run\tnot in the next 7 days");
+    expect(nextRunLine({ untilMs: nowMs + 86_400_000 })).toBe("next run\tnone within its limit");
+  });
 });
 
 // The real talos command and one real loop check, each in its own process
@@ -36,7 +44,7 @@ describe("loop commands", () => {
 describe("a loop from start to stop", () => {
   const home = mkdtempSync(join(tmpdir(), "talos-loops-"));
   const sentMessages: string[] = [];
-  const web = { sessionName: "web", folderName: "proj", path: "/work", state: "idle", asks: {}, openOutputs: [] };
+  const web = { sessionId: "web", name: "website", folderName: "proj", path: "/work", state: "idle", asks: {}, openOutputs: [] };
   const running = { sessions: [web] };
   const runner = Bun.serve({
     unix: join(home, "runner.sock"),
@@ -44,7 +52,6 @@ describe("a loop from start to stop", () => {
       const path = new URL(request.url).pathname;
       if (path === "/health") return new Response("ok");
       if (path === "/sessions") return Response.json(running.sessions);
-      if (path === "/sessions/web/stop") return new Response("ok");
       if (path !== "/sessions/web/send") return new Response("?", { status: 404 });
       const { text } = (await request.json()) as { text: string };
       sentMessages.push(text);
@@ -90,7 +97,7 @@ describe("a loop from start to stop", () => {
 
       const started = await talos("sessions", "web", "loop", "check the build", "--cron", "* * * * *", "--runs", "1");
       expect(started.exitCode).toBe(0);
-      expect(started.stdout).toStartWith("looping web: next run ");
+      expect(started.stdout).toStartWith("looping website: next run ");
       expect((await talos("sessions", "web", "loop", "again", "--cron", "* * * * *", "--runs", "1")).stderr).toContain("already has a loop");
 
       const checked = await checkOnce();
@@ -103,7 +110,7 @@ describe("a loop from start to stop", () => {
       expect(shown.history.map((run: { outcome: string }) => run.outcome)).toEqual(["sent", "ended"]);
 
       expect((await talos("sessions", "../credentials", "loop")).stderr).toContain("there's no session ../credentials");
-      expect((await talos("sessions", "web", "loop", "edit", "check it twice")).stdout).toContain("web's loop reached its limit; run talos sessions web loop restart");
+      expect((await talos("sessions", "web", "loop", "edit", "check it twice")).stdout).toContain("website's loop reached its limit; run talos sessions web loop restart");
       expect((await talos("sessions", "web", "loop", "restart", "--runs", "5")).exitCode).toBe(0);
       // loop.test.ts checks that runs count from the restart. Here the check ran
       // a minute ahead, so its "ended" run lands after the restart.
@@ -111,7 +118,8 @@ describe("a loop from start to stop", () => {
       expect(restarted).toMatchObject({ message: { text: "check it twice" }, limit: { runs: 5 } });
       expect(restarted.startedAtMs).toBeGreaterThan(shown.startedAtMs);
 
-      expect((await talos("sessions", "web", "stop")).exitCode).toBe(0);
+      // Stopping the session removes it too, in the session runner: session-runner.test.ts.
+      expect((await talos("sessions", "web", "loop", "stop")).stdout).toBe("stopped website's loop\n");
       expect(existsSync(join(home, "loops", "web.json"))).toBe(false);
 
       expect((await talos("sessions", "web", "loop", "check the build", "--cron", "* * * * *", "--runs", "1")).exitCode).toBe(0);
@@ -152,4 +160,9 @@ describe("a loop from start to stop", () => {
     },
     30_000,
   );
+
+  test("a message sent by the session's id says the session's name", async () => {
+    running.sessions = [web];
+    expect((await talos("sessions", "web", "send", "hello")).stdout).toBe("sent to website\n");
+  });
 });

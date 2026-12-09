@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectToSessions } from "../../talos-sessions";
@@ -18,7 +18,7 @@ afterAll(async () => {
 });
 
 test(
-  "the real session runner refuses every path outside its folders, and starts in a subfolder",
+  "the real session runner refuses every path outside its folders, starts in a subfolder, and a stopped session's loop goes with it",
   async () => {
     [join(code, "app", "web"), outside].forEach((folder) => mkdirSync(folder, { recursive: true }));
     symlinkSync(outside, join(code, "link"));
@@ -39,7 +39,18 @@ test(
 
     const web = join(code, "app", "web");
     expect(await calls.start("web", "code", web)).toEqual({ ok: true });
-    expect(await calls.sessions()).toMatchObject([{ sessionName: "web", folderName: "code", path: web }]);
+    expect(await calls.sessions()).toMatchObject([{ sessionId: "web", name: "web", folderName: "code", path: web }]);
+
+    // However a session is stopped (the page, the talos command), its loop goes
+    // when it ends: well before the loops' own check, which notices it 10 s on.
+    const loopFile = join(home, "loops", "web.json");
+    mkdirSync(join(home, "loops"), { recursive: true });
+    writeFileSync(loopFile, "{}");
+    expect(await calls.stop("web")).toEqual({ ok: true });
+    const giveUpAtMs = Date.now() + 3000;
+    while (existsSync(loopFile) && Date.now() < giveUpAtMs) await Bun.sleep(50);
+    expect(existsSync(loopFile)).toBe(false);
+
     await calls.stopRunner();
     expect(await runner.exited).toBe(0);
   },

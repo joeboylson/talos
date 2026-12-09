@@ -15,7 +15,7 @@ beforeAll(async () => {
   await calls.ensureRunning();
   delete process.env.FAKE_REPLY_LENGTH;
   calls.follow((event) => {
-    if (event.type === "session-entries") entries = { ...entries, [event.sessionName]: mergeSessionEntries(entries[event.sessionName] ?? [], event.entries, 500) };
+    if (event.type === "session-entries") entries = { ...entries, [event.sessionId]: mergeSessionEntries(entries[event.sessionId] ?? [], event.entries, 500) };
   });
 });
 afterAll(async () => {
@@ -23,7 +23,7 @@ afterAll(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
-const summaryOf = async (name: string): Promise<SessionSummary | undefined> => (await calls.sessions()).find(({ sessionName }) => sessionName === name);
+const summaryOf = async (name: string): Promise<SessionSummary | undefined> => (await calls.sessions()).find(({ sessionId }) => sessionId === name);
 const waitUntil = async (isDone: () => boolean | Promise<boolean>, what: string): Promise<void> => {
   const giveUpAt = Date.now() + 10_000;
   while (!(await isDone())) {
@@ -73,9 +73,9 @@ test.each([
   ["the turn fails", "replies 30 25 fail", ["try1 x30 hidden", "try2 x25"]],
   ["the rewrite is empty", "replies 30 none", ["try1 x30"]],
 ])("the last reply comes back if %s", async (name, message, shown) => {
-  const sessionName = name.replaceAll(" ", "-");
-  await startIn(sessionName);
-  expect(await run(sessionName, message)).toEqual(shown);
+  const sessionId = name.replaceAll(" ", "-");
+  await startIn(sessionId);
+  expect(await run(sessionId, message)).toEqual(shown);
 }, 20_000);
 
 test("the last reply comes back if its rewrite is interrupted, and the next turn starts afresh", async () => {

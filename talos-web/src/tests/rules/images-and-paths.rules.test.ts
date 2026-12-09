@@ -22,8 +22,8 @@ test("fitWithin never grows an image, fits the longest side, and keeps its shape
 test("a session's address reads back as the same session", () => {
   const part = fc.string({ minLength: 1, maxLength: 12, unit: "grapheme" });
   fc.assert(
-    fc.property(part, part, (machineName, sessionName) => {
-      const location = { pageKind: "sessions", machineName, sessionName } as const;
+    fc.property(part, part, (machineName, sessionId) => {
+      const location = { pageKind: "sessions", machineName, sessionId } as const;
       expect(readPageLocation(buildLocationPath(location))).toEqual(location);
     }),
     { seed: 20261126, numRuns: 3000 },

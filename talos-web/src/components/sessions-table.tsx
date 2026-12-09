@@ -1,6 +1,6 @@
-import { RefreshCwIcon, RepeatIcon, SquareIcon } from "lucide-react";
+import { PencilIcon, RefreshCwIcon, RepeatIcon, SquareIcon, XIcon } from "lucide-react";
 import { useState } from "react";
-import { contextPercent, isContextHigh, isProgressOld, overallProgress, type MachineSummary } from "talos-shared";
+import { contextPercent, isContextHigh, isProgressOld, overallProgress, toSessionName, type MachineSummary } from "talos-shared";
 import { ActionMenu } from "@/components/action-menu";
 import { Block, type BlockFill } from "@/components/blocks";
 import { ProgressMeter } from "@/components/progress-report";
@@ -9,9 +9,11 @@ import { SessionMarks } from "@/components/session-state-badge";
 import { SessionStatusNote } from "@/components/session-status-badge";
 import { StartSessionDialog, type StartControls } from "@/components/start-session-dialog";
 import { StartTroubles } from "@/components/start-troubles";
+import { RenameDialog } from "@/components/rename-dialog";
 import { StopSessionDialog } from "@/components/stop-session-dialog";
 import { buildLocationPath } from "@/hooks/use-page-path";
-import { buildSessionRows, groupSessionRows, type SessionGroup, type SessionRow } from "@/session-rows";
+import { isProgressVisible, useProgressShown } from "@/progress-shown";
+import { buildSessionRows, groupSessionRows, sessionKey, type SessionGroup, type SessionRow } from "@/session-rows";
 import { unseenTrouble } from "@/session-starts";
 
 // machines: null until the first list arrives, so "No sessions" never flashes.
@@ -20,6 +22,8 @@ type SessionsTableProps = StartControls & {
   notice: string | null;
   onOpen: (sessionRow: SessionRow) => void;
   onStop: (sessionRow: SessionRow) => void;
+  // Returns false if the rename wasn't sent.
+  onRename: (sessionRow: SessionRow, name: string) => boolean;
   onAskUpdate: (sessionRow: SessionRow) => void;
 };
 
@@ -46,14 +50,16 @@ const ContextUse = ({ sessionRow: { context, handoffSettings } }: { sessionRow: 
   );
 };
 
-type SessionItemProps = Pick<SessionsTableProps, "onOpen" | "onAskUpdate"> & { sessionRow: SessionRow; onStop: () => void };
+type SessionItemProps = Pick<SessionsTableProps, "onOpen" | "onAskUpdate"> & { sessionRow: SessionRow; onStop: () => void; onRename: () => void };
 
-const SessionItem = ({ sessionRow, onOpen, onAskUpdate, onStop }: SessionItemProps) => {
-  const { machineName, sessionName, path, state, isMachineConnected, loop, progress, status, link, isSelfStarted } = sessionRow;
+const SessionItem = ({ sessionRow, onOpen, onAskUpdate, onStop, onRename }: SessionItemProps) => {
+  const { machineId, machineName, sessionId, name, path, state, isMachineConnected, loop, status, link, isSelfStarted } = sessionRow;
+  const { shown, dismiss } = useProgressShown();
+  const progress = sessionRow.progress && isProgressVisible(shown, sessionKey(machineId, sessionId), sessionRow.progress.id) ? sessionRow.progress : null;
   return (
     <Row
-      name={sessionName}
-      href={buildLocationPath({ pageKind: "sessions", machineName, sessionName })}
+      name={name}
+      href={buildLocationPath({ pageKind: "sessions", machineName, sessionId })}
       onOpen={() => onOpen(sessionRow)}
       marks={
         <span className="inline-flex shrink-0 items-center gap-(--slag-space-3) text-muted-foreground">
@@ -69,9 +75,11 @@ const SessionItem = ({ sessionRow, onOpen, onAskUpdate, onStop }: SessionItemPro
       }
       menu={
         <ActionMenu
-          label={`${sessionName} actions`}
+          label={`${name} actions`}
           actions={[
             { label: "Ask for an update", icon: RefreshCwIcon, isDisabled: !isMachineConnected, onChoose: () => onAskUpdate(sessionRow) },
+            { label: "Rename", icon: PencilIcon, isDisabled: !isMachineConnected, onChoose: onRename },
+            ...(progress ? [{ label: "Dismiss progress", icon: XIcon, onChoose: () => dismiss(sessionKey(machineId, sessionId), progress.id) }] : []),
             { label: "Stop", icon: SquareIcon, isDisabled: !isMachineConnected, isDestructive: true, onChoose: onStop },
           ]}
         />
@@ -84,7 +92,7 @@ const SessionItem = ({ sessionRow, onOpen, onAskUpdate, onStop }: SessionItemPro
       {progress && (
         <ProgressMeter
           bar={overallProgress(progress.bars)}
-          label={`${sessionName} progress`}
+          label={`${name} progress`}
           className={`mt-(--slag-space-2) w-full md:max-w-[233px] ${isProgressOld(progress, loop, state) ? "opacity-50" : ""}`}
         />
       )}
@@ -92,9 +100,10 @@ const SessionItem = ({ sessionRow, onOpen, onAskUpdate, onStop }: SessionItemPro
   );
 };
 
-export const SessionsTable = ({ machines, notice, onOpen, onStop, onAskUpdate, ...startControls }: SessionsTableProps) => {
+export const SessionsTable = ({ machines, notice, onOpen, onStop, onRename, onAskUpdate, ...startControls }: SessionsTableProps) => {
   const sessionRows = buildSessionRows(machines ?? []);
   const [stopping, setStopping] = useState<SessionRow | null>(null);
+  const [renaming, setRenaming] = useState<SessionRow | null>(null);
 
   return (
     <PageBody
@@ -115,21 +124,32 @@ export const SessionsTable = ({ machines, notice, onOpen, onStop, onAskUpdate, .
         <Section key={group} title={group} count={rows.length} mark={<Block fill={GROUP_MARKS[group].fill} className={GROUP_MARKS[group].color} />}>
           {rows.map((sessionRow) => (
             <SessionItem
-              key={`${sessionRow.machineId}:${sessionRow.sessionName}`}
+              key={`${sessionRow.machineId}:${sessionRow.sessionId}`}
               sessionRow={sessionRow}
               onOpen={onOpen}
               onAskUpdate={onAskUpdate}
               onStop={() => setStopping(sessionRow)}
+              onRename={() => setRenaming(sessionRow)}
             />
           ))}
         </Section>
       ))}
       <StopSessionDialog
-        sessionName={stopping?.sessionName ?? null}
+        name={stopping?.name ?? null}
         onClose={() => setStopping(null)}
         onStop={() => {
           if (stopping) onStop(stopping);
           setStopping(null);
+        }}
+      />
+      <RenameDialog
+        title="Rename session"
+        currentName={renaming?.name ?? null}
+        onClose={() => setRenaming(null)}
+        onRename={async (typed) => {
+          const name = toSessionName(typed);
+          if (!name) return "Type a name";
+          return renaming && onRename(renaming, name) ? null : "Not connected";
         }}
       />
     </PageBody>

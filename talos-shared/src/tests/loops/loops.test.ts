@@ -25,7 +25,7 @@ describe("a loop change from the page", () => {
 
 describe("a loop in a session's summary", () => {
   const loop = { message: { text: "hi" }, schedule: "0 * * * *", limit: { runs: 3 }, startedAtMs: 1, sentRuns: 1, hasEnded: false, nextRunMs: 5, recentRuns: [{ atMs: 2, outcome: "sent" }] };
-  const summary = { sessionName: "s", folderName: "f", path: "/f", state: "idle", asks: {}, openOutputs: [] };
+  const summary = { sessionId: "s", name: "s", folderName: "f", path: "/f", state: "idle", asks: {}, openOutputs: [] };
 
   test("is kept, and a bad one is left off without losing the session", () => {
     expect(readSessionList([{ ...summary, loop }])?.[0]?.loop as unknown).toEqual(loop);

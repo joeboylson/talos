@@ -13,7 +13,7 @@ test("the launch agent runs talos at login and again whenever it stops, logging 
   expect(plist).toContain(`<key>ProgramArguments</key><array>${TALOS.map((word) => `<string>${word}</string>`).join("")}</array>`);
   expect(plist).toContain("<key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/bin</string></dict>");
   expect(plist).toContain("<key>RunAtLoad</key><true/>");
-  expect(plist).toContain("<key>KeepAlive</key><true/>");
+  expect(plist).toContain("<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>");
   expect(plist).toContain("<key>StandardErrorPath</key><string>/Users/joe/.talos/talos.log</string>");
 });
 
@@ -31,7 +31,7 @@ test("the systemd unit runs talos at login and again whenever it stops, logging 
   const unit = buildSystemdUnit(specOf(TALOS, { PATH: "/usr/local/bin:/usr/bin" }));
   expect(unit).toContain(`ExecStart=${TALOS.map((word) => `"${word}"`).join(" ")}`);
   expect(unit).toContain('Environment="PATH=/usr/local/bin:/usr/bin"');
-  expect(unit).toContain("Restart=always");
+  expect(unit).toContain("Restart=on-failure");
   expect(unit).toContain("StandardOutput=append:/Users/joe/.talos/talos.log");
   expect(unit).toContain("WantedBy=default.target");
 });

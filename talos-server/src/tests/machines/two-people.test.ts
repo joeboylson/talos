@@ -1,23 +1,24 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { LIMITS } from "talos-shared";
 import { CLOSE_CODES, NO_MACHINES_MESSAGE } from "../../constants";
-import { steadyNow } from "../../utils/steady-clock";
+import { steadyNow } from "../../talos-relay";
 import { createConnections, type SocketData } from "../../connections";
 import { SERVER_LIMITS } from "../../limits";
 import type { MachinesTable } from "../../machines-table";
-import { fakeSocket, machineData, pageData, parsedMessages, quietLog } from "../helpers/fakes";
+import { fakeSocket, machineData, pageData, parsedMessages, quietLog, stillSignedIn } from "../helpers/fakes";
 
 // Joe's machine is connected; Joe and Eve each have a page open.
 const JOE_MACHINE = "joe-mac";
 const NO_COALESCE_MS = 0;
 const machinesTable = {
-  listMachines: async () => [{ machineId: JOE_MACHINE, machineName: JOE_MACHINE, ownerPersonId: "joe", keyHash: "h", pairedAtMs: 0 }],
+  listOwnMachines: async (personId: string) =>
+    [{ machineId: JOE_MACHINE, machineName: JOE_MACHINE, ownerPersonId: "joe", keyHash: "h", pairedAtMs: 0 }].filter((machine) => machine.ownerPersonId === personId),
 } as unknown as MachinesTable;
 
 type Socket = ReturnType<typeof fakeSocket>;
 
 const setUp = async () => {
-  const connections = createConnections(machinesTable, quietLog, NO_COALESCE_MS);
+  const connections = createConnections(machinesTable, stillSignedIn, quietLog, NO_COALESCE_MS);
   const handlers = connections.websocketHandlers as unknown as Record<string, (...args: unknown[]) => void>;
   const send = (socket: Socket, message: unknown) => handlers.message?.(socket, JSON.stringify(message));
   const open = async (data: SocketData) => {
@@ -28,13 +29,13 @@ const setUp = async () => {
   };
   const machine = await open(machineData(JOE_MACHINE, "joe"));
   send(machine, { type: "folders", folders: [{ folderName: "talos", path: "/home/joe/talos" }] });
-  send(machine, { type: "sessions", sessions: [{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle" }] });
+  send(machine, { type: "sessions", sessions: [{ sessionId: "fix", name: "fix", folderName: "talos", path: "/work", state: "idle" }] });
   const joePage = await open(pageData("joe"));
   const evePage = await open(pageData("eve"));
   return { connections, handlers, send, open, machine, joePage, evePage };
 };
 
-const entryFor = (sessionName: string) => ({ type: "session-entries", sessionName, entries: [{ kind: "text", position: 0, entryId: "e1", text: "secret" }] });
+const entryFor = (sessionId: string) => ({ type: "session-entries", sessionId, entries: [{ kind: "text", position: 0, entryId: "e1", text: "secret" }] });
 const lastError = (socket: Socket) => parsedMessages(socket.record.sent).filter((message) => message.type === "error").at(-1)?.message;
 const mentionsJoesMachine = (socket: Socket) =>
   parsedMessages(socket.record.sent).some((message) => message.machineId === JOE_MACHINE || String(message.message ?? "").startsWith(`${JOE_MACHINE}:`));
@@ -43,18 +44,18 @@ afterEach(() => setSystemTime());
 
 describe("another person's page", () => {
   test.each([
-    { type: "stop-session", machineId: JOE_MACHINE, sessionName: "fix" },
-    { type: "interrupt-session", machineId: JOE_MACHINE, sessionName: "fix" },
-    { type: "hand-off-session", machineId: JOE_MACHINE, sessionName: "fix" },
+    { type: "stop-session", machineId: JOE_MACHINE, sessionId: "fix" },
+    { type: "interrupt-session", machineId: JOE_MACHINE, sessionId: "fix" },
+    { type: "hand-off-session", machineId: JOE_MACHINE, sessionId: "fix" },
     { type: "set-handoff-settings", machineId: JOE_MACHINE, settings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" } },
-    { type: "save-loop", machineId: JOE_MACHINE, sessionName: "fix", change: { action: "start", message: { text: "check the build" }, schedule: "0 * * * *", limit: { runs: 24 } } },
-    { type: "stop-loop", machineId: JOE_MACHINE, sessionName: "fix" },
-    { type: "send-waiting-now", machineId: JOE_MACHINE, sessionName: "fix", messageId: "w1" },
-    { type: "send-to-session", machineId: JOE_MACHINE, sessionName: "fix", text: "hi" },
-    { type: "ask-for-output", machineId: JOE_MACHINE, sessionName: "fix", kind: "summary" },
-    { type: "answer-output", machineId: JOE_MACHINE, sessionName: "fix", outputId: "o1", choice: 0 },
-    { type: "answer-questions", machineId: JOE_MACHINE, sessionName: "fix", toolUseId: "t1", answers: [{ choices: [0] }] },
-    { type: "set-reply-level", machineId: JOE_MACHINE, sessionName: "fix", level: 1 },
+    { type: "save-loop", machineId: JOE_MACHINE, sessionId: "fix", change: { action: "start", message: { text: "check the build" }, schedule: "0 * * * *", limit: { runs: 24 } } },
+    { type: "stop-loop", machineId: JOE_MACHINE, sessionId: "fix" },
+    { type: "send-waiting-now", machineId: JOE_MACHINE, sessionId: "fix", messageId: "w1" },
+    { type: "send-to-session", machineId: JOE_MACHINE, sessionId: "fix", text: "hi" },
+    { type: "ask-for-output", machineId: JOE_MACHINE, sessionId: "fix", kind: "summary" },
+    { type: "answer-output", machineId: JOE_MACHINE, sessionId: "fix", outputId: "o1", choice: 0 },
+    { type: "answer-questions", machineId: JOE_MACHINE, sessionId: "fix", toolUseId: "t1", answers: [{ choices: [0] }] },
+    { type: "set-reply-level", machineId: JOE_MACHINE, sessionId: "fix", level: 1 },
   ])("can't $type on Joe's machine", async (command) => {
     const { send, machine, evePage } = await setUp();
     const machineSentBefore = machine.record.sent.length;
@@ -117,18 +118,18 @@ describe("commands from the owner", () => {
   test("asking for an output needs a running session", async () => {
     const { send, machine, joePage } = await setUp();
     const sentBefore = machine.record.sent.length;
-    send(joePage, { type: "ask-for-output", machineId: JOE_MACHINE, sessionName: "made-up", kind: "summary" });
+    send(joePage, { type: "ask-for-output", machineId: JOE_MACHINE, sessionId: "made-up", kind: "summary" });
     expect(machine.record.sent.length).toBe(sentBefore);
-    send(joePage, { type: "ask-for-output", machineId: JOE_MACHINE, sessionName: "fix", kind: "summary" });
-    expect(parsedMessages(machine.record.sent).at(-1)).toEqual({ type: "ask-for-output", sessionName: "fix", kind: "summary" });
+    send(joePage, { type: "ask-for-output", machineId: JOE_MACHINE, sessionId: "fix", kind: "summary" });
+    expect(parsedMessages(machine.record.sent).at(-1)).toEqual({ type: "ask-for-output", sessionId: "fix", kind: "summary" });
   });
 
   test("text alone is sent; a message with no text and no images isn't", async () => {
     const { send, machine, joePage } = await setUp();
-    send(joePage, { type: "send-to-session", machineId: JOE_MACHINE, sessionName: "fix", text: " hi " });
-    expect(parsedMessages(machine.record.sent).at(-1)).toEqual({ type: "send-to-session", sessionName: "fix", text: "hi", images: [] });
+    send(joePage, { type: "send-to-session", machineId: JOE_MACHINE, sessionId: "fix", text: " hi " });
+    expect(parsedMessages(machine.record.sent).at(-1)).toEqual({ type: "send-to-session", sessionId: "fix", text: "hi", images: [] });
     const sentBefore = machine.record.sent.length;
-    send(joePage, { type: "send-to-session", machineId: JOE_MACHINE, sessionName: "fix", text: "   " });
+    send(joePage, { type: "send-to-session", machineId: JOE_MACHINE, sessionId: "fix", text: "   " });
     expect(machine.record.sent.length).toBe(sentBefore);
     expect(lastError(joePage)).toBe("That message can't be sent");
   });
@@ -139,7 +140,7 @@ describe("machine bookkeeping", () => {
     const { send, open, machine } = await setUp();
     send(machine, entryFor("fix"));
     send(machine, { type: "sessions", sessions: [] });
-    send(machine, { type: "sessions", sessions: [{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle" }] });
+    send(machine, { type: "sessions", sessions: [{ sessionId: "fix", name: "fix", folderName: "talos", path: "/work", state: "idle" }] });
     const latePage = await open(pageData("joe"));
     expect(parsedMessages(latePage.record.sent).some((message) => message.type === "session-entries")).toBe(false);
   });
@@ -163,9 +164,9 @@ describe("machine bookkeeping", () => {
     expect(machine.record.closedWith).toBe(CLOSE_CODES.machineReplaced);
     handlers.close?.(machine);
     await Bun.sleep(0);
-    send(newer, { type: "sessions", sessions: [{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle" }] });
-    send(joePage, { type: "stop-session", machineId: JOE_MACHINE, sessionName: "fix" });
-    expect(parsedMessages(newer.record.sent).at(-1)).toEqual({ type: "stop-session", sessionName: "fix" });
+    send(newer, { type: "sessions", sessions: [{ sessionId: "fix", name: "fix", folderName: "talos", path: "/work", state: "idle" }] });
+    send(joePage, { type: "stop-session", machineId: JOE_MACHINE, sessionId: "fix" });
+    expect(parsedMessages(newer.record.sent).at(-1)).toEqual({ type: "stop-session", sessionId: "fix" });
   });
 
   test("a socket whose handling throws doesn't take the server down", async () => {
@@ -215,11 +216,11 @@ describe("a returned message goes back to the page that sent it", () => {
     const { open, send, machine, evePage } = await setUp();
     const laptop = await open(pageData("joe"));
     const phone = await open(pageData("joe"));
-    send(laptop, { type: "send-to-session", machineId: JOE_MACHINE, sessionName: "fix", text: "try this", requestId: "laptop-1" });
+    send(laptop, { type: "send-to-session", machineId: JOE_MACHINE, sessionId: "fix", text: "try this", requestId: "laptop-1" });
     const forwarded = parsedMessages(machine.record.sent).find((message) => message.type === "send-to-session");
-    send(machine, { type: "message-returned", sessionName: "fix", text: "try this", requestId: forwarded?.requestId });
+    send(machine, { type: "message-returned", sessionId: "fix", text: "try this", requestId: forwarded?.requestId });
     const returnedTo = (page: Socket) => parsedMessages(page.record.sent).filter((message) => message.type === "message-returned");
-    expect(returnedTo(laptop)).toEqual([{ type: "message-returned", machineId: JOE_MACHINE, sessionName: "fix", text: "try this", requestId: "laptop-1" }]);
+    expect(returnedTo(laptop)).toEqual([{ type: "message-returned", machineId: JOE_MACHINE, sessionId: "fix", text: "try this", requestId: "laptop-1" }]);
     expect(returnedTo(phone)).toEqual([]);
     expect(returnedTo(evePage)).toEqual([]);
   });
@@ -230,7 +231,7 @@ describe("a refusal goes back to the page that asked", () => {
     const { open, send, machine } = await setUp();
     const laptop = await open(pageData("joe"));
     const phone = await open(pageData("joe"));
-    send(laptop, { type: "answer-output", machineId: JOE_MACHINE, sessionName: "fix", outputId: "o1", choice: 0, requestId: "laptop-1" });
+    send(laptop, { type: "answer-output", machineId: JOE_MACHINE, sessionId: "fix", outputId: "o1", choice: 0, requestId: "laptop-1" });
     const forwarded = parsedMessages(machine.record.sent).find((message) => message.type === "answer-output");
     expect(forwarded?.requestId).toBeString();
     expect(forwarded?.requestId).not.toBe("laptop-1");
@@ -242,9 +243,9 @@ describe("a refusal goes back to the page that asked", () => {
     const { open, send, machine } = await setUp();
     const laptop = await open(pageData("joe"));
     const stranger = await open(pageData("sam"));
-    send(laptop, { type: "answer-output", machineId: JOE_MACHINE, sessionName: "fix", outputId: "o1", choice: 0, requestId: "laptop-1" });
+    send(laptop, { type: "answer-output", machineId: JOE_MACHINE, sessionId: "fix", outputId: "o1", choice: 0, requestId: "laptop-1" });
     const forwarded = parsedMessages(machine.record.sent).find((message) => message.type === "answer-output");
-    for (let at = 0; at < 1500; at += 1) send(stranger, { type: "stop-session", machineId: "nowhere", sessionName: "x", requestId: `flood-${at}` });
+    for (let at = 0; at < 1500; at += 1) send(stranger, { type: "stop-session", machineId: "nowhere", sessionId: "x", requestId: `flood-${at}` });
     send(machine, { type: "error", message: "That question has closed", requestId: forwarded?.requestId });
     expect(parsedMessages(laptop.record.sent).filter((message) => message.type === "error")).toEqual([{ type: "error", message: `${JOE_MACHINE}: That question has closed`, requestId: "laptop-1" }]);
   });
@@ -260,13 +261,13 @@ describe("a refusal goes back to the page that asked", () => {
 test("the owner's answers to Claude's questions reach their machine, and no one else hears them", async () => {
   const { send, machine, joePage, evePage } = await setUp();
   const answers = [{ choices: [1] }, { choices: [], text: "12 mm" }];
-  send(joePage, { type: "answer-questions", machineId: JOE_MACHINE, sessionName: "fix", toolUseId: "t1", answers, requestId: "r1" });
-  expect(parsedMessages(machine.record.sent).at(-1)).toMatchObject({ type: "answer-questions", sessionName: "fix", toolUseId: "t1", answers });
+  send(joePage, { type: "answer-questions", machineId: JOE_MACHINE, sessionId: "fix", toolUseId: "t1", answers, requestId: "r1" });
+  expect(parsedMessages(machine.record.sent).at(-1)).toMatchObject({ type: "answer-questions", sessionId: "fix", toolUseId: "t1", answers });
   expect(JSON.stringify(parsedMessages(evePage.record.sent))).not.toContain("12 mm");
 });
 
 test("the owner's reply length reaches their machine", async () => {
   const { send, machine, joePage } = await setUp();
-  send(joePage, { type: "set-reply-level", machineId: JOE_MACHINE, sessionName: "fix", level: 2 });
-  expect(parsedMessages(machine.record.sent).at(-1)).toMatchObject({ type: "set-reply-level", sessionName: "fix", level: 2 });
+  send(joePage, { type: "set-reply-level", machineId: JOE_MACHINE, sessionId: "fix", level: 2 });
+  expect(parsedMessages(machine.record.sent).at(-1)).toMatchObject({ type: "set-reply-level", sessionId: "fix", level: 2 });
 });

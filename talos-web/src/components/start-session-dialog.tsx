@@ -16,7 +16,7 @@ import { describeStart, unsettledStart, type SessionStarts } from "@/session-sta
 
 export type StartControls = {
   starts: SessionStarts;
-  onStart: (target: PlaceTarget, sessionName?: string) => string;
+  onStart: (target: PlaceTarget, name?: string) => string;
   onWatch: (requestId: string, isWatched: boolean) => void;
   onForget: (requestId: string) => void;
   onOpenPage: (location: PageLocation) => void;
@@ -38,9 +38,10 @@ export const StartSessionDialog = ({ machines, target, isDisabled = false, start
   const [isOpen, setIsOpen] = useState(false);
   // The place is fixed when the dialog opens, whatever happens to the page.
   const [openTarget, setOpenTarget] = useState<PlaceTarget | null>(null);
-  const [sessionName, setSessionName] = useState("");
+  const [typedName, setTypedName] = useState("");
   const [requestId, setRequestId] = useState<string | null>(null);
   const start = requestId ? starts[requestId] : undefined;
+  const startedName = machines.find(({ machineId }) => machineId === start?.target.machineId)?.sessions?.find(({ sessionId }) => sessionId === start?.sessionId)?.name;
 
   const follow = (nextTarget: PlaceTarget | null) => {
     setOpenTarget(nextTarget);
@@ -50,7 +51,7 @@ export const StartSessionDialog = ({ machines, target, isDisabled = false, start
   const changeOpen = (isNowOpen: boolean) => {
     setIsOpen(isNowOpen);
     if (isNowOpen) {
-      setSessionName("");
+      setTypedName("");
       return follow(target ?? null);
     }
     // Closed once it's settled, there's nothing left to show.
@@ -74,11 +75,11 @@ export const StartSessionDialog = ({ machines, target, isDisabled = false, start
     event.preventDefault();
     if (!canSubmit || !startTarget) return;
     if (start) onForget(start.requestId);
-    setRequestId(onStart(startTarget, sessionName.trim() || undefined));
+    setRequestId(onStart(startTarget, typedName.trim() || undefined));
   };
 
   const openMachineName = machines.find(({ machineId }) => machineId === openTarget?.machineId)?.machineName;
-  const sessionPage: PageLocation = { pageKind: "sessions", machineName: openMachineName ?? null, sessionName: start?.sessionName ?? null };
+  const sessionPage: PageLocation = { pageKind: "sessions", machineName: openMachineName ?? null, sessionId: start?.sessionId ?? null };
   const openFrom = (location: PageLocation) => {
     changeOpen(false);
     onOpenPage(location);
@@ -145,7 +146,7 @@ export const StartSessionDialog = ({ machines, target, isDisabled = false, start
             {start?.phase === "ready" ? (
               <Button type="button" autoFocus className="h-11 md:h-9" onClick={() => openFrom(sessionPage)}>
                 <MessageSquareIcon aria-hidden />
-                <span className="truncate">{start.sessionName}</span>
+                <span className="truncate">{startedName}</span>
               </Button>
             ) : start?.phase === "unknown" ? (
               <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
@@ -161,9 +162,9 @@ export const StartSessionDialog = ({ machines, target, isDisabled = false, start
               <>
                 <div className="flex gap-2">
                   <Input
-                    value={sessionName}
+                    value={typedName}
                     maxLength={LIMITS.maxNameTextLength}
-                    onChange={(event) => setSessionName(event.target.value)}
+                    onChange={(event) => setTypedName(event.target.value)}
                     placeholder="Name"
                     aria-label="Session name"
                     autoComplete="off"

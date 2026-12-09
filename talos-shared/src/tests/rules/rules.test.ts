@@ -60,7 +60,7 @@ const ask = fc.record({ state: maybe(fc.constantFrom(...ASK_STATES)), atMs: mayb
 const output = fc.record({ id: maybe(name), kind: maybe(fc.constantFrom("decision", "note")), fields: maybe(fields), atMs: maybe(atMs) }, opt);
 const session = fc.record(
   {
-    sessionName: maybe(name),
+    sessionId: maybe(name),
     folderName: maybe(name),
     path: maybe(shortText),
     state: maybe(fc.constantFrom(...SESSION_STATES)),
@@ -78,7 +78,7 @@ const message = maybe(
     {
       type: maybe(fc.constantFrom(...TYPES)),
       machineId: maybe(name),
-      sessionName: maybe(name),
+      sessionId: maybe(name),
       folderName: maybe(name),
       machineName: maybe(name),
       newFolderName: maybe(shortText),

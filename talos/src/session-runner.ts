@@ -2,7 +2,7 @@
 // program (see RUNNER_SCRIPT), with its home as the argument. Talos's checks
 // run inside it, since a check can't cross from one process to another.
 import { ENV_KEYS, createLogger, readLogsMode } from "talos-shared";
-import { runLoops } from "./loops";
+import { removeLoop, runLoops } from "./loops";
 import { REPLY_LENGTH } from "./reply-levels";
 import { HANDOFF, OUTPUT_KINDS, PROSE_TURN } from "./session-outputs";
 import { removeAllShownImages, removeShownImages } from "./shown-images";
@@ -13,6 +13,13 @@ const home = process.argv[2];
 if (!home) throw new Error("session-runner.ts needs its home folder as its argument");
 const log = createLogger(readLogsMode(process.env[ENV_KEYS.logsMode]));
 
+// However it ended (stopped from the page, the talos command or on its own),
+// its loop goes now, so a new session with this name doesn't get it.
+const endSession = (sessionId: string): void => {
+  removeShownImages(sessionId);
+  removeLoop(sessionId).catch((error: unknown) => log.warn(`loops: couldn't remove ${sessionId}'s loop: ${String(error)}`));
+};
+
 await runSessionRunner({
   home,
   log,
@@ -22,7 +29,7 @@ await runSessionRunner({
   proseTurn: PROSE_TURN,
   handoff: HANDOFF,
   replyLength: REPLY_LENGTH,
-  onSessionEnd: removeShownImages,
+  onSessionEnd: endSession,
 });
 
 // Clears images left by a runner that crashed. It has to wait until this

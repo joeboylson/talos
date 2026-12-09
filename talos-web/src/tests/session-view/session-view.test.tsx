@@ -5,12 +5,12 @@ import { SessionView } from "../../components/session-view";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import type { SessionRow } from "../../session-rows";
 
-const sessionRow = { machineId: "m1", machineName: "atlas", sessionName: "web", path: "/work", folderAddress: null, state: "idle", isMachineConnected: true, isPromptShowing: false } as SessionRow;
+const sessionRow = { machineId: "m1", machineName: "atlas", sessionId: "web", path: "/work", folderAddress: null, state: "idle", isMachineConnected: true, isPromptShowing: false } as SessionRow;
 
 test("what the person couldn't do in a session is shown in it", () => {
   const html = renderToStaticMarkup(
     <TooltipProvider>
-      <SessionView sessionRow={sessionRow} isLoading={false} draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}} onAnswerPermission={() => {}} onAnswerQuestions={() => {}} onSetReplyLevel={() => {}} onLoadImage={async () => ({ problem: "none" })} onReturnedTaken={() => {}} notice="atlas: That question closed" />
+      <SessionView sessionRow={sessionRow} isLoading={false} draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}} onAnswerPermission={() => {}} onAnswerQuestions={() => {}} onSetReplyLevel={() => {}} onRename={() => true} onStop={() => {}} onLoadImage={async () => ({ problem: "none" })} onReturnedTaken={() => {}} notice="atlas: That question closed" />
     </TooltipProvider>,
   );
   expect(html).toContain("atlas: That question closed");
@@ -29,7 +29,7 @@ const viewOf = (row: Partial<SessionRow>, waitingPrompts: { text: string; imageP
         onSend={() => true}
         onAnswer={() => {}}
         onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}}
-        onAnswerPermission={() => {}} onAnswerQuestions={() => {}} onSetReplyLevel={() => {}} onLoadImage={async () => ({ problem: "none" })}
+        onAnswerPermission={() => {}} onAnswerQuestions={() => {}} onSetReplyLevel={() => {}} onRename={() => true} onStop={() => {}} onLoadImage={async () => ({ problem: "none" })}
         onReturnedTaken={() => {}}
         notice={null}
       />
@@ -74,7 +74,7 @@ test("an offline machine's session keeps its conversation, says Offline, and can
 test("while the machine list is still coming, a session isn't called missing", () => {
   const html = renderToStaticMarkup(
     <TooltipProvider>
-      <SessionView sessionRow={null} isLoading draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}} onAnswerPermission={() => {}} onAnswerQuestions={() => {}} onSetReplyLevel={() => {}} onLoadImage={async () => ({ problem: "none" })} onReturnedTaken={() => {}} notice={null} />
+      <SessionView sessionRow={null} isLoading draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}} onAnswerPermission={() => {}} onAnswerQuestions={() => {}} onSetReplyLevel={() => {}} onRename={() => true} onStop={() => {}} onLoadImage={async () => ({ problem: "none" })} onReturnedTaken={() => {}} notice={null} />
     </TooltipProvider>,
   );
   expect(html).not.toContain("No such session");
@@ -138,4 +138,10 @@ test("a call that can't all be shown can be denied but not allowed", () => {
   expect(html).toContain("can&#x27;t be allowed");
   expect(html).toContain("Deny</button>");
   expect(html).not.toContain("Allow</button>");
+});
+
+test("mid-handoff the box is hidden, not gone, so what's typed and attached stays", () => {
+  const html = viewOf({ state: "working", handoff: "writing" });
+  expect(html).toContain("Handing off");
+  expect(html).toMatch(/<div[^>]*hidden=""[^>]*>.*aria-label="Message"/s);
 });

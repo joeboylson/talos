@@ -11,7 +11,7 @@ export type SessionStart = {
   requestId: string;
   target: PlaceTarget;
   phase: StartPhase;
-  sessionName?: string;
+  sessionId?: string;
   problem?: StartProblem | "not-connected";
   // Its dialog is open, so nothing else shows how it went.
   isWatched: boolean;
@@ -36,10 +36,10 @@ export const beginStart = (starts: SessionStarts, requestId: string, target: Pla
 // Both the answer and the row have to come, in either order. A row that comes
 // after the wait ran out still counts.
 export const matchStartedRows = (starts: SessionStarts, machines: readonly MachineSummary[] | null): SessionStarts => {
-  const hasRow = ({ target, sessionName }: SessionStart): boolean =>
-    machines?.find(({ machineId }) => machineId === target.machineId)?.sessions?.some((session) => session.sessionName === sessionName) ?? false;
+  const hasRow = ({ target, sessionId }: SessionStart): boolean =>
+    machines?.find(({ machineId }) => machineId === target.machineId)?.sessions?.some((session) => session.sessionId === sessionId) ?? false;
   return Object.fromEntries(
-    Object.entries(starts).map(([id, start]) => [id, (start.phase === "started" || start.phase === "unknown") && start.sessionName && hasRow(start) ? { ...start, phase: "ready" as const } : start]),
+    Object.entries(starts).map(([id, start]) => [id, (start.phase === "started" || start.phase === "unknown") && start.sessionId && hasRow(start) ? { ...start, phase: "ready" as const } : start]),
   );
 };
 
@@ -50,9 +50,9 @@ export const applyStartAnswer = (
 ): SessionStarts => {
   const start = starts[answer.requestId];
   // A late answer still settles one that gave up waiting for it.
-  if (!start || !["starting", "unknown"].includes(start.phase) || start.sessionName) return starts;
+  if (!start || !["starting", "unknown"].includes(start.phase) || start.sessionId) return starts;
   if (answer.type === "session-started") {
-    return matchStartedRows(change(starts, answer.requestId, { phase: "started", sessionName: answer.sessionName }), machines);
+    return matchStartedRows(change(starts, answer.requestId, { phase: "started", sessionId: answer.sessionId }), machines);
   }
   return change(starts, answer.requestId, answer.problem === "unknown" ? { phase: "unknown" } : { phase: "failed", problem: answer.problem });
 };
@@ -90,7 +90,7 @@ const PROBLEM_TEXT: Record<NonNullable<SessionStart["problem"]>, string> = {
   slow: "Disk not answering",
   busy: "Busy",
   failed: "Couldn't start",
-  "already-running": "Name already in use",
+  "already-running": "Already running",
   "too-many-sessions": "Too many sessions",
   "no-claude-code": "Claude Code missing",
   unknown: "May have started",

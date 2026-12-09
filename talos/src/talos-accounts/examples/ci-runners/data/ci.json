@@ -1,0 +1,34 @@
+{
+  "accounts": [
+    { "name": "team", "token": "dummy-login-team" },
+    { "name": "org", "token": "dummy-login-org" }
+  ],
+  "runners": {
+    "release": { "kind": "pin", "account": "org" },
+    "tests": { "kind": "switch", "order": ["team", "org"], "moveAt": { "five-hour": 85, "weekly": 95 }, "onLimit": "move", "moveBack": true },
+    "docs": { "kind": "switch", "order": ["team", "org"], "moveAt": { "weekly": 80 }, "onLimit": "notify", "moveBack": false }
+  },
+  "checks": [
+    {
+      "minutes": 0,
+      "usage": {
+        "team": { "five-hour": { "percent": 20, "resetsInMinutes": 240 }, "weekly": { "percent": 50, "resetsInMinutes": 5000 } },
+        "org": { "five-hour": { "percent": 30, "resetsInMinutes": 200 }, "weekly": { "percent": 60, "resetsInMinutes": 3000 } }
+      }
+    },
+    {
+      "minutes": 180,
+      "usage": {
+        "team": { "five-hour": { "percent": 88, "resetsInMinutes": 240 }, "weekly": { "percent": 82, "resetsInMinutes": 5000 } },
+        "org": { "five-hour": { "percent": 40, "resetsInMinutes": 200 }, "weekly": { "percent": 70, "resetsInMinutes": 3000 } }
+      }
+    },
+    {
+      "minutes": 360,
+      "usage": {
+        "team": { "five-hour": { "percent": 10, "resetsInMinutes": 540 }, "weekly": { "percent": 96, "resetsInMinutes": 5000 } },
+        "org": { "five-hour": { "percent": 60, "resetsInMinutes": 500 }, "weekly": { "percent": 97, "resetsInMinutes": 3000 } }
+      }
+    }
+  ]
+}

@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
 import { LIMITS, type SessionEntry } from "talos-shared";
-import { EMPTY_PAGE_STATE, addWaitingPrompt, applyServerMessage, droppedPreviewUrls, forgetReturned } from "../../page-state";
+import { EMPTY_PAGE_STATE, addWaitingPrompt, applyServerMessage, droppedPreviewUrls, forgetReturned, markWaitingUnconfirmed, returnLostPrompts } from "../../page-state";
 import { sessionKey } from "../../session-rows";
 
 const KEY = sessionKey("m1", "web");
 const OTHER_KEY = sessionKey("m1", "api");
 const prompt = (entryId: string, text: string): SessionEntry => ({ kind: "prompt", position: 0, entryId, text, imageCount: 0 });
 const textEntry = (entryId: string, text: string): SessionEntry => ({ kind: "text", position: 0, entryId, text });
-const entriesFor = (sessionName: string, entries: SessionEntry[]) =>
-  ({ type: "session-entries", machineId: "m1", sessionName, entries }) as const;
+const entriesFor = (sessionId: string, entries: SessionEntry[]) =>
+  ({ type: "session-entries", machineId: "m1", sessionId, entries }) as const;
 
 test("a saved prompt clears its waiting copy; other entries don't", () => {
   const waiting = addWaitingPrompt(addWaitingPrompt(EMPTY_PAGE_STATE, "m1", "web", "hi", []), "m1", "web", "hi", []);
@@ -45,7 +45,7 @@ test("entries sent again after a reconnect merge in, so the conversation never b
 });
 
 test("a machine the server doesn't know about yet keeps the sessions and folders this page last had", () => {
-  const sessions = [{ sessionName: "web", folderName: "talos", path: "/work", state: "idle" as const, asks: {}, openOutputs: [] }];
+  const sessions = [{ sessionId: "web", name: "web", folderName: "talos", path: "/work", state: "idle" as const, asks: {}, openOutputs: [] }];
   const folders = [{ folderName: "talos", path: "/home/joe/talos" }];
   const recentFolders = [{ path: "/home/joe/talos/docs", startedAtMs: 1 }];
   const known = applyServerMessage(EMPTY_PAGE_STATE, { type: "machines", machines: [{ machineId: "m1", machineName: "m1", isConnected: true, areFoldersReady: false, folders, recentFolders, sessions }] });
@@ -59,7 +59,7 @@ test("a waiting message is kept without its outer spaces, with its previews", ()
 });
 
 test("a session that's gone forgets its entries, so a new one under its name starts fresh; an offline machine's are kept", () => {
-  const session = (sessionName: string) => ({ sessionName, folderName: "talos", path: "/work", state: "idle" as const, asks: {}, openOutputs: [] });
+  const session = (sessionId: string) => ({ sessionId, name: sessionId, folderName: "talos", path: "/work", state: "idle" as const, asks: {}, openOutputs: [] });
   const machine = (machineId: string, sessions: ReturnType<typeof session>[] | null) => ({ machineId, machineName: machineId, isConnected: sessions !== null, areFoldersReady: false, folders: null, recentFolders: null, sessions });
   const withEntries = [entriesFor("web", [textEntry("t1", "old")]), entriesFor("api", [textEntry("t2", "kept")]), { ...entriesFor("web", [textEntry("t3", "offline")]), machineId: "m2" }]
     .reduce(applyServerMessage, addWaitingPrompt(EMPTY_PAGE_STATE, "m1", "web", "hi", []));
@@ -90,14 +90,49 @@ test("a refused send's waiting copy goes, and only that one", () => {
   expect(refused.notice).toContain("asking permission");
 });
 
+test("a refused send goes back in the box with its images, since the box cleared when it was sent", () => {
+  const image = { mediaType: "image/png" as const, dataBase64: "cG5n" };
+  const waiting = addWaitingPrompt(EMPTY_PAGE_STATE, "m1", "web", "try this", ["blob:1"], "r1", [image]);
+  const refused = applyServerMessage(waiting, { type: "error", message: "No such session", requestId: "r1" });
+  expect(refused.returnedBySession[KEY]).toEqual({ text: "try this", images: [image] });
+  expect(applyServerMessage(waiting, { type: "error", message: "No", requestId: "other" }).returnedBySession).toEqual({});
+});
+
+test("after a dropped connection, a message neither saved nor waiting goes back in the box; the rest stay", () => {
+  const image = { mediaType: "image/png" as const, dataBase64: "cG5n" };
+  const sent = [["saved", "r1"], ["queued", "r2"], ["lost", "r3"]].reduce(
+    (state, [text, requestId]) => addWaitingPrompt(state, "m1", "web", text!, [], requestId, text === "lost" ? [image] : []),
+    EMPTY_PAGE_STATE,
+  );
+  const dropped = markWaitingUnconfirmed(sent);
+  const session = { sessionId: "web", name: "web", folderName: "talos", path: "/work", state: "working" as const, asks: {}, openOutputs: [], waitingMessages: [{ id: "q1", text: "queued" }] };
+  const listed = applyServerMessage(dropped, { type: "machines", machines: [{ machineId: "m1", machineName: "m1", isConnected: true, areFoldersReady: false, folders: [], recentFolders: [], sessions: [session] }] });
+  const savedAgain = applyServerMessage(listed, entriesFor("web", [prompt("p1", "saved")]));
+  const checked = returnLostPrompts(savedAgain);
+  expect(checked.waitingPromptsBySession[KEY]).toEqual([{ text: "queued", imagePreviewUrls: [], requestId: "r2" }]);
+  expect(checked.returnedBySession[KEY]).toEqual({ text: "lost", images: [image] });
+  expect(returnLostPrompts(sent)).toEqual(sent);
+});
+
 test("a returned message goes back for the session's message box with the images this page sent, and its waiting copy goes", () => {
   const image = { mediaType: "image/png" as const, dataBase64: "cG5n" };
   const waiting = addWaitingPrompt(EMPTY_PAGE_STATE, "m1", "web", "try this", ["blob:1"], "r1", [image]);
-  const returned = { type: "message-returned", machineId: "m1", sessionName: "web" } as const;
+  const returned = { type: "message-returned", machineId: "m1", sessionId: "web" } as const;
   const once = applyServerMessage(waiting, { ...returned, text: "try this", requestId: "r1" });
   expect(once.waitingPromptsBySession[KEY]).toEqual([]);
   expect(once.returnedBySession[KEY]).toEqual({ text: "try this", images: [image] });
-  const twice = applyServerMessage(once, { ...returned, text: "and this" });
+  const twice = applyServerMessage(addWaitingPrompt(once, "m1", "web", "and this", []), { ...returned, text: "and this" });
   expect(twice.returnedBySession[KEY]).toEqual({ text: "try this\n\nand this", images: [image] });
   expect(forgetReturned(twice, KEY).returnedBySession).toEqual({});
+});
+
+test("a returned message with no request id (its page reconnected) goes to the page waiting on its text, and no other", () => {
+  const image = { mediaType: "image/png" as const, dataBase64: "cG5n" };
+  const returned = { type: "message-returned", machineId: "m1", sessionId: "web", text: "try this" } as const;
+  const sender = addWaitingPrompt(addWaitingPrompt(EMPTY_PAGE_STATE, "m1", "web", "other", []), "m1", "web", "  try this ", ["blob:1"], "r1", [image]);
+  const back = applyServerMessage(sender, returned);
+  expect(back.waitingPromptsBySession[KEY]?.map(({ text }) => text)).toEqual(["other"]);
+  expect(back.returnedBySession[KEY]).toEqual({ text: "try this", images: [image] });
+  const otherTab = addWaitingPrompt(EMPTY_PAGE_STATE, "m1", "web", "something else", []);
+  expect(applyServerMessage(otherTab, returned)).toBe(otherTab);
 });

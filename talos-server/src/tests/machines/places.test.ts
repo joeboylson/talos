@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import { SERVER_LIMITS } from "../../limits";
 import { createConnections, type SocketData } from "../../connections";
 import type { MachinesTable } from "../../machines-table";
-import { fakeSocket, machineData, pageData, parsedMessages, quietLog } from "../helpers/fakes";
+import { fakeSocket, machineData, pageData, parsedMessages, quietLog, stillSignedIn } from "../helpers/fakes";
 
 // Listing subfolders and starting in them: Joe has two machines and two pages, Eve a page.
 const machinesTable = {
-  listMachines: async () => ["mac", "spark"].map((machineId) => ({ machineId, machineName: machineId, ownerPersonId: "joe", keyHash: "h", pairedAtMs: 0 })),
+  listOwnMachines: async () => ["mac", "spark"].map((machineId) => ({ machineId, machineName: machineId, ownerPersonId: "joe", keyHash: "h", pairedAtMs: 0 })),
 } as unknown as MachinesTable;
 type Socket = ReturnType<typeof fakeSocket>;
 
@@ -19,7 +19,7 @@ const NO_SESSIONS = { type: "sessions", sessions: [] };
 const setUp = async ({ reports = [FOLDERS, NO_SESSIONS] as unknown[] } = {}) => {
   const logged: string[] = [];
   const log = { ...quietLog, event: (line: string) => void logged.push(line), detail: (line: string) => void logged.push(line), warn: (line: string) => void logged.push(line) };
-  const { websocketHandlers } = createConnections(machinesTable, log, 0);
+  const { websocketHandlers } = createConnections(machinesTable, stillSignedIn, log, 0);
   const handlers = websocketHandlers as unknown as Record<string, (...args: unknown[]) => void>;
   const send = (socket: Socket, message: unknown) => handlers.message?.(socket, JSON.stringify(message));
   const open = async (data: SocketData) => {
@@ -56,13 +56,13 @@ test("a list goes to the machine under the server's own id, and its answer only 
 test("an answer has to come from the machine it went to, and be what was asked for", async () => {
   const { send, machine, spark, page, lastTo, answersTo } = await setUp();
   send(page, START);
-  const requestId = lastTo(machine)?.requestId;
+  const { requestId, sessionId } = lastTo(machine)!;
   send(spark, { type: "start-failed", problem: "slow", requestId });
   send(machine, { type: "subfolders", names: [], hasMore: false, requestId });
-  send(machine, { type: "session-started", sessionName: "other", requestId });
+  send(machine, { type: "session-started", sessionId: "other", requestId });
   expect(answersTo(page)).toEqual([]);
-  send(machine, { type: "session-started", sessionName: "secret-client", requestId });
-  expect(answersTo(page)).toEqual([{ type: "session-started", sessionName: "secret-client", requestId: "page-start" }]);
+  send(machine, { type: "session-started", sessionId, requestId });
+  expect(answersTo(page)).toEqual([{ type: "session-started", sessionId, requestId: "page-start" }]);
 });
 
 test.each([
@@ -110,19 +110,16 @@ test("a report of one thing doesn't make the other look empty, and a reconnect r
   expect(macIn(page)).toMatchObject({ folders: FOLDERS.folders, recentFolders: FOLDERS.recentFolders, areFoldersReady: false });
 });
 
-test("a start is named after its subfolder; only a sure refusal frees the name", async () => {
+test("a start is named after its subfolder, as written, and each gets a new id", async () => {
   const { send, machine, page, lastTo } = await setUp();
   const start = () => {
     send(page, START);
     return lastTo(machine)!;
   };
   const first = start();
-  expect(first).toMatchObject({ type: "start-session", place: PLACE, sessionName: "secret-client" });
-  send(machine, { type: "start-failed", problem: "missing", requestId: first.requestId });
-  const second = start();
-  expect(second.sessionName).toBe("secret-client");
-  send(machine, { type: "start-failed", problem: "unknown", requestId: second.requestId });
-  expect(start().sessionName).toBe("secret-client-2");
+  expect(first).toMatchObject({ type: "start-session", place: PLACE, name: "Secret Client" });
+  expect(first.sessionId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(start().sessionId).not.toBe(first.sessionId);
 });
 
 test("too many starts at once is busy", async () => {
@@ -131,14 +128,31 @@ test("too many starts at once is busy", async () => {
   expect(lastTo(page)).toMatchObject({ type: "start-failed", problem: "busy" });
 });
 
+test("a request the machine's socket drops is answered, and a dropped start frees its place", async () => {
+  const sessions = { type: "sessions", sessions: [{ sessionId: "fix", name: "fix", folderName: "code", path: "/x/code", state: "idle" }] };
+  const { send, machine, page, lastTo } = await setUp({ reports: [FOLDERS, sessions] });
+  machine.record.isDropping = true;
+  send(page, LIST);
+  expect(lastTo(page)).toMatchObject({ type: "subfolders", requestId: "page-list", problem: "failed" });
+  for (let at = 0; at <= SERVER_LIMITS.maxStartingSessions; at += 1) send(page, START);
+  expect(lastTo(page)).toMatchObject({ type: "start-failed", requestId: "page-start", problem: "failed" });
+  send(page, { type: "read-image", machineId: "mac", sessionId: "fix", imageId: "0b1f6a52-3c1d-4f5e-8a90-1234567890ab", requestId: "page-image" });
+  expect(lastTo(page)).toEqual({ type: "image", requestId: "page-image", problem: "That message can't be sent" });
+  send(page, { type: "send-to-session", machineId: "mac", sessionId: "fix", text: "hi", requestId: "page-send" });
+  expect(lastTo(page)).toEqual({ type: "error", message: "That message can't be sent", requestId: "page-send" });
+  machine.record.isDropping = false;
+  send(page, START);
+  expect(lastTo(machine)).toMatchObject({ type: "start-session" });
+});
+
 test("folder names, listed names and searches are never logged", async () => {
   const { send, machine, page, lastTo, logged } = await setUp();
   send(page, { ...LIST, search: "findme" });
   send(machine, { type: "subfolders", names: ["listed-name"], hasMore: false, requestId: lastTo(machine)?.requestId });
   send(page, START);
   expect(logged.some((line) => /Secret Client|listed-name|findme|apps/.test(line))).toBe(false);
-  // The session's own name is, and it comes from the subfolder's (accepted).
-  expect(logged.some((line) => line.includes("secret-client"))).toBe(true);
+  // The session's id is, but not its name, which comes from the subfolder's.
+  expect(logged.some((line) => line.includes(lastTo(machine)!.sessionId as string))).toBe(true);
 });
 
 test("a page that closed gets nothing, and neither does anyone else", async () => {
@@ -150,19 +164,19 @@ test("a page that closed gets nothing, and neither does anyone else", async () =
 });
 
 test("a shown image goes only from its own machine to the page that asked", async () => {
-  const sessions = { type: "sessions", sessions: [{ sessionName: "fix", folderName: "code", path: "/x/code", state: "idle" }] };
+  const sessions = { type: "sessions", sessions: [{ sessionId: "fix", name: "fix", folderName: "code", path: "/x/code", state: "idle" }] };
   const { send, machine, spark, page, otherPage, evePage, lastTo, answersTo } = await setUp({ reports: [FOLDERS, sessions] });
-  const ask = { type: "read-image", machineId: "mac", sessionName: "fix", imageId: "0b1f6a52-3c1d-4f5e-8a90-1234567890ab", requestId: "page-image" };
+  const ask = { type: "read-image", machineId: "mac", sessionId: "fix", imageId: "0b1f6a52-3c1d-4f5e-8a90-1234567890ab", requestId: "page-image" };
   const sentBefore = machine.record.sent.length;
   send(evePage, ask);
   expect(answersTo(evePage)).toEqual([{ type: "image", requestId: "page-image", problem: "That machine isn't connected" }]);
-  send(otherPage, { ...ask, sessionName: "gone" });
+  send(otherPage, { ...ask, sessionId: "gone" });
   expect(answersTo(otherPage)).toEqual([{ type: "image", requestId: "page-image", problem: "That session isn't running" }]);
   expect(machine.record.sent.length).toBe(sentBefore);
 
   send(page, ask);
   const sent = lastTo(machine);
-  expect(sent).toEqual({ type: "read-image", sessionName: "fix", imageId: ask.imageId, requestId: expect.any(String) });
+  expect(sent).toEqual({ type: "read-image", sessionId: "fix", imageId: ask.imageId, requestId: expect.any(String) });
   expect(sent?.requestId).not.toBe("page-image");
   const answer = { type: "image", image: { mediaType: "image/png", dataBase64: "aGk=" } };
   send(spark, { ...answer, requestId: sent?.requestId });

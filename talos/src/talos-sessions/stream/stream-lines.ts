@@ -9,7 +9,6 @@ import { readTranscriptValue, type TranscriptItem } from "../transcript/transcri
 // What one output line means to the runner. A conversation line is read with
 // the transcript's own rules, so the page shows the same entries either way.
 export type StreamEvent =
-  | { type: "init"; sessionId: string }
   | { type: "conversation"; items: TranscriptItem[] }
   // talos sent the reply just before this back (see reply-length.ts).
   | { type: "reply-sent-back" }
@@ -18,7 +17,7 @@ export type StreamEvent =
   | { type: "permission-cancel"; requestId: string }
   | { type: "control-answer"; requestId: string; isOk: boolean }
   | { type: "context-use"; usedTokens: number; maxTokens: number }
-  | { type: "reset"; conversationId: string };
+  | { type: "reset" };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const textField = (value: Record<string, unknown>, field: string): string | null => (typeof value[field] === "string" ? (value[field] as string) : null);
@@ -61,24 +60,17 @@ export const readStreamLine = (lineText: string): StreamEvent | null => {
     return isSubagent ? null : { type: "conversation", items: readTranscriptValue(line) };
   }
   if (type === "result") return { type: "turn-over", isError: line.is_error === true };
-  if (type === "system" && line.subtype === "init") {
-    const sessionId = textField(line, "session_id");
-    return sessionId ? { type: "init", sessionId } : null;
-  }
   if (type === "control_request") return readControlRequest(line);
   if (type === "control_cancel_request") {
     const requestId = textField(line, "request_id");
     return requestId ? { type: "permission-cancel", requestId } : null;
   }
   if (type === "control_response") return readControlAnswer(line);
-  if (type === "conversation_reset") {
-    const conversationId = textField(line, "new_conversation_id");
-    return conversationId ? { type: "reset", conversationId } : null;
-  }
+  if (type === "conversation_reset") return { type: "reset" };
   return null;
 };
 
-export type StreamImage = { mediaType: string; dataBase64: string };
+type StreamImage = { mediaType: string; dataBase64: string };
 
 // A message as the person's own, its images first as Claude Code puts them.
 // No empty text block: the API turns one down.

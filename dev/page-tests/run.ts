@@ -74,11 +74,12 @@ const connectAtlas = () =>
     onCommand(command);
   });
 let machine = await connectAtlas();
-const reportSessions = (...sessionNames: string[]) =>
+// Each session is an id (then its name is the id too) or an id and a name.
+const reportSessions = (...sessions: (string | { sessionId: string; name: string })[]) =>
   machine.send(
     JSON.stringify({
       type: "sessions",
-      sessions: sessionNames.map((sessionName) => ({ sessionName, folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] })),
+      sessions: sessions.map((session) => (typeof session === "string" ? { sessionId: session, name: session } : session)).map(({ sessionId, name }) => ({ sessionId, name, folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] })),
     }),
   );
 const reportFolders = (folders: object[], recentFolders: object[] = []) => machine.send(JSON.stringify({ type: "folders", folders, recentFolders }));
@@ -90,7 +91,7 @@ const chatEntry = (position: number) => {
   if (position % 10 < 6) return { ...entry, kind: "tool", toolName: "Bash", summary: `step ${position}`, outcome: "done" };
   return { ...entry, kind: "text", text: `reply ${position}\n\n${"Some words that wrap. ".repeat((position % 4) * 20)}` };
 };
-const sendChat = (entries: object[]) => machine.send(JSON.stringify({ type: "session-entries", sessionName: "chat", entries }));
+const sendChat = (entries: object[]) => machine.send(JSON.stringify({ type: "session-entries", sessionId: "chat", entries }));
 const VIEWPORT = '[data-slot="message-scroller-viewport"]';
 const ITEM = '[data-slot="message-scroller-item"]';
 const openChat = async (page: Page) => {
@@ -625,10 +626,12 @@ const CHECKS: Check[] = [
     name: "a double tap starts once; the dialog stays, then its button goes to the session",
     path: "/folders/atlas/code/apps",
     run: async (page) => {
-      answerStart = async ({ sessionName }) => {
+      let startedId = "";
+      answerStart = async ({ sessionId, name }) => {
+        startedId = sessionId;
         await Bun.sleep(600);
-        setTimeout(() => reportSessions(sessionName), 600);
-        return { type: "session-started", sessionName };
+        setTimeout(() => reportSessions({ sessionId, name }), 600);
+        return { type: "session-started", sessionId };
       };
       await button(page, "Start a session").click();
       expectEqual((await page.getByTestId("start-place").textContent())?.trim(), "atlas / code / apps", "the place shown");
@@ -639,7 +642,7 @@ const CHECKS: Check[] = [
       expectEqual(starts().length, 1, "starts sent");
       expectEqual(pathOf(page), "/folders/atlas/code/apps", "the page doesn't open the session itself");
       await page.getByRole("dialog").getByRole("button", { name: "apps" }).click();
-      await atPath(page, "/sessions/atlas/apps");
+      await atPath(page, `/sessions/atlas/${startedId}`);
       await see(page, `${CODE_PATH}/apps`);
       reportSessions();
     },
@@ -756,10 +759,10 @@ const CHECKS: Check[] = [
     name: "going back mid-start closes the dialog, and the session never opens itself",
     path: "/folders/atlas/code",
     run: async (page) => {
-      answerStart = async ({ sessionName }) => {
+      answerStart = async ({ sessionId }) => {
         await Bun.sleep(800);
-        reportSessions(sessionName);
-        return { type: "session-started", sessionName };
+        reportSessions(sessionId);
+        return { type: "session-started", sessionId };
       };
       await row(page, "apps").click();
       await row(page, "web").waitFor();
@@ -912,7 +915,7 @@ const CHECKS: Check[] = [
       expectEqual(((await page.evaluate("getSelection().toString()")) as string).length > 3, true, "text stays selected");
 
       const ask = { id: "t1", tool: "Bash", details: [{ name: "command", text: "bun run migrate" }] };
-      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, asks: {}, openOutputs: [] };
+      const session = { sessionId: "chat", name: "chat", folderName: "code", path: `${CODE_PATH}/apps`, asks: {}, openOutputs: [] };
       await page.mouse.click(view.x + 20, view.y + view.height - 20);
       await page.getByRole("textbox", { name: "Message" }).fill("draft");
       machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, state: "needs-you", isTurnOver: false, permissionAsks: [ask] }] }));
@@ -941,7 +944,7 @@ const CHECKS: Check[] = [
         { question: "Which size?", header: "Size", options: options("Small", "Large"), multiSelect: false },
         { question: "Which colors?", header: "Colors", options: options("Red", "Blue"), multiSelect: true },
       ];
-      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, asks: {}, openOutputs: [] };
+      const session = { sessionId: "chat", name: "chat", folderName: "code", path: `${CODE_PATH}/apps`, asks: {}, openOutputs: [] };
       const asking = { ...session, state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "q1", tool: "AskUserQuestion", details: null, questions }] };
       machine.send(JSON.stringify({ type: "sessions", sessions: [asking] }));
       const form = page.getByRole("form", { name: "Questions" });
@@ -982,7 +985,7 @@ const CHECKS: Check[] = [
       const [older, newer] = ["0c1d9f3e-2b4a-4c6d-8e0f-a1b2c3d4e5f6", "1c1d9f3e-2b4a-4c6d-8e0f-a1b2c3d4e5f6"];
       const entryOf = (entryId: string, position: number, done: number) => ({ kind: "output", entryId, position, outputKind: "progress", fields: reportOf(done) });
       sendChat([entryOf(older, CHAT_LENGTH, 3), entryOf(newer, CHAT_LENGTH + 1, 5)]);
-      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
+      const session = { sessionId: "chat", name: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
       machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, latestOutputs: { progress: { id: newer, atMs: Date.now(), fields: reportOf(5) } } }] }));
       const inChat = page.locator(VIEWPORT).getByRole("region", { name: "Progress" });
       const reports = page.getByRole("region", { name: "Progress" });
@@ -1001,6 +1004,30 @@ const CHECKS: Check[] = [
       const small = page.getByRole("progressbar", { name: "chat progress" });
       await small.waitFor();
       expectEqual([await small.getAttribute("aria-valuenow"), await small.getAttribute("aria-valuemax")], ["50", "100"], "the overall bar");
+
+      // Turned off in the account menu, no progress shows anywhere, until it's turned on.
+      const toggle = async () => {
+        await (isPhone ? button(page, "Account") : page.getByRole("button", { name: "joeboylson" })).click();
+        await page.getByRole("menuitemcheckbox", { name: "Progress bars" }).click();
+        await page.keyboard.press("Escape");
+      };
+      await toggle();
+      await small.waitFor({ state: "detached" });
+      await page.goto(`${SERVER}/sessions/atlas/chat`);
+      await page.getByRole("textbox", { name: "Message" }).waitFor();
+      await waitUntil(async () => (await reports.count()) === 0, "no progress in the chat");
+      await toggle();
+      await waitUntil(async () => (await reports.count()) === 2, "progress back");
+
+      // Dismissed, the newest goes from under the box and the list, even after a reload, until a newer one comes.
+      await button(page, "Dismiss progress").click();
+      await waitUntil(async () => (await reports.count()) === 1 && (await inChat.count()) === 1, "only the older one, in the conversation");
+      await page.reload();
+      await inChat.waitFor();
+      expectEqual(await reports.count(), 1, "still dismissed after a reload");
+      const newest3 = "2c1d9f3e-2b4a-4c6d-8e0f-a1b2c3d4e5f6";
+      machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, latestOutputs: { progress: { id: newest3, atMs: Date.now(), fields: reportOf(7) } } }] }));
+      await waitUntil(async () => (await newest.getByRole("progressbar").first().getAttribute("aria-valuenow")) === "7", "a newer one shows");
     },
   })),
   ...[false, true].map((isPhone) => ({
@@ -1009,7 +1036,7 @@ const CHECKS: Check[] = [
     isPhone,
     run: async (page: Page) => {
       await openChat(page);
-      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
+      const session = { sessionId: "chat", name: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
       const report = (replyLevel: number) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, replyLevel }] }));
       report(3);
       await button(page, "Reply length 3").click();
@@ -1020,7 +1047,7 @@ const CHECKS: Check[] = [
       await slider.fill("1");
       await waitUntil(() => commands.length > before, "the new level");
       const { type, ...sent } = commands.at(-1) as Record<string, unknown> & { type: string };
-      expectEqual([type, sent.sessionName, sent.level], ["set-reply-level", "chat", 1], "what was sent");
+      expectEqual([type, sent.sessionId, sent.level], ["set-reply-level", "chat", 1], "what was sent");
       await see(page, "15 words");
       report(1);
       await slider.fill("10");
@@ -1080,7 +1107,7 @@ const CHECKS: Check[] = [
     name: "the waiting message that's picked is the one sent now, this page's or another's, and the focus goes back to the box",
     path: "/sessions",
     run: async (page) => {
-      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "working", isTurnOver: false, asks: {}, openOutputs: [] };
+      const session = { sessionId: "chat", name: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "working", isTurnOver: false, asks: {}, openOutputs: [] };
       const report = (...waitingMessages: object[]) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, ...(waitingMessages.length > 0 && { waitingMessages }) }] }));
       report();
       await page.goto(`${SERVER}/sessions/atlas/chat`);
@@ -1133,7 +1160,7 @@ const CHECKS: Check[] = [
     isPhone,
     run: async (page: Page) => {
       let settings: HandoffSettings = { isAuto: false, warnPercent: 90, autoPercent: 80, timing: "after-task" };
-      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
+      const session = { sessionId: "chat", name: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
       const report = (changes: object = {}) =>
         machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, context: { usedTokens: 850_000, maxTokens: 1_000_000 }, handoffSettings: settings, ...changes }] }));
       onCommand = (command) => {
@@ -1185,7 +1212,7 @@ const CHECKS: Check[] = [
     path: "/sessions",
     isPhone,
     run: async (page: Page) => {
-      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
+      const session = { sessionId: "chat", name: "chat", folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
       let loop: LoopShown | undefined;
       let startedAtMs = 0;
       const report = () => machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, ...(loop && { loop }) }] }));
@@ -1275,8 +1302,9 @@ const CHECKS: Check[] = [
     path: "/sessions",
     isPhone,
     run: async (page: Page) => {
-      const session = (sessionName: string, state: string) => ({
-        sessionName,
+      const session = (sessionId: string, state: string) => ({
+        sessionId,
+        name: sessionId,
         folderName: "code",
         path: `${CODE_PATH}/apps/web/components`,
         state,
@@ -1317,6 +1345,18 @@ const CHECKS: Check[] = [
       expectEqual(pathOf(page), "/sessions", "the address: none of that opens it");
       await page.getByText("quick", { exact: true }).locator("xpath=ancestor::li").click({ position: { x: 150, y: 12 } });
       await atPath(page, "/sessions/atlas/quick");
+
+      // Its own page renames it (any text) and stops it, then goes back to the list.
+      await button(page, "Session actions").click();
+      await page.getByRole("menuitem", { name: "Rename" }).click();
+      await page.getByRole("dialog").getByRole("textbox").fill("  Quick fix @ home ");
+      await button(page, "Save").click();
+      await waitUntil(() => commands.some((command) => command.type === "rename-session" && command.name === "Quick fix @ home" && command.sessionId === "quick"), "the rename");
+      await button(page, "Session actions").click();
+      await page.getByRole("menuitem", { name: "Stop" }).click();
+      await button(page, "Stop").click();
+      await waitUntil(() => stops() === 2, "the second stop");
+      await atPath(page, "/sessions");
     },
   })),
   ...[false, true].map((isPhone) => ({
@@ -1415,7 +1455,7 @@ const CHECKS: Check[] = [
         const found = await page.evaluate(`[...document.querySelectorAll("span.block-none, span.block-doing, span.block-done")].map((mark) => [mark, mark.getBoundingClientRect()]).filter(([mark, box]) => box.width > 0 && !mark.closest(".block-loading") && [box.x, box.y, box.width, box.height].some((part) => Math.abs(part - Math.round(part)) > 0.01)).map(([mark, box]) => [mark.className.match(/block-\\w+/)[0], (mark.parentElement.textContent || mark.parentElement.getAttribute("aria-label")).slice(0, 24), box.x, box.y, box.width, box.height].join(" "))`);
         expectEqual(found, [], `marks between pixels on ${where}`);
       };
-      const session = (sessionName: string, state: string) => ({ sessionName, folderName: "code", path: `${CODE_PATH}/apps`, state, asks: {}, openOutputs: [], context: { usedTokens: 170_000, maxTokens: 200_000 }, handoffSettings: { isAuto: true, warnPercent: 60, autoPercent: 90, timing: "after-task" } });
+      const session = (sessionId: string, state: string) => ({ sessionId, name: sessionId, folderName: "code", path: `${CODE_PATH}/apps`, state, asks: {}, openOutputs: [], context: { usedTokens: 170_000, maxTokens: 200_000 }, handoffSettings: { isAuto: true, warnPercent: 60, autoPercent: 90, timing: "after-task" } });
       const sessions = [session("asking", "needs-you"), session("chat", "working"), session("quick", "idle")];
       machine.send(JSON.stringify({ type: "sessions", sessions }));
       await see(page, "quick");
@@ -1442,7 +1482,7 @@ const CHECKS: Check[] = [
     isPhone,
     run: async (page: Page) => {
       await openChat(page);
-      const session = { sessionName: "chat", folderName: "code", path: `${CODE_PATH}/apps`, asks: {}, openOutputs: [] };
+      const session = { sessionId: "chat", name: "chat", folderName: "code", path: `${CODE_PATH}/apps`, asks: {}, openOutputs: [] };
       const report = (more: object) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, ...more }] }));
       // What's moving on and on, by the element it's in.
       const moving = () =>
@@ -1487,7 +1527,7 @@ const CHECKS: Check[] = [
       await openChat(page);
       const summary = `${"echo one-step-of-many && ".repeat(12)}rm -rf the-part-that-was-cut-off`;
       const path = `${CODE_PATH}/apps`;
-      const report = (more: object) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ sessionName: "chat", folderName: "code", path, asks: {}, openOutputs: [], ...more }] }));
+      const report = (more: object) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ sessionId: "chat", name: "chat", folderName: "code", path, asks: {}, openOutputs: [], ...more }] }));
       report({ state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "t1", tool: "Bash", details: [{ name: "command", text: summary }] }] });
       const allow = button(page, "Allow");
       await allow.waitFor();
@@ -1517,7 +1557,7 @@ const CHECKS: Check[] = [
       await openChat(page);
       const lines = (word: string) => Array.from({ length: 150 }, (_, line) => `  ${word} ${line} ${"wide".repeat(30)}`).join("\n");
       const [before, after] = [lines("before"), `${lines("after")}\nthe very last line`];
-      const report = (more: object) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ sessionName: "chat", folderName: "code", path: CODE_PATH, asks: {}, openOutputs: [], ...more }] }));
+      const report = (more: object) => machine.send(JSON.stringify({ type: "sessions", sessions: [{ sessionId: "chat", name: "chat", folderName: "code", path: CODE_PATH, asks: {}, openOutputs: [], ...more }] }));
       const reportAsk = (details: unknown) => report({ state: "needs-you", isTurnOver: false, permissionAsks: [{ id: "t1", tool: "Edit", details }] });
       reportAsk([{ name: "file_path", text: "/work/a.ts" }, { name: "old_string", text: before }, { name: "new_string", text: after }]);
       const allow = button(page, "Allow");
@@ -1550,20 +1590,20 @@ const CHECKS: Check[] = [
     path: "/sessions",
     isPhone,
     run: async (page: Page) => {
-      const session = { sessionName: "pictures", folderName: "code", path: CODE_PATH, state: "idle", asks: {}, openOutputs: [] };
+      const session = { sessionId: "pictures", name: "pictures", folderName: "code", path: CODE_PATH, state: "idle", asks: {}, openOutputs: [] };
       const [shelfId, doorId] = [crypto.randomUUID(), crypto.randomUUID()];
       const asked: string[] = [];
       let isDoorSaved = false;
       onCommand = (command) => {
         if (command.type !== "read-image") return;
-        asked.push(`${command.sessionName} ${command.imageId}`);
+        asked.push(`${command.sessionId} ${command.imageId}`);
         const answer = command.imageId === doorId && !isDoorSaved ? { problem: "No longer saved" } : { image: { mediaType: "image/png", dataBase64: WIDE_PNG } };
         machine.send(JSON.stringify({ type: "image", requestId: command.requestId, ...answer }));
       };
       const imageEntry = (position: number, entryId: string, caption: string) => ({ kind: "output", position, entryId, outputKind: "image", fields: { path: "/x/a.png", caption } });
       const entries = [imageEntry(0, shelfId, "Shelf"), imageEntry(1, doorId, "Door")];
       machine.send(JSON.stringify({ type: "sessions", sessions: [session] }));
-      machine.send(JSON.stringify({ type: "session-entries", sessionName: "pictures", entries }));
+      machine.send(JSON.stringify({ type: "session-entries", sessionId: "pictures", entries }));
       await page.goto(`${SERVER}/sessions/atlas/pictures`);
       const isDrawn = (name: string) => page.getByRole("img", { name, exact: true }).evaluate((image) => (image as unknown as { naturalWidth: number }).naturalWidth > 0);
       await waitUntil(() => isDrawn("Shelf"), "the image to be drawn");

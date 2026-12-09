@@ -115,7 +115,7 @@ export const runSessionRunner = async (inputs: RunnerInputs): Promise<void> => {
   setInterval(checkLinkSilence, SESSION_LIMITS.linkCheckMs);
   setInterval(() => {
     if (!holdsLock(runnerLock)) return void stopRunner();
-    [...heldSessions.keys()].forEach((sessionName) => applyLaneEvent(sessionName, { type: "tick" }));
+    [...heldSessions.keys()].forEach((sessionId) => applyLaneEvent(sessionId, { type: "tick" }));
     checkHandoffs();
   }, ASK_CHECK_MS);
   log.event(`runner: listening on ${runnerSocket}`);

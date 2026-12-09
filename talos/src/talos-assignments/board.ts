@@ -1,7 +1,7 @@
 // A board: a pipeline, its tasks, the assignments given out for them, and
 // notes. Every change is a pure function: a board in, and the next board or a
 // refusal out. Whoever uses it keeps the board, and passes in the time.
-import { FINDING_PATTERN, canChange, isOpen, reportProblems, type FhirTask } from "./fhir";
+import { DECISION_PATTERN, FINDING_PATTERN, canChange, isOpen, reportProblems, type FhirTask } from "./fhir";
 import { ASSIGNMENT_LIMITS as LIMITS } from "./limits";
 import { findStep, readPipeline, stepAfter, type Pipeline, type Step, type TaskStatus } from "./pipeline";
 
@@ -139,12 +139,20 @@ export const reportAssignment = (board: Board, id: string, sent: unknown): Chang
   const assignment = assignmentOf(board, id);
   if (!assignment) return refuse("no-such-assignment", `there's no assignment ${id}`);
   const step: Step = findStep(board.pipeline, assignment.step) ?? { name: assignment.step, status: "in-progress", needs: "", rules: "", isWorked: true, needsChecks: false, needsDecision: false };
-  const problems = [...reportProblems(sent, assignment.fhir, step), ...findingsOf(sent as FhirTask).filter(({ task }) => !taskOf(board, task)).map(({ task }) => `a finding names ${task}, and there's no such task`)];
+  const unknownTasks = findingsOf(sent as FhirTask).filter(({ task }) => !taskOf(board, task)).map(({ task }) => `a finding names ${task}, and there's no such task`);
+  const unknownSendBacks = sendBackStepsOf(sent as FhirTask).filter((name) => !findStep(board.pipeline, name)).map((name) => `the decision sends back to ${name}, and there's no such step`);
+  const problems = [...reportProblems(sent, assignment.fhir, step), ...unknownTasks, ...unknownSendBacks];
   if (problems.length > 0) return refuse("bad-report", `the report wasn't saved. Fix: ${problems.join("; ")}`);
   const fhir = sent as FhirTask;
   const reported = withAssignment(board, { ...assignment, fhir });
   return { board: fhir.status === "failed" ? holdIfFailing(reported, { ...assignment, fhir }, fhir.statusReason?.text ?? "") : reported };
 };
+
+const sendBackStepsOf = (fhir: FhirTask): string[] =>
+  (Array.isArray(fhir?.output) ? fhir.output : []).filter((o) => o?.type?.text === "decision").flatMap((o) => {
+    const step = String(o.valueString).match(DECISION_PATTERN)?.[1];
+    return step ? [step] : [];
+  });
 
 // The report's findings: which task each is for, and what it says.
 const findingsOf = (fhir: FhirTask) =>
@@ -159,6 +167,8 @@ export const acceptReport = (board: Board, id: string): Change => {
   const assignment = assignmentOf(board, id);
   if (!assignment) return refuse("no-such-assignment", `there's no assignment ${id}`);
   if (isOpen(assignment.fhir.status)) return refuse("wrong-status", `${id} isn't finished yet`);
+  // A rejection marks it accepted too, so this also stops a rejected report's findings.
+  if (assignment.isAccepted) return refuse("wrong-status", `${id} was already looked at`);
   const atIso = assignment.fhir.executionPeriod?.end ?? assignment.fhir.authoredOn;
   const delivered = findingsOf(assignment.fhir)
     .filter(({ task }) => taskOf(board, task))

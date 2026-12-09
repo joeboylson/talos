@@ -13,8 +13,8 @@ const ITEM_KEPT_LENGTH = 2000;
 
 // The lines for one batch, cut to what the file may hold: one huge batch can't
 // write past the cap.
-export const quarantineLines = (sessionName: string, items: readonly unknown[], atMs: number): string => {
-  const lines = items.map((item) => `${JSON.stringify({ atMs, sessionName, item: String(JSON.stringify(item)).slice(0, ITEM_KEPT_LENGTH) })}\n`);
+export const quarantineLines = (sessionId: string, items: readonly unknown[], atMs: number): string => {
+  const lines = items.map((item) => `${JSON.stringify({ atMs, sessionId, item: String(JSON.stringify(item)).slice(0, ITEM_KEPT_LENGTH) })}\n`);
   const fits = lines.reduce<{ kept: string[]; bytes: number }>(
     (sum, line) => {
       const bytes = sum.bytes + Buffer.byteLength(line);
@@ -36,8 +36,8 @@ const writeLines = async (lines: string): Promise<void> => {
 // One write at a time, so a rotation can't race another write.
 let writing: Promise<void> = Promise.resolve();
 
-export const quarantine = (sessionName: string, items: readonly unknown[]): void => {
-  const lines = quarantineLines(sessionName, items, Date.now());
+export const quarantine = (sessionId: string, items: readonly unknown[]): void => {
+  const lines = quarantineLines(sessionId, items, Date.now());
   if (!lines) return;
-  writing = writing.then(() => writeLines(lines)).catch((error: unknown) => log.warn(`runner: couldn't keep ${sessionName}'s dropped items: ${error}`));
+  writing = writing.then(() => writeLines(lines)).catch((error: unknown) => log.warn(`runner: couldn't keep ${sessionId}'s dropped items: ${error}`));
 };

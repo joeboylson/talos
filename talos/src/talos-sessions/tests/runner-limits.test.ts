@@ -61,7 +61,7 @@ test(
   async () => {
     const dir = folder("pics");
     expect(await calls.start("pics", "pics", dir)).toEqual({ ok: true });
-    await waitUntil(async () => (await calls.sessions()).find(({ sessionName }) => sessionName === "pics")?.state === "idle", "the session to be ready");
+    await waitUntil(async () => (await calls.sessions()).find(({ sessionId }) => sessionId === "pics")?.state === "idle", "the session to be ready");
     expect(await calls.send("pics", "look", [png, png])).toEqual({ ok: true });
     await waitUntil(() => userLines(dir).includes("look"), "the message to go in");
     expect(sentMessages(dir)).toEqual([{ text: "look", imageCount: 2 }]);
@@ -84,12 +84,12 @@ test(
 test(
   "a session started and ended while its groups can't be saved (a full disk) still starts, and is gone once it ends",
   async () => {
-    const listed = async () => (await calls.sessions()).some(({ sessionName }) => sessionName === "no-disk");
+    const listed = async () => (await calls.sessions()).some(({ sessionId }) => sessionId === "no-disk");
     rmSync(homePaths(home).sessionGroups, { force: true });
     mkdirSync(homePaths(home).sessionGroups);
     try {
       expect(await calls.start("no-disk", "no-disk", folder("no-disk"))).toEqual({ ok: true });
-      await waitUntil(async () => (await calls.sessions()).find(({ sessionName }) => sessionName === "no-disk")?.state === "idle", "the session to be ready");
+      await waitUntil(async () => (await calls.sessions()).find(({ sessionId }) => sessionId === "no-disk")?.state === "idle", "the session to be ready");
       expect(await calls.stop("no-disk")).toEqual({ ok: true });
       await waitUntil(async () => !(await listed()), "the session to go");
     } finally {
@@ -105,7 +105,7 @@ test(
     expect(await calls.start("prompting", "prompting", folder("prompting"))).toEqual({ ok: true });
     expect(await calls.send("prompting", "queued")).toEqual({ ok: true });
     await Bun.sleep(4000);
-    const session = (await calls.sessions()).find(({ sessionName }) => sessionName === "prompting");
+    const session = (await calls.sessions()).find(({ sessionId }) => sessionId === "prompting");
     expect(session?.state).toBe("needs-you");
     expect(userLines(join(home, "prompting"))).toEqual([]);
     // Once the prompt is answered and the turn is over, what was sent goes in.
@@ -137,7 +137,7 @@ test(
   async () => {
     const dir = folder("pair");
     expect(await calls.start("pair", "pair", dir)).toEqual({ ok: true });
-    await waitUntil(async () => (await calls.sessions()).find(({ sessionName }) => sessionName === "pair")?.state === "idle", "the session to be ready");
+    await waitUntil(async () => (await calls.sessions()).find(({ sessionId }) => sessionId === "pair")?.state === "idle", "the session to be ready");
     expect(await Promise.all([calls.send("pair", "first", [png]), calls.send("pair", "second", [png])])).toEqual([{ ok: true }, { ok: true }]);
     await waitUntil(() => userLines(dir).length + readFileSync(join(dir, "transcript.jsonl"), "utf8").split("queued_command").length - 1 >= 2, "both messages", 10_000);
     const typed = readFileSync(join(dir, "transcript.jsonl"), "utf8");
@@ -151,11 +151,11 @@ test(
   async () => {
     const dir = folder("compact");
     expect(await calls.start("compact", "compact", dir)).toEqual({ ok: true });
-    await waitUntil(async () => (await calls.sessions()).find(({ sessionName }) => sessionName === "compact")?.state === "idle", "the session to be ready");
+    await waitUntil(async () => (await calls.sessions()).find(({ sessionId }) => sessionId === "compact")?.state === "idle", "the session to be ready");
     expect(await calls.send("compact", "go-compact")).toEqual({ ok: true });
-    await waitUntil(async () => (await calls.sessions()).find(({ sessionName }) => sessionName === "compact")?.state === "needs-you", "the question");
+    await waitUntil(async () => (await calls.sessions()).find(({ sessionId }) => sessionId === "compact")?.state === "needs-you", "the question");
     await Bun.sleep(2000);
-    const session = (await calls.sessions()).find(({ sessionName }) => sessionName === "compact");
+    const session = (await calls.sessions()).find(({ sessionId }) => sessionId === "compact");
     expect([session?.state, session?.openOutputs.length]).toEqual(["needs-you", 1]);
   },
   30_000,
@@ -168,10 +168,35 @@ test(
     expect(await calls.start("order", "order", dir)).toEqual({ ok: true });
     expect(await calls.send("order", "first", [png])).toEqual({ ok: true });
     expect(await calls.send("order", "second")).toEqual({ ok: true });
-    await waitUntil(async () => (await calls.sessions()).find(({ sessionName }) => sessionName === "order")?.state !== "starting", "the session to be ready");
+    await waitUntil(async () => (await calls.sessions()).find(({ sessionId }) => sessionId === "order")?.state !== "starting", "the session to be ready");
     expect(await calls.send("order", "third")).toEqual({ ok: true });
     await waitUntil(() => userLines(dir).includes("third"), "every message", 10_000);
     expect(userLines(dir).map((line) => line.split(/\s/)[0])).toEqual(["first", "second", "third"]);
+  },
+  30_000,
+);
+
+test(
+  "a stream line that comes in many pieces is read whole, and one past the limit is dropped without stopping the rest",
+  async () => {
+    await calls.ensureRunning();
+    const texts = new Map<string, string>();
+    const following = calls.follow((event) => {
+      if (event.type !== "session-entries" || event.sessionId !== "long-lines") return;
+      event.entries.forEach((entry) => entry.kind === "text" && texts.set(entry.entryId, entry.text));
+    });
+    const textsSaid = () => [...texts.values()];
+    const isIdle = async () => (await calls.sessions()).find(({ sessionId }) => sessionId === "long-lines")?.state === "idle";
+    expect(await calls.start("long-lines", "long-lines", folder("long-lines"))).toEqual({ ok: true });
+    await waitUntil(isIdle, "the session to be ready");
+    await calls.send("long-lines", "say-long 12000000");
+    await waitUntil(() => textsSaid().includes("done"), "the long line, then done");
+    expect(textsSaid().filter((text) => text.startsWith("xxxx"))).toHaveLength(1);
+    await calls.send("long-lines", `say-long ${SESSION_LIMITS.maxStreamLineBytes}`);
+    await waitUntil(() => textsSaid().filter((text) => text === "done").length === 2, "the line after the dropped one");
+    expect(textsSaid().filter((text) => text.startsWith("xxxx"))).toHaveLength(1);
+    following.stop();
+    await calls.stop("long-lines");
   },
   30_000,
 );

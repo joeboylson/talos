@@ -37,7 +37,7 @@ describe("talos-sessions' copies of talos-shared's rules", () => {
     ...[19, 20, 59, 95, 96].map((autoPercent) => ({ ...settings, autoPercent })),
     null,
   ];
-  const summaryOf = (fields: object) => ({ sessionName: "s", folderName: "f", path: "/f", asks: {}, openOutputs: [], ...fields });
+  const summaryOf = (fields: object) => ({ sessionId: "s", name: "s", folderName: "f", path: "/f", asks: {}, openOutputs: [], ...fields });
   const sessionLists = [
     [...SESSION_STATES, "made-up"].map((state) => summaryOf({ state })),
     [summaryOf({ state: "idle", link: "linked" }), summaryOf({ state: "idle", link: "lost" }), summaryOf({ state: "idle", link: "made-up" })],
@@ -66,7 +66,7 @@ describe("talos-sessions' copies of talos-shared's rules", () => {
   test.each([[[asked]], [[asked, {}]], [[]], ["none"], [Array(LIMITS.maxAskedQuestions + 1).fill(asked)], [[{ ...asked, options: Array(LIMITS.maxQuestionOptions + 1).fill({ label: "A", description: "" }) }]]])(
     "the check of Claude's questions agrees on %#",
     (questions) => {
-      const list = [{ sessionName: "fix", folderName: "talos", path: "/work", state: "needs-you", permissionAsks: [{ id: "t1", tool: "AskUserQuestion", details: null, questions }] }];
+      const list = [{ sessionId: "fix", name: "fix", folderName: "talos", path: "/work", state: "needs-you", permissionAsks: [{ id: "t1", tool: "AskUserQuestion", details: null, questions }] }];
       expect(readSessionList(list)?.[0]?.permissionAsks as unknown).toEqual(sharedReadSessionList(list)?.[0]?.permissionAsks);
     },
   );

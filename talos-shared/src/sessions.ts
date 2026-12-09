@@ -1,9 +1,10 @@
-import { isIdentifierName } from "./identifiers";
+import { isIdentifierName, isSessionNameText } from "./identifiers";
 import { HANDOFF_STAGES, readContextUse, readHandoffSettings, type ContextUse, type HandoffSettings, type HandoffStage } from "./handoff";
 import { LIMITS } from "./limits";
 import { readLoopShown, type LoopShown } from "./loops";
 import { isReplyLevel } from "./reply-length";
 import { readAskedQuestions, type AskedQuestion } from "./questions";
+import { fieldOf, isTextUpTo } from "./value-checks";
 
 // A session's state, as its session runner reads it from Claude Code.
 // starting: Claude Code is loading. idle: waiting for a message.
@@ -33,7 +34,9 @@ export type Ask = { state: AskState; atMs: number; latest?: OutputFields };
 export type OpenOutput = { id: string; kind: string; fields: OutputFields; atMs: number };
 
 export type SessionSummary = {
-  sessionName: string;
+  // Never changes (a UUID); name is what's shown, and can change.
+  sessionId: string;
+  name: string;
   folderName: string;
   // The folder it started in: the named folder, or one inside it.
   path: string;
@@ -83,9 +86,9 @@ export type SessionDecision = { id: string; question: string; choices: string[];
 // The session itself picks one of REPORTED_STATUSES via the report_status tool;
 // the session runner adds "pending" (asked, waiting) and "no-response" (didn't report).
 export const REPORTED_STATUSES = ["working", "waiting", "done", "stuck"] as const;
-export type ReportedStatus = (typeof REPORTED_STATUSES)[number];
-export const SESSION_STATUS_STATES = [...REPORTED_STATUSES, "pending", "no-response"] as const;
-export type SessionStatusState = (typeof SESSION_STATUS_STATES)[number];
+type ReportedStatus = (typeof REPORTED_STATUSES)[number];
+const SESSION_STATUS_STATES = [...REPORTED_STATUSES, "pending", "no-response"] as const;
+type SessionStatusState = (typeof SESSION_STATUS_STATES)[number];
 export type SessionStatus = { state: SessionStatusState; note: string; atMs: number };
 
 // One thing in a session's conversation, read from Claude Code's saved
@@ -116,13 +119,8 @@ export const IMAGE_MEDIA_TYPES = ["image/png", "image/jpeg", "image/gif", "image
 export type ImageMediaType = (typeof IMAGE_MEDIA_TYPES)[number];
 export type SentImage = { mediaType: ImageMediaType; dataBase64: string };
 
-const isTextUpTo = (value: unknown, maxLength: number): value is string =>
-  typeof value === "string" && value.length <= maxLength;
-
 const isOneOf = <T extends string>(choices: readonly T[], value: unknown): value is T =>
   choices.some((choice) => choice === value);
-
-const fieldOf = (item: object, field: string): unknown => Reflect.get(item, field);
 
 // A reported status, or null for anything that isn't one. Both sides read it
 // from messages, so neither trusts the shape.
@@ -244,13 +242,14 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
   const isSession = (item: unknown): boolean =>
     typeof item === "object" &&
     item !== null &&
-    isIdentifierName(fieldOf(item, "sessionName")) &&
+    isIdentifierName(fieldOf(item, "sessionId")) &&
+    isSessionNameText(fieldOf(item, "name")) &&
     isIdentifierName(fieldOf(item, "folderName")) &&
     isPathText(fieldOf(item, "path")) &&
     isOneOf(SESSION_STATES, fieldOf(item, "state"));
   // Each session is checked on its own: a bad one is left out, not the whole list.
   return value.filter(isSession).map((item) => {
-    const { sessionName, folderName, path, state } = item as SessionSummary;
+    const { sessionId, name, folderName, path, state } = item as SessionSummary;
     const isTurnOver = fieldOf(item as object, "isTurnOver");
     const link = fieldOf(item as object, "link");
     const isSelfStarted = fieldOf(item as object, "isSelfStarted");
@@ -267,7 +266,8 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
       waitingMessages.length <= LIMITS.maxQueuedMessages &&
       waitingMessages.every(isWaitingMessage);
     return {
-      sessionName,
+      sessionId,
+      name,
       folderName,
       path,
       state,
@@ -309,8 +309,9 @@ const readUnnumberedEntry = (item: object): UnnumberedEntry | null => {
     const text = fieldOf(item, "text");
     const imageCount = fieldOf(item, "imageCount");
     const hasImageCount = Number.isInteger(imageCount) && Number(imageCount) >= 0;
+    // Capped, since the page draws one mark per image: a huge count would freeze it.
     return isTextUpTo(text, LIMITS.maxEntryTextLength) && hasImageCount
-      ? { kind, entryId, text, imageCount: Number(imageCount) }
+      ? { kind, entryId, text, imageCount: Math.min(Number(imageCount), LIMITS.maxImagesPerMessage) }
       : null;
   }
   if (kind === "text") {

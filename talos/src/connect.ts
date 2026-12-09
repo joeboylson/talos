@@ -24,7 +24,6 @@ import {
   type SessionSummary,
 } from "talos-shared";
 import {
-  CREDENTIALS_FOLDER,
   CREDENTIALS_FOLDER_MODE,
   FOLDERS_CHECK_MS,
   FOLDERS_FILE,
@@ -42,7 +41,7 @@ import { allowedRecentFolders, readRecentFolders, saveRecentFolder } from "./rec
 import { readShownImage } from "./shown-images";
 import { checkPlace, listSubfolders, startProblemOf } from "./subfolders";
 import { connectToSessions, type Result } from "./talos-sessions";
-import { connectToHub, type LinkChange } from "./talos-machine-link";
+import { connectToHub, retryWaitFor, type LinkChange } from "./talos-machine-link";
 import { toSharedEvent, type SharedRunnerEvent } from "./session-bridge";
 import { startLocalStatusServer } from "./local-status-server";
 import { acceptMachine } from "./pairing";
@@ -54,7 +53,7 @@ const isPairingBusy = (error: unknown): boolean => error instanceof Error && err
 // Waits double from the first to the longest; a minute when the server says
 // too many pairing requests came from here, since each try counts as one more.
 export const retryWaitMs = (failedAttempts: number, error: unknown): number =>
-  isPairingBusy(error) ? PAIRING_BUSY_WAIT_MS : Math.min(RECONNECT_DELAY_MS * 2 ** (failedAttempts - 1), RETRY_LONGEST_WAIT_MS);
+  isPairingBusy(error) ? PAIRING_BUSY_WAIT_MS : retryWaitFor(failedAttempts, RECONNECT_DELAY_MS, RETRY_LONGEST_WAIT_MS);
 
 // Short, so the retry line stays one line: a network failure's code (like
 // ECONNREFUSED) says it all.
@@ -125,7 +124,8 @@ export const runConnect = async (): Promise<void> => {
     // While the server can't be reached, keep trying on one line.
     if ("error" in change) {
       const seconds = Math.round(change.retryInMs / 1000);
-      return statusLine.show(`talos: can't reach ${serverOrigin}: ${describeFailure(change.error)}; trying again in ${seconds}s (${change.failedAttempts} tries)`);
+      const failure = `talos: can't reach ${serverOrigin}: ${describeFailure(change.error)}`;
+      return statusLine.show(`${failure}; trying again in ${seconds}s (${change.failedAttempts} tries)`, `${failure}; trying again`);
     }
     if (change.closeCode === null) return log.event("talos: heard nothing from the server for too long; reconnecting");
     log.event(`talos: disconnected (${change.closeCode}${change.reason ? `: ${change.reason}` : ""})`);
@@ -158,8 +158,6 @@ export const runConnect = async (): Promise<void> => {
     retryWaitMs,
     limits: {
       silentAfterMs: KEEP_ALIVE_GONE_MS,
-      firstRetryMs: RECONNECT_DELAY_MS,
-      longestRetryMs: RETRY_LONGEST_WAIT_MS,
       maxBatchBytes: LIMITS.maxEntriesBatchBytes,
       maxBatchItems: LIMITS.maxEntriesKept,
       resendBytesPerMs: TALOS_LIMITS.resendBytesPerMs,
@@ -167,11 +165,11 @@ export const runConnect = async (): Promise<void> => {
   });
   const sendToServer = (message: MachineToServer): boolean => link.send(message);
 
-  const entriesMessage = (sessionName: string) => (entries: SessionEntry[]) => ({ type: "session-entries" as const, sessionName, entries });
+  const entriesMessage = (sessionId: string) => (entries: SessionEntry[]) => ({ type: "session-entries" as const, sessionId, entries });
 
   const keepSessions = () => {
     const withLoops = latestSessions.map((session) => {
-      const loop = shownLoops[session.sessionName];
+      const loop = shownLoops[session.sessionId];
       return loop ? { ...session, loop } : session;
     });
     link.keepLatest(SESSIONS_LATEST, { type: "sessions", sessions: withLoops });
@@ -193,18 +191,18 @@ export const runConnect = async (): Promise<void> => {
   const keepLatest = (runnerEvent: Exclude<SharedRunnerEvent, { type: "notice" | "message-returned" }>) => {
     if (runnerEvent.type === "sessions") {
       latestSessions = runnerEvent.sessions;
-      const liveSessionNames = new Set(latestSessions.map(({ sessionName }) => sessionName));
-      Object.keys(entriesBySession).filter((sessionName) => !liveSessionNames.has(sessionName)).forEach((sessionName) => link.dropFeed(sessionName));
-      entriesBySession = Object.fromEntries(Object.entries(entriesBySession).filter(([sessionName]) => liveSessionNames.has(sessionName)));
+      const liveSessionIds = new Set(latestSessions.map(({ sessionId }) => sessionId));
+      Object.keys(entriesBySession).filter((sessionId) => !liveSessionIds.has(sessionId)).forEach((sessionId) => link.dropFeed(sessionId));
+      entriesBySession = Object.fromEntries(Object.entries(entriesBySession).filter(([sessionId]) => liveSessionIds.has(sessionId)));
       // The server drops entries for a session it hasn't heard of, so the
       // session list is kept as a latest message: sent before any feed.
       return keepSessions();
     }
-    const { sessionName } = runnerEvent;
-    const mergedEntries = mergeSessionEntries(entriesBySession[sessionName] ?? [], runnerEvent.entries, LIMITS.maxEntriesKept);
-    entriesBySession = { ...entriesBySession, [sessionName]: mergedEntries };
-    link.keepFeed(sessionName, mergedEntries, entriesMessage(sessionName));
-    link.sendLive(sessionName, runnerEvent.entries);
+    const { sessionId } = runnerEvent;
+    const mergedEntries = mergeSessionEntries(entriesBySession[sessionId] ?? [], runnerEvent.entries, LIMITS.maxEntriesKept);
+    entriesBySession = { ...entriesBySession, [sessionId]: mergedEntries };
+    link.keepFeed(sessionId, mergedEntries, entriesMessage(sessionId));
+    link.sendLive(sessionId, runnerEvent.entries);
   };
 
   const sendFolders = async () => {
@@ -220,11 +218,12 @@ export const runConnect = async (): Promise<void> => {
 
   const forwardRunnerEvent = (runnerEvent: SharedRunnerEvent) => {
     if (runnerEvent.type === "message-returned") {
-      const { sessionName, text, requestId } = runnerEvent;
-      return sendToServer({ type: "message-returned", sessionName, text, ...(requestId && { requestId }) });
+      const { sessionId, text, requestId } = runnerEvent;
+      return sendToServer({ type: "message-returned", sessionId, text, ...(requestId && { requestId }) });
     }
     if (runnerEvent.type === "notice") {
-      return sendToServer({ type: "error", message: `${runnerEvent.sessionName}: ${runnerEvent.message}`.slice(0, LIMITS.maxMachineErrorLength) });
+      const sessionName = latestSessions.find(({ sessionId }) => sessionId === runnerEvent.sessionId)?.name ?? runnerEvent.sessionId;
+      return sendToServer({ type: "error", message: `${sessionName}: ${runnerEvent.message}`.slice(0, LIMITS.maxMachineErrorLength) });
     }
     keepLatest(runnerEvent);
   };
@@ -236,8 +235,8 @@ export const runConnect = async (): Promise<void> => {
   // runner also cuts off a reader that fell behind, with its sessions running.
   const forgetRunnerSessions = async () => {
     const stillRunning = await sessions.sessions().catch(() => []);
-    const stillNames = new Set(stillRunning.map(({ sessionName }) => sessionName));
-    const ended = latestSessions.map(({ sessionName }) => sessionName).filter((sessionName) => !stillNames.has(sessionName));
+    const stillIds = new Set(stillRunning.map(({ sessionId }) => sessionId));
+    const ended = latestSessions.filter(({ sessionId }) => !stillIds.has(sessionId)).map(({ name }) => name);
     if (ended.length > 0) tellPage(`The session runner stopped; ended ${ended.join(", ")}`);
     forwardRunnerEvent(toSharedEvent({ type: "sessions", sessions: stillRunning }));
   };
@@ -268,16 +267,16 @@ export const runConnect = async (): Promise<void> => {
   // only compared with the saved one, never used. Once the session runner has
   // been asked, a call that fails may still have started it, so the page
   // hears "unknown", never to try again.
-  const startSession = async ({ place, sessionName, requestId }: Extract<ServerToMachine, { type: "start-session" }>) => {
+  const startSession = async ({ place, sessionId, name, requestId }: Extract<ServerToMachine, { type: "start-session" }>) => {
     const checked = await checkPlace(place);
     if ("problem" in checked) return sendToServer({ type: "start-failed", requestId, problem: checked.problem });
-    const result = await sessions.start(sessionName, place.folderName, checked.path).catch((error: unknown) => {
-      log.warn(`talos: couldn't tell whether ${sessionName} started (${error})`);
+    const result = await sessions.start(sessionId, place.folderName, checked.path, { name }).catch((error: unknown) => {
+      log.warn(`talos: couldn't tell whether ${sessionId} started (${error})`);
       return null;
     });
     if (!result) return sendToServer({ type: "start-failed", requestId, problem: "unknown" });
     if (!result.ok) return sendToServer({ type: "start-failed", requestId, problem: startProblemOf(result.code) });
-    sendToServer({ type: "session-started", requestId, sessionName });
+    sendToServer({ type: "session-started", requestId, sessionId });
     return saveRecentFolder(checked.path, log.warn);
   };
 
@@ -286,12 +285,12 @@ export const runConnect = async (): Promise<void> => {
     sendToServer({ type: "subfolders", requestId, ...(await listSubfolders(place, { search, after }, isAhead)) });
 
   // Only for a session that's running now: a loop left for one that has ended
-  // would go to the next session with its name.
+  // would never be removed.
   const changeLoop = async (message: Extract<ServerToMachine, { type: "save-loop" | "stop-loop" }>) => {
-    const { sessionName, requestId } = message;
-    const isRunning = (await sessions.sessions()).some((session) => session.sessionName === sessionName);
+    const { sessionId, requestId } = message;
+    const isRunning = (await sessions.sessions()).some((session) => session.sessionId === sessionId);
     if (!isRunning) return tellPage("That session isn't running", requestId);
-    const problem = message.type === "save-loop" ? await changeLoopFromPage(sessionName, message.change) : await removeLoop(sessionName);
+    const problem = message.type === "save-loop" ? await changeLoopFromPage(sessionId, message.change) : await removeLoop(sessionId);
     if (problem) return tellPage(problem, requestId);
     await reportLoops();
   };
@@ -301,26 +300,27 @@ export const runConnect = async (): Promise<void> => {
   const handleServerMessage = async (message: Exclude<ServerToMachine, { type: "ping" }>): Promise<unknown> => {
     if (message.type === "list-subfolders") return sendSubfolders(message);
     if (message.type === "start-session") return startSession(message);
-    if (message.type === "read-image") return sendToServer({ type: "image", requestId: message.requestId, ...(await readShownImage(message.sessionName, message.imageId)) });
-    if (message.type === "interrupt-session") return reportRefusal(await sessions.interrupt(message.sessionName), message.requestId);
-    if (message.type === "hand-off-session") return reportRefusal(await sessions.handOff(message.sessionName), message.requestId);
+    if (message.type === "read-image") return sendToServer({ type: "image", requestId: message.requestId, ...(await readShownImage(message.sessionId, message.imageId)) });
+    if (message.type === "interrupt-session") return reportRefusal(await sessions.interrupt(message.sessionId), message.requestId);
+    if (message.type === "hand-off-session") return reportRefusal(await sessions.handOff(message.sessionId), message.requestId);
     if (message.type === "set-handoff-settings") return reportRefusal(await sessions.setHandoffSettings(message.settings), message.requestId);
-    if (message.type === "send-waiting-now") return reportRefusal(await sessions.sendNow(message.sessionName, message.messageId), message.requestId);
+    if (message.type === "send-waiting-now") return reportRefusal(await sessions.sendNow(message.sessionId, message.messageId), message.requestId);
     if (message.type === "save-loop" || message.type === "stop-loop") return changeLoop(message);
     if (message.type === "answer-permission") {
-      const { sessionName, toolUseId, isAllowed, requestId } = message;
-      return reportRefusal(await sessions.answerPermission(sessionName, toolUseId, isAllowed), requestId);
+      const { sessionId, toolUseId, isAllowed, requestId } = message;
+      return reportRefusal(await sessions.answerPermission(sessionId, toolUseId, isAllowed), requestId);
     }
-    if (message.type === "answer-questions") return reportRefusal(await sessions.answerQuestions(message.sessionName, message.toolUseId, message.answers), message.requestId);
-    if (message.type === "set-reply-level") return reportRefusal(await sessions.setReplyLevel(message.sessionName, message.level), message.requestId);
-    if (message.type === "send-to-session") return reportRefusal(await sessions.send(message.sessionName, message.text, message.images, message.requestId), message.requestId);
-    if (message.type === "stop-session") return reportRefusal(await sessions.stop(message.sessionName), message.requestId);
+    if (message.type === "answer-questions") return reportRefusal(await sessions.answerQuestions(message.sessionId, message.toolUseId, message.answers), message.requestId);
+    if (message.type === "set-reply-level") return reportRefusal(await sessions.setReplyLevel(message.sessionId, message.level), message.requestId);
+    if (message.type === "send-to-session") return reportRefusal(await sessions.send(message.sessionId, message.text, message.images, message.requestId), message.requestId);
+    if (message.type === "stop-session") return reportRefusal(await sessions.stop(message.sessionId), message.requestId);
+    if (message.type === "rename-session") return reportRefusal(await sessions.rename(message.sessionId, message.name), message.requestId);
     if (message.type === "ask-for-output") {
-      return reportRefusal(await sessions.ask(message.sessionName, message.kind), message.requestId);
+      return reportRefusal(await sessions.ask(message.sessionId, message.kind), message.requestId);
     }
     if (message.type === "answer-output") {
-      const { sessionName, outputId, choice, requestId } = message;
-      return reportRefusal(await sessions.answer(sessionName, outputId, choice), requestId);
+      const { sessionId, outputId, choice, requestId } = message;
+      return reportRefusal(await sessions.answer(sessionId, outputId, choice), requestId);
     }
     if (message.type === "machine-name") {
       machineName = message.machineName;
@@ -338,7 +338,7 @@ export const runConnect = async (): Promise<void> => {
   // checked, not the folder watched: on Linux a folder watch opens each new
   // file in it, and opening the session runner's sockets fails and crashed
   // talos. It also follows a file replaced whole.
-  await mkdir(CREDENTIALS_FOLDER, { recursive: true, mode: CREDENTIALS_FOLDER_MODE });
+  await mkdir(TALOS_FOLDER, { recursive: true, mode: CREDENTIALS_FOLDER_MODE });
   [FOLDERS_FILE, RECENT_FOLDERS_FILE].forEach((file) =>
     watchFile(file, { interval: FOLDERS_CHECK_MS }, (now, before) => {
       if (now.mtimeMs !== before.mtimeMs) sendFoldersOrWarn();

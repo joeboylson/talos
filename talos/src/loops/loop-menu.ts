@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import type { LoopLimit, LoopMessage } from "talos-shared";
 import { askChoice, askText, askYesNo, showDetails } from "../ask";
 import { resolveFolderPath } from "../folder-commands";
-import { parseCron } from "./cron";
+import { parseCron } from "../talos-loops";
 import { readHistory, readLoop, removeLoop, saveLoop } from "./loop-files";
 import { loopProblem, type Loop } from "./loop";
 import { formatTime, loopChangedLine, loopDetails, parseUntil } from "./loop-text";
@@ -63,14 +63,14 @@ const askLimit = async (current: LoopLimit | null, problemFor: (limit: LoopLimit
   return typed === null ? null : { untilMs: parseUntil(typed)! };
 };
 
-const startFromMenu = async (sessionName: string): Promise<Loop | null> => {
+const startFromMenu = async (sessionId: string): Promise<Loop | null> => {
   const message = await askMessage(null);
   if (message === null) return null;
   const schedule = await askSchedule("0 * * * *");
   if (schedule === null) return null;
   const startedAtMs = Date.now();
-  const limit = await askLimit(null, (candidate) => loopProblem({ sessionName, message, schedule, limit: candidate, startedAtMs }));
-  return limit && { sessionName, message, schedule, limit, startedAtMs };
+  const limit = await askLimit(null, (candidate) => loopProblem({ sessionId, message, schedule, limit: candidate, startedAtMs }));
+  return limit && { sessionId, message, schedule, limit, startedAtMs };
 };
 
 const CHANGES = ["message", "schedule", "limit", "restart", "stop"] as const;
@@ -103,25 +103,25 @@ export const changeFromMenu = async (loop: Loop, change: Exclude<Change, "stop">
 
 // With a loop: show it, then ask what to change. Without one: start one. The
 // result is the loop to save, a line to show, or null for nothing.
-const loopFromMenu = async (sessionName: string): Promise<Loop | string | null> => {
-  const loop = await readLoop(sessionName);
-  if (!loop) return startFromMenu(sessionName);
-  showDetails(loopDetails(loop, await readHistory(sessionName), Date.now(), true), "Loop");
+const loopFromMenu = async (sessionId: string): Promise<Loop | string | null> => {
+  const loop = await readLoop(sessionId);
+  if (!loop) return startFromMenu(sessionId);
+  showDetails(loopDetails(loop, await readHistory(sessionId), Date.now(), true), "Loop");
   const change = await askChoice("Change", CHANGES.map((value) => ({ value, label: value[0]!.toUpperCase() + value.slice(1) })));
   if (change === null) return null;
   if (change !== "stop") return changeFromMenu(loop, change, Date.now());
-  if (!(await askYesNo(`Stop ${sessionName}'s loop?`, false))) return null;
-  await removeLoop(sessionName);
-  return `stopped ${sessionName}'s loop`;
+  if (!(await askYesNo("Stop this session's loop?", false))) return null;
+  await removeLoop(sessionId);
+  return "stopped the loop";
 };
 
 // The line to show after the menu closes, or null when nothing changed.
-export const openLoopMenu = async (sessionName: string): Promise<string | null> => {
-  const result = await loopFromMenu(sessionName);
+export const openLoopMenu = async (sessionId: string, sessionName: string): Promise<string | null> => {
+  const result = await loopFromMenu(sessionId);
   if (result === null || typeof result === "string") return result;
   // The same check the talos command makes, such as an end that's already passed.
   const problem = loopProblem(result);
   if (problem) return problem;
   await saveLoop(result);
-  return loopChangedLine(result, await readHistory(sessionName), Date.now());
+  return loopChangedLine(result, sessionName, await readHistory(sessionId), Date.now());
 };

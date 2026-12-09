@@ -21,7 +21,7 @@ afterAll(async () => {
 // A runner that reports one session, then goes away after endAfterMs, or with
 // keepsRunning only cuts off the stream (as it does a reader that fell behind).
 const startRunner = (home: string, endAfterMs: number, keepsRunning = false) => {
-  const web = { sessionName: "web", folderName: "proj", path: "/work", state: "idle", asks: {}, openOutputs: [] };
+  const web = { sessionId: "web", name: "website", folderName: "proj", path: "/work", state: "idle", asks: {}, openOutputs: [] };
   const runner = Bun.serve({
     unix: join(home, "runner.sock"),
     fetch(request) {
@@ -29,11 +29,13 @@ const startRunner = (home: string, endAfterMs: number, keepsRunning = false) => 
       if (path === "/health") return new Response("ok");
       if (path === "/sessions") return Response.json([web]);
       if (path !== "/events") return new Response("?", { status: 404 });
-      const line = JSON.stringify({ type: "sessions", sessions: [web] });
+      const lineOf = (event: object) => new TextEncoder().encode(`${JSON.stringify(event)}\n`);
       return new Response(
         new ReadableStream({
           start(controller) {
-            controller.enqueue(new TextEncoder().encode(`${line}\n`));
+            controller.enqueue(lineOf({ type: "sessions", sessions: [web] }));
+            // Halfway, so talos is connected to the server by then.
+            setTimeout(() => controller.enqueue(lineOf({ type: "notice", sessionId: "web", message: "out of room" })), endAfterMs / 2);
             setTimeout(() => {
               controller.close();
               if (!keepsRunning) runner.stop(true);
@@ -88,14 +90,15 @@ test(
 );
 
 test(
-  "when the runner goes away, the page is told which sessions ended",
+  "when the runner goes away, the page is told which sessions ended, and its notices, by name",
   async () => {
     const { home, fromTalos } = startTalos();
     startRunner(home, 1000);
     const giveUpAt = Date.now() + 8000;
-    const told = () => fromTalos.find(({ type, message }) => type === "error" && message?.includes("ended web"));
+    const told = () => fromTalos.find(({ type, message }) => type === "error" && message?.includes("ended website"));
     while (!told() && Date.now() < giveUpAt) await Bun.sleep(50);
-    expect(told()?.message).toBe("The session runner stopped; ended web");
+    expect(told()?.message).toBe("The session runner stopped; ended website");
+    expect(fromTalos.some(({ type, message }) => type === "error" && message === "website: out of room")).toBe(true);
   },
   15_000,
 );

@@ -28,6 +28,14 @@ test("in a log, a text that repeats is written once, until something else is", (
   expect(written).toEqual(["too many pairing requests\n", "too many pairing requests\n"]);
 });
 
+test("in a log, a retry is written once per failure, without its count", () => {
+  const { written, statusLine } = record(false);
+  statusLine.show("can't reach it: ECONNREFUSED (1 tries)", "can't reach it: ECONNREFUSED");
+  statusLine.show("can't reach it: ECONNREFUSED (2 tries)", "can't reach it: ECONNREFUSED");
+  statusLine.show("can't reach it: ETIMEDOUT (3 tries)", "can't reach it: ETIMEDOUT");
+  expect(written).toEqual(["can't reach it: ECONNREFUSED\n", "can't reach it: ETIMEDOUT\n"]);
+});
+
 test("a retry waits twice as long each time up to the longest, and a minute when pairing is busy", () => {
   const failure = new Error("connection refused");
   expect([1, 2, 3, 10].map((attempt) => retryWaitMs(attempt, failure))).toEqual([

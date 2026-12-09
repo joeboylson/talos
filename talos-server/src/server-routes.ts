@@ -1,10 +1,10 @@
 import type { BunRequest, Server } from "bun";
-import { steadyNow } from "./utils/steady-clock";
+import { steadyNow } from "./talos-relay";
 import { SERVER_ROUTES, type Logger } from "talos-shared";
 import type { createAuthRoutes } from "./auth-routes";
 import type { SocketData } from "./connections";
 import { HEALTH_ROUTE } from "./constants";
-import type { createMachineRoutes } from "./machine-routes";
+import { TOO_MANY_KEY_FAILURES, type createMachineRoutes } from "./machine-routes";
 import type { createPairingRoutes } from "./pairing-routes";
 import type { RequestChecks } from "./request-checks";
 import { withHeaders } from "./security-headers";
@@ -28,7 +28,7 @@ export const secureWith =
   async (request, server) =>
     withHeaders(await handler(request, server), securityHeaders);
 
-const clientAddressOf = (request: Request, server: Server<SocketData>): string =>
+export const clientAddressOf = (request: Request, server: Server<SocketData>): string =>
   readClientAddress(request.headers.get("x-forwarded-for"), server.requestIP(request)?.address);
 
 // Every route that reads or changes data, by path and method. Each handler
@@ -46,13 +46,13 @@ export const buildApiRoutes = ({ authRoutes, settingsRoutes, machineRoutes, pair
     [SERVER_ROUTES.pairPoll]: { POST: secure(pairingRoutes.poll) },
     [SERVER_ROUTES.pairApprove]: { POST: secure(pairingRoutes.approve) },
     [SERVER_ROUTES.pairCollect]: { POST: secure(pairingRoutes.collect) },
-    [SERVER_ROUTES.machineCheck]: { GET: secure(machineRoutes.check) },
+    [SERVER_ROUTES.machineCheck]: { GET: secure((request, server) => machineRoutes.check(request, clientAddressOf(request, server))) },
     [`${SERVER_ROUTES.machines}/:machineId`]: { DELETE: secure(machineRoutes.remove), PATCH: secure(machineRoutes.rename) },
     [`${SERVER_ROUTES.machines}/:machineId/folders/:folderName`]: { PATCH: secure(machineRoutes.renameFolder) },
   };
 };
 
-export type SocketDecision = { data: SocketData } | { response: Response } | null;
+type SocketDecision = { data: SocketData } | { response: Response } | null;
 
 // Who a socket belongs to comes only from the server's own checks, never from
 // the request: a page needs a session sent from Talos's own page (so another
@@ -60,6 +60,7 @@ export type SocketDecision = { data: SocketData } | { response: Response } | nul
 // Null means the path isn't a socket.
 export const decideSocket = async (
   request: Request,
+  clientAddress: string,
   checks: RequestChecks,
   machineRoutes: Pick<ReturnType<typeof createMachineRoutes>, "findMachineForRequest">,
   log: Logger,
@@ -69,12 +70,13 @@ export const decideSocket = async (
     const checkedAtMs = steadyNow();
     const person = await checks.readTrustedPerson(request);
     if (!person) return { response: textResponse("Not signed in", 401) };
-    const { personId, displayName, expiresAtMs } = person;
-    return { data: { role: "page", personId, displayName, expiresAtMs, checkedAtMs } };
+    const { personId, signInId, signOutCount, displayName, expiresAtMs } = person;
+    return { data: { role: "page", personId, signInId, signOutCount, displayName, expiresAtMs, checkedAtMs } };
   }
   if (requestPath === SERVER_ROUTES.machineSocket) {
     const checkedAtMs = steadyNow();
-    const machine = await machineRoutes.findMachineForRequest(request);
+    const machine = await machineRoutes.findMachineForRequest(request, clientAddress);
+    if (machine === "too-many-failures") return { response: textResponse(TOO_MANY_KEY_FAILURES, 429) };
     if (!machine) {
       log.warn("turned away a machine with an unknown key");
       return { response: textResponse("Unknown machine key", 401) };

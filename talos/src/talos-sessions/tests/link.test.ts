@@ -12,15 +12,15 @@ const calls = connectToSessions({ home, runnerScript: new URL("./fake/fake-runne
 
 let sessions: SessionSummary[] = [];
 let notices: string[] = [];
-let returned: { sessionName: string; text: string; requestId?: string }[] = [];
+let returned: { sessionId: string; text: string; requestId?: string }[] = [];
 const onEvent = (event: RunnerEvent) => {
-  if (event.type === "message-returned") returned = [...returned, { sessionName: event.sessionName, text: event.text, ...(event.requestId && { requestId: event.requestId }) }];
+  if (event.type === "message-returned") returned = [...returned, { sessionId: event.sessionId, text: event.text, ...(event.requestId && { requestId: event.requestId }) }];
   if (event.type === "sessions") sessions = event.sessions;
-  if (event.type === "notice") notices = [...notices, `${event.sessionName}: ${event.message}`];
+  if (event.type === "notice") notices = [...notices, `${event.sessionId}: ${event.message}`];
 };
-const summaryOf = (sessionName: string) => sessions.find((session) => session.sessionName === sessionName);
-const linkOf = (sessionName: string) => summaryOf(sessionName)?.link;
-const stateOf = (sessionName: string) => summaryOf(sessionName)?.state;
+const summaryOf = (sessionId: string) => sessions.find((session) => session.sessionId === sessionId);
+const linkOf = (sessionId: string) => summaryOf(sessionId)?.link;
+const stateOf = (sessionId: string) => summaryOf(sessionId)?.state;
 
 const waitUntil = async (isDone: () => boolean, what: string, ms = 10_000): Promise<void> => {
   const giveUpAt = Date.now() + ms;
@@ -30,10 +30,10 @@ const waitUntil = async (isDone: () => boolean, what: string, ms = 10_000): Prom
   }
 };
 
-const startIn = async (sessionName: string, folderName: string): Promise<string> => {
+const startIn = async (sessionId: string, folderName: string): Promise<string> => {
   const folder = join(home, folderName);
   mkdirSync(folder);
-  expect(await calls.start(sessionName, folderName, folder)).toEqual({ ok: true });
+  expect(await calls.start(sessionId, folderName, folder)).toEqual({ ok: true });
   return folder;
 };
 
@@ -60,7 +60,7 @@ test("a session whose mod goes quiet shows its link lost, and still takes messag
   await startIn("quiet", "quiet");
   await waitUntil(() => linkOf("quiet") === "linked", "the check-in");
   await waitUntil(() => linkOf("quiet") === "lost", "the link to be lost", 15_000);
-  expect(sessions.some((session) => session.sessionName === "quiet")).toBe(true);
+  expect(sessions.some((session) => session.sessionId === "quiet")).toBe(true);
   expect(await calls.send("quiet", "hello")).toEqual({ ok: true });
   expect(await calls.ask("quiet", "status")).toMatchObject({ ok: false, code: "link-lost" });
 }, 20_000);
@@ -101,8 +101,8 @@ test("interrupting a turn stops it, gives back what waited, and the next message
   expect(await calls.send("interrupted", "said meanwhile", [], "req-1")).toEqual({ ok: true });
   await waitUntil(() => summaryOf("interrupted")?.waitingMessages?.[0]?.text === "said meanwhile", "the message to be listed as waiting");
   expect(await calls.interrupt("interrupted")).toEqual({ ok: true });
-  await waitUntil(() => returned.some(({ sessionName }) => sessionName === "interrupted"), "the message to come back");
-  expect(returned.filter(({ sessionName }) => sessionName === "interrupted")).toEqual([{ sessionName: "interrupted", text: "said meanwhile", requestId: "req-1" }]);
+  await waitUntil(() => returned.some(({ sessionId }) => sessionId === "interrupted"), "the message to come back");
+  expect(returned.filter(({ sessionId }) => sessionId === "interrupted")).toEqual([{ sessionId: "interrupted", text: "said meanwhile", requestId: "req-1" }]);
   await waitUntil(() => stateOf("interrupted") === "idle" && summaryOf("interrupted")?.waitingMessages === undefined, "the turn to end");
   expect(await calls.send("interrupted", "what next")).toEqual({ ok: true });
   const transcript = () => readFileSync(join(folder, "transcript.jsonl"), "utf8");
@@ -110,6 +110,18 @@ test("interrupting a turn stops it, gives back what waited, and the next message
   expect(transcript()).toContain("[Request interrupted by user]");
   expect(transcript()).not.toContain("said meanwhile");
 }, 20_000);
+
+test("when Claude Code exits, what waited goes back to the page", async () => {
+  const folder = await startIn("crashed", "crashed");
+  await waitUntil(() => stateOf("crashed") === "idle", "the session to be ready");
+  await calls.send("crashed", "long");
+  await waitUntil(() => stateOf("crashed") === "working", "the long turn");
+  await calls.send("crashed", "never sent", [], "req-2");
+  await waitUntil(() => summaryOf("crashed")?.waitingMessages?.length === 1, "the message to wait");
+  process.kill(Number(readFileSync(join(folder, "claude.pid"), "utf8")), "SIGKILL");
+  await waitUntil(() => summaryOf("crashed") === undefined, "the session to end");
+  expect(returned.filter(({ sessionId }) => sessionId === "crashed")).toEqual([{ sessionId: "crashed", text: "never sent", requestId: "req-2" }]);
+});
 
 const waitingIn = (name: string) => summaryOf(name)?.waitingMessages ?? [];
 const submitsIn = (folder: string) => (existsSync(join(folder, "submits.log")) ? readFileSync(join(folder, "submits.log"), "utf8").trim().split("\n") : []);
@@ -132,7 +144,7 @@ test("sending a waiting message now stops the turn and sends it next, images and
   // "behind 0": each went in only once the turn before it was over.
   expect(submitsIn(folder)).toEqual(["long behind 0", "second behind 0", "first behind 0", "third behind 0"]);
   expect(interruptsIn(folder)).toBe(1);
-  expect(returned.filter(({ sessionName }) => sessionName === "send-now")).toEqual([]);
+  expect(returned.filter(({ sessionId }) => sessionId === "send-now")).toEqual([]);
   const input = readFileSync(join(folder, "input.jsonl"), "utf8").split("\n");
   expect(input.find((line) => line.includes('"second"'))).toContain("aGk=");
   expect(readFileSync(join(folder, "transcript.jsonl"), "utf8")).toContain("[Request interrupted by user]");

@@ -11,31 +11,41 @@ export const allowAttempt = (
   return { isAllowed, timesMs: isAllowed ? [...recentTimesMs, nowMs] : recentTimesMs };
 };
 
-// Whether this many more message bytes fit in a socket's per-window budget, and
-// the new window. Each accepted message is parsed synchronously on the single
-// server thread, so this caps how much parse work one connection can force per
-// window — a flood of large frames is dropped before it starves other owners.
-// A dropped message isn't counted (it was never parsed), so small messages still
-// trickle through once a flood has filled the budget with large ones.
-export type ByteWindow = { startMs: number; bytes: number };
-export const allowBytes = (
-  previous: ByteWindow | undefined,
-  nowMs: number,
-  size: number,
-  { windowMs, maxBytes }: { windowMs: number; maxBytes: number },
-): { isAllowed: boolean; window: ByteWindow } => {
-  // A window that starts after now (the clock jumped back) is over too.
-  const elapsedMs = previous === undefined ? -1 : nowMs - previous.startMs;
-  const window = previous && elapsedMs >= 0 && elapsedMs < windowMs ? previous : null;
-  const startMs = window ? window.startMs : nowMs;
-  const usedBytes = window ? window.bytes : 0;
-  const isAllowed = usedBytes + size <= maxBytes;
-  return { isAllowed, window: { startMs, bytes: isAllowed ? usedBytes + size : usedBytes } };
+// Forgets each key whose newest attempt has left the window, so a flood of
+// distinct keys (addresses) can't grow the map for good.
+export const forgetQuietKeys = (timesByKey: Map<string, number[]>, nowMs: number, windowMs: number): void =>
+  [...timesByKey]
+    .filter(([, timesMs]) => (timesMs.at(-1) ?? -Infinity) <= nowMs - windowMs)
+    .forEach(([key]) => timesByKey.delete(key));
+
+const IPV6_GROUP_COUNT = 8;
+const IPV6_PREFIX_GROUP_COUNT = 4;
+const IPV4_MAPPED_PATTERN = /^::ffff:\d{1,3}(\.\d{1,3}){3}$/i;
+const IPV6_GROUP_PATTERN = /^[0-9a-f]{1,4}$/;
+
+// One home or server gets a whole IPv6 /64, so a per-address limit on the
+// full address would let one of them fill a queue. An IPv6 address counts as
+// its /64 ("2001:db8:0:1::/64"); IPv4, IPv4 written as IPv6 (::ffff:1.2.3.4)
+// and anything that isn't an address stay as they are.
+export const toRateLimitAddress = (address: string): string => {
+  if (!address.includes(":") || IPV4_MAPPED_PATTERN.test(address)) return address;
+  const halves = address.split("%")[0]!.toLowerCase().split("::");
+  if (halves.length > 2) return address;
+  // A dotted IPv4 tail fills the last two groups, past the /64 either way.
+  const groupsOf = (half: string | undefined) => (half ? half.split(":").flatMap((group) => (group.includes(".") ? ["0", "0"] : [group])) : []);
+  const [head, tail] = [groupsOf(halves[0]), groupsOf(halves[1])];
+  const zeros = halves.length === 2 ? Array.from({ length: IPV6_GROUP_COUNT - head.length - tail.length }, () => "0") : [];
+  const groups = [...head, ...zeros, ...tail];
+  const isWellFormed = groups.length === IPV6_GROUP_COUNT && groups.every((group) => IPV6_GROUP_PATTERN.test(group));
+  if (!isWellFormed) return address;
+  const prefix = groups.slice(0, IPV6_PREFIX_GROUP_COUNT).map((group) => parseInt(group, 16).toString(16));
+  return `${prefix.join(":")}::/64`;
 };
 
-// The address a request came from. Behind AWS's load balancer every request
-// arrives from the balancer, which adds the real address to the end of
-// X-Forwarded-For; anything earlier in that header the caller could have
-// written themselves, so only the last entry counts.
+// The address a request came from, as rate limits count it (see
+// toRateLimitAddress). Behind AWS's load balancer every request arrives from
+// the balancer, which adds the real address to the end of X-Forwarded-For;
+// anything earlier in that header the caller could have written themselves,
+// so only the last entry counts.
 export const readClientAddress = (forwardedFor: string | null, directAddress: string | undefined): string =>
-  forwardedFor?.split(",").at(-1)?.trim() || directAddress || "unknown";
+  toRateLimitAddress(forwardedFor?.split(",").at(-1)?.trim() || directAddress || "unknown");

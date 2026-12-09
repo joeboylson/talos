@@ -8,7 +8,8 @@ import { resolveFolderPath } from "../folder-commands";
 import type { LoopCommand } from "../commands";
 import { isIdentifierName } from "../talos-sessions";
 import { readHistory, readLoop, removeLoop, saveLoop } from "./loop-files";
-import { hasLoopEnded, loopProblem, nextRunMs, sentRunCount, type Loop } from "./loop";
+import { hasLoopEnded, nextRunMs, ranRunCount } from "../talos-loops";
+import { loopProblem, toSharedRun, type Loop } from "./loop";
 import { describeOutcome, formatTime, loopChangedLine, loopDetails, parseUntil } from "./loop-text";
 
 const START_EXAMPLE = 'talos sessions <session> loop "<text>"|-f <file> --cron "0 * * * *" --runs 24';
@@ -42,80 +43,81 @@ const checkedLoop = (loop: Loop, fix?: string): Loop => {
   return loop;
 };
 
-const loopOrFail = async (sessionName: string): Promise<Loop> => {
-  const loop = await readLoop(sessionName);
-  if (!loop) throw cliError(`${sessionName} has no loop`, START_EXAMPLE.replace("<session>", sessionName));
+const loopOrFail = async (sessionId: string): Promise<Loop> => {
+  const loop = await readLoop(sessionId);
+  if (!loop) throw cliError(`${sessionId} has no loop`, START_EXAMPLE.replace("<session>", sessionId));
   return loop;
 };
 
-const sayNextRun = async (loop: Loop): Promise<void> => {
-  const history = await readHistory(loop.sessionName);
-  const restartHint = hasLoopEnded(loop, history) ? `; run talos sessions ${loop.sessionName} loop restart` : "";
-  console.log(`${loopChangedLine(loop, history, Date.now())}${restartHint}`);
+const sayNextRun = async (loop: Loop, sessionName: string): Promise<void> => {
+  const history = await readHistory(loop.sessionId);
+  const restartHint = hasLoopEnded(loop, history) ? `; run talos sessions ${loop.sessionId} loop restart` : "";
+  console.log(`${loopChangedLine(loop, sessionName, history, Date.now())}${restartHint}`);
 };
 
-const startLoop = async (sessionName: string, text: string | null, flags: Flags): Promise<void> => {
-  if (await readLoop(sessionName)) throw cliError(`${sessionName} already has a loop`, `talos sessions ${sessionName} loop edit`);
+const startLoop = async (sessionId: string, sessionName: string, text: string | null, flags: Flags): Promise<void> => {
+  if (await readLoop(sessionId)) throw cliError(`${sessionId} already has a loop`, `talos sessions ${sessionId} loop edit`);
   const message = await messageFromInput(text, flags.file);
   const limit = limitFromFlags(flags);
   if (message === null) throw usageError('a loop needs a message: "<text>" or -f <file>', START_EXAMPLE);
   if (flags.cron === undefined || limit === null) throw usageError("a loop needs --cron and a limit (--runs or --until)", START_EXAMPLE);
-  const loop = checkedLoop({ sessionName, message, schedule: flags.cron, limit, startedAtMs: Date.now() });
+  const loop = checkedLoop({ sessionId, message, schedule: flags.cron, limit, startedAtMs: Date.now() });
   await saveLoop(loop);
-  await sayNextRun(loop);
+  await sayNextRun(loop, sessionName);
 };
 
-const showLoop = async (sessionName: string, flags: Flags): Promise<void> => {
-  const loop = await loopOrFail(sessionName);
-  const history = await readHistory(sessionName);
+const showLoop = async (sessionId: string, flags: Flags): Promise<void> => {
+  const loop = await loopOrFail(sessionId);
+  const history = await readHistory(sessionId);
   const nowMs = Date.now();
-  const summary = { ...loop, sentRuns: sentRunCount(loop, history), hasEnded: hasLoopEnded(loop, history), nextRunMs: nextRunMs(loop, history, nowMs) };
-  if (flags.json) return console.log(JSON.stringify({ ...summary, history }, null, 2));
+  const summary = { ...loop, sentRuns: ranRunCount(loop, history), hasEnded: hasLoopEnded(loop, history), nextRunMs: nextRunMs(loop, history, nowMs) };
+  if (flags.json) return console.log(JSON.stringify({ ...summary, history: history.map(toSharedRun) }, null, 2));
   const isTerminal = process.stdout.isTTY === true;
   const recentRuns = history.slice(-LIMITS.maxLoopRunsShown).map((run) => [formatTime(run.atMs), describeOutcome(run)]);
   console.log(loopDetails(loop, history, nowMs, isTerminal));
   if (recentRuns.length > 0) console.log(`${isTerminal ? "\n" : ""}${formatTable(["run", "outcome"], recentRuns, isTerminal)}`);
 };
 
-const editLoop = async (sessionName: string, text: string | null, flags: Flags): Promise<void> => {
-  const loop = await loopOrFail(sessionName);
+const editLoop = async (sessionId: string, sessionName: string, text: string | null, flags: Flags): Promise<void> => {
+  const loop = await loopOrFail(sessionId);
   const message = await messageFromInput(text, flags.file);
   const limit = limitFromFlags(flags);
   if (message === null && flags.cron === undefined && limit === null) {
-    throw usageError("there's nothing to change", `talos sessions ${sessionName} loop edit "<text>"|-f <file> --cron "<schedule>"`);
+    throw usageError("there's nothing to change", `talos sessions ${sessionId} loop edit "<text>"|-f <file> --cron "<schedule>"`);
   }
   const edited = checkedLoop({ ...loop, ...(message && { message }), ...(flags.cron !== undefined && { schedule: flags.cron }), ...(limit && { limit }) });
   await saveLoop(edited);
-  await sayNextRun(edited);
+  await sayNextRun(edited, sessionName);
 };
 
-const restartLoop = async (sessionName: string, flags: Flags): Promise<void> => {
-  const loop = await loopOrFail(sessionName);
+const restartLoop = async (sessionId: string, sessionName: string, flags: Flags): Promise<void> => {
+  const loop = await loopOrFail(sessionId);
   const limit = limitFromFlags(flags) ?? loop.limit;
-  const restarted = checkedLoop({ ...loop, limit, startedAtMs: Date.now() }, `talos sessions ${sessionName} loop restart --until <date>`);
+  const restarted = checkedLoop({ ...loop, limit, startedAtMs: Date.now() }, `talos sessions ${sessionId} loop restart --until <date>`);
   await saveLoop(restarted);
-  await sayNextRun(restarted);
+  await sayNextRun(restarted, sessionName);
 };
 
-const stopLoop = async (sessionName: string): Promise<void> => {
-  await loopOrFail(sessionName);
-  await removeLoop(sessionName);
+const stopLoop = async (sessionId: string, sessionName: string): Promise<void> => {
+  await loopOrFail(sessionId);
+  await removeLoop(sessionId);
   console.log(`stopped ${sessionName}'s loop`);
 };
 
 // Starting, editing and restarting a loop need its session running. Showing
-// and stopping one don't.
-export const runLoopCommand = async (command: LoopCommand, flags: Flags, isSessionRunning: () => Promise<boolean>): Promise<void> => {
-  const { sessionName } = command;
+// and stopping one don't. runningName: the session's name, or null when it isn't running.
+export const runLoopCommand = async (command: LoopCommand, flags: Flags, runningName: string | null): Promise<void> => {
+  const { sessionId } = command;
+  const sessionName = runningName ?? sessionId;
   // The name becomes a file name, so a path like ../credentials must not get through.
-  if (!isIdentifierName(sessionName)) throw cliError(`there's no session ${sessionName}`, "talos sessions");
+  if (!isIdentifierName(sessionId)) throw cliError(`there's no session ${sessionId}`, "talos sessions");
   // `loop -f <file> --cron ...` has no words after loop, so its flags make it a start.
   const isStartByFlags = flags.file !== undefined || flags.cron !== undefined || flags.runs !== undefined || flags.until !== undefined;
-  if (command.name === "sessions-loop-show" && !isStartByFlags) return showLoop(sessionName, flags);
-  if (command.name === "sessions-loop-stop") return stopLoop(sessionName);
-  if (!(await isSessionRunning())) throw cliError(`there's no session ${sessionName}`, "talos sessions");
-  if (command.name === "sessions-loop-show") return startLoop(sessionName, null, flags);
-  if (command.name === "sessions-loop-start") return startLoop(sessionName, command.message, flags);
-  if (command.name === "sessions-loop-edit") return editLoop(sessionName, command.message, flags);
-  return restartLoop(sessionName, flags);
+  if (command.name === "sessions-loop-show" && !isStartByFlags) return showLoop(sessionId, flags);
+  if (command.name === "sessions-loop-stop") return stopLoop(sessionId, sessionName);
+  if (runningName === null) throw cliError(`there's no session ${sessionId}`, "talos sessions");
+  if (command.name === "sessions-loop-show") return startLoop(sessionId, sessionName, null, flags);
+  if (command.name === "sessions-loop-start") return startLoop(sessionId, sessionName, command.message, flags);
+  if (command.name === "sessions-loop-edit") return editLoop(sessionId, sessionName, command.message, flags);
+  return restartLoop(sessionId, sessionName, flags);
 };

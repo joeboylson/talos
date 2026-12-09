@@ -12,6 +12,8 @@ import { refuse } from "./refuse";
 
 const SESSION_EXIT_WAIT_MS = 5000;
 const SPARE_STOP_BLOCKS = 3;
+import { giveBackWaitingMessages } from "./messages";
+import { removeNotes } from "./handoff";
 import { setSessionState } from "./session-state";
 import { START_REQUEST_ID, followErrors, followStream } from "./stream";
 import { writeLine } from "./submit";
@@ -31,23 +33,25 @@ const saveSessionGroups = (): void => {
   }
 };
 
-const forgetSession = (sessionName: string, token: string) => {
-  const session = heldSessions.get(sessionName);
+const forgetSession = (sessionId: string, token: string) => {
+  const session = heldSessions.get(sessionId);
   if (session?.heldId !== token) return;
-  heldSessions.delete(sessionName);
+  giveBackWaitingMessages(sessionId);
+  heldSessions.delete(sessionId);
   saveSessionGroups();
-  log.event(`runner: session ${sessionName} ended`);
+  removeNotes(sessionId);
+  log.event(`runner: session ${sessionId} ended`);
   broadcastSessions();
-  onSessionEnd(sessionName);
+  onSessionEnd(sessionId);
 };
 
 // Not a refusal: a runner that's going away is like one that isn't there.
 const STOPPING = () => new Response("the session runner is stopping", { status: 503 });
 
-const refuseNewSession = (sessionName: string): Response | null => {
+const refuseNewSession = (sessionId: string): Response | null => {
   if (runnerState.isStopping) return STOPPING();
   if (runnerState.cannotStartWhy) return refuse("no-claude-code", runnerState.cannotStartWhy, 503);
-  if (heldSessions.has(sessionName) || startingSessions.has(sessionName)) return refuse("already-running", `${sessionName} is already running`);
+  if (heldSessions.has(sessionId) || startingSessions.has(sessionId)) return refuse("already-running", `${sessionId} is already running`);
   if (heldSessions.size + startingSessions.size >= SESSION_LIMITS.maxSessions) return refuse("too-many-sessions", "too many sessions", 429);
   return null;
 };
@@ -55,18 +59,18 @@ const refuseNewSession = (sessionName: string): Response | null => {
 // The name is held from the first check until the session is recorded, so a
 // second start can't take it and a stop can wait for it (see waitForStart).
 export const startSession = (request: StartSessionRequest): Promise<Response> => {
-  const refusal = refuseNewSession(request.sessionName);
+  const refusal = refuseNewSession(request.sessionId);
   if (refusal) return Promise.resolve(refusal);
-  const starting = startHeldSession(request).finally(() => startingSessions.delete(request.sessionName));
-  startingSessions.set(request.sessionName, starting);
+  const starting = startHeldSession(request).finally(() => startingSessions.delete(request.sessionId));
+  startingSessions.set(request.sessionId, starting);
   return starting;
 };
 
-export const waitForStart = async (sessionName: string): Promise<void> => {
-  await startingSessions.get(sessionName)?.catch(() => {});
+export const waitForStart = async (sessionId: string): Promise<void> => {
+  await startingSessions.get(sessionId)?.catch(() => {});
 };
 
-const startHeldSession = async ({ sessionName, folderName, path }: StartSessionRequest): Promise<Response> => {
+const startHeldSession = async ({ sessionId, name, folderName, path, env = {} }: StartSessionRequest): Promise<Response> => {
   // The session runner checks the folder itself, so nothing that reaches its
   // socket can start Claude anywhere else.
   const folder = await checkFolder(folderName, path);
@@ -122,7 +126,10 @@ const startHeldSession = async ({ sessionName, folderName, path }: StartSessionR
     [...withOpenFileLimit(SESSION_LIMITS.maxSessionOpenFiles), ...claudeArgs],
     {
       cwd: path,
-      env: buildSessionEnv(process.env, { ...sessionEnv, [LINK_ENV_KEYS.token]: linkToken }),
+      // The caller's env goes in the spawn env only, never --settings, which
+      // anything on the machine can read in the process list. Talos's own
+      // variables still win, and Claude Code's session marks are still dropped.
+      env: buildSessionEnv({ ...process.env, ...env }, { ...sessionEnv, [LINK_ENV_KEYS.token]: linkToken }),
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
@@ -132,8 +139,8 @@ const startHeldSession = async ({ sessionName, folderName, path }: StartSessionR
     },
   );
 
-  heldSessions.set(sessionName, {
-    summary: { sessionName, folderName, path, state: "starting", asks: {}, openOutputs: [], ...(replyLength && { replyLevel: replyLength.defaultLevel }) },
+  heldSessions.set(sessionId, {
+    summary: { sessionId, name, folderName, path, state: "starting", asks: {}, openOutputs: [], ...(replyLength && { replyLevel: replyLength.defaultLevel }) },
     child,
     queuedMessages: [],
     entries: [],
@@ -157,13 +164,13 @@ const startHeldSession = async ({ sessionName, folderName, path }: StartSessionR
     contextAskedAtMs: 0,
   });
   saveSessionGroups();
-  void followStream(sessionName, heldId, child.stdout).catch((error: unknown) => log.warn(`runner: couldn't read ${sessionName}'s stream: ${error}`));
-  void followErrors(sessionName, child.stderr).catch(() => {});
+  void followStream(sessionId, heldId, child.stdout).catch((error: unknown) => log.warn(`runner: couldn't read ${sessionId}'s stream: ${error}`));
+  void followErrors(sessionId, child.stderr).catch(() => {});
   // The Agent SDK's first line too: Claude Code answers it once it's ready.
-  writeLine(heldSessions.get(sessionName)!, `${JSON.stringify({ type: "control_request", request_id: START_REQUEST_ID, request: { subtype: "initialize" } })}\n`);
-  setTimeout(() => showStuckStart(sessionName, heldId), startLongestWaitMs()).unref();
-  void child.exited.then(() => forgetSession(sessionName, heldId)).catch((error: unknown) => log.warn(`runner: couldn't clean up ${sessionName}: ${error}`));
-  log.event(`runner: started session ${sessionName} in ${path}`);
+  writeLine(heldSessions.get(sessionId)!, `${JSON.stringify({ type: "control_request", request_id: START_REQUEST_ID, request: { subtype: "initialize" } })}\n`);
+  setTimeout(() => showStuckStart(sessionId, heldId), startLongestWaitMs()).unref();
+  void child.exited.then(() => forgetSession(sessionId, heldId)).catch((error: unknown) => log.warn(`runner: couldn't clean up ${sessionId}: ${error}`));
+  log.event(`runner: started session ${sessionId} in ${path}`);
   broadcastSessions();
   return new Response(null, { status: 201 });
 };
@@ -171,11 +178,11 @@ const startHeldSession = async ({ sessionName, folderName, path }: StartSessionR
 // A session whose Claude Code never said it's ready is stuck: it needs the
 // person, mid-turn, so nothing goes into it (what was sent waits, and goes in
 // once it starts).
-const showStuckStart = (sessionName: string, token: string): void => {
-  const session = heldSessions.get(sessionName);
+const showStuckStart = (sessionId: string, token: string): void => {
+  const session = heldSessions.get(sessionId);
   if (session?.heldId !== token || session.summary.state !== "starting") return;
-  log.warn(`runner: ${sessionName} hasn't started`);
-  setSessionState(sessionName, "needs-you", false);
+  log.warn(`runner: ${sessionId} hasn't started`);
+  setSessionState(sessionId, "needs-you", false);
 };
 
 // Claude leads its own process group (spawned detached), so signalling the group

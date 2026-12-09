@@ -52,6 +52,13 @@ test("a table has a header and aligned columns in a terminal, and is tab-separat
   expect(formatTable(["session", "folder", "state"], rows, false)).toBe("fix-login\ttalos\tready\nhomepage\twebsite\tworking");
 });
 
+test("a table lines up columns after names with wide letters, which take two columns each", () => {
+  const rows = [["网站", "talos", "ready"], ["web", "website", "working"]];
+  expect(formatTable(["session", "folder", "state"], rows, true)).toBe(
+    ["SESSION  FOLDER   STATE", "网站     talos    ready", "web      website  working"].join("\n"),
+  );
+});
+
 test("a mistyped command gets the closest real one; nonsense gets none", () => {
   expect(closestCommand("sesions", KNOWN_COMMANDS)).toBe("sessions");
   expect(closestCommand("service strat", KNOWN_COMMANDS)).toBe("service start");

@@ -6,12 +6,12 @@ import {
 
 const TARGET = { machineId: "m1", place: { folderName: "code", folderPath: "/x/code", subfolderPath: ["web"] } };
 const STARTING = beginStart({}, "r1", TARGET);
-const STARTED = { type: "session-started" as const, requestId: "r1", sessionName: "web" };
-const failed = (problem: "slow" | "unknown") => ({ type: "start-failed" as const, requestId: "r1", problem });
-const machinesWith = (...sessionNames: string[]): MachineSummary[] => [
+const STARTED = { type: "session-started" as const, requestId: "r1", sessionId: "web" };
+const failed = (problem: "slow" | "unknown" | "already-running") => ({ type: "start-failed" as const, requestId: "r1", problem });
+const machinesWith = (...sessionIds: string[]): MachineSummary[] => [
   {
     machineId: "m1", machineName: "atlas", isConnected: true, areFoldersReady: true, folders: [], recentFolders: [],
-    sessions: sessionNames.map((sessionName) => ({ sessionName, folderName: "code", path: "/x/code/web", state: "idle" as const, asks: {}, openOutputs: [] })),
+    sessions: sessionIds.map((sessionId) => ({ sessionId, name: sessionId, folderName: "code", path: "/x/code/web", state: "idle" as const, asks: {}, openOutputs: [] })),
   },
 ];
 const phaseOf = (starts: SessionStarts) => starts.r1?.phase;
@@ -34,6 +34,7 @@ test("a sure refusal failed; an unclear one may have started", () => {
   expect(describeStart(applyStartAnswer(STARTING, failed("slow"), null).r1!)).toBe("Disk not answering");
   expect(describeStart(applyStartAnswer(STARTING, failed("unknown"), null).r1!)).toBe("May have started");
   expect(describeStart(failUnsent(STARTING, "r1").r1!)).toBe("Not connected");
+  expect(describeStart(applyStartAnswer(STARTING, failed("already-running"), null).r1!)).toBe("Already running");
 });
 
 test("no answer, a dropped connection or no row in time: it may have started", () => {

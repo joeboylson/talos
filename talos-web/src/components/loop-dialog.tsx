@@ -14,7 +14,7 @@ import type { SessionRow } from "@/session-rows";
 const LoopRuns = ({ loop }: { loop: LoopShown }) => (
   <div className="flex flex-col gap-2 text-sm tabular-nums">
     <div className="flex justify-between gap-4">
-      <span>{loop.hasEnded ? "Ended" : loop.nextRunMs === null ? "No next run" : `Next ${formatRunTime(loop.nextRunMs)}`}</span>
+      <span>{loop.hasEnded ? "Ended" : loop.nextRunMs === null ? ("runs" in loop.limit ? "Not this week" : "No next run") : `Next ${formatRunTime(loop.nextRunMs)}`}</span>
       <span>{"runs" in loop.limit ? `${loop.sentRuns} / ${loop.limit.runs}` : `${loop.sentRuns} sent`}</span>
     </div>
     {loop.recentRuns.length > 0 && (

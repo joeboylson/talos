@@ -1,0 +1,17 @@
+{
+  "accounts": [
+    { "id": 101, "login": "ada" },
+    { "id": 102, "login": "grace" },
+    { "id": 666, "login": "mallory" }
+  ],
+  "invited": ["ada", "grace"],
+  "books": ["Middlemarch", "The Left Hand of Darkness", "Piranesi"],
+  "visits": [
+    { "login": "ada", "note": "ada was invited and joins" },
+    { "login": "mallory", "note": "mallory wasn't invited" },
+    { "login": "grace", "note": "grace was invited and joins" },
+    { "closeInvites": true, "note": "the club stops taking new members" },
+    { "login": "ada", "note": "ada comes back on another computer" },
+    { "login": "mallory", "note": "mallory tries again" }
+  ]
+}

@@ -9,6 +9,9 @@ docs. Use these and no others.
 - **sign-in**: one way a person gets in, like a GitHub account
   (`github-id:34290408`, by GitHub's permanent account number). Tailscale
   sign-ins come later.
+- **sign-in session**: a person signed in on one browser, held in a session
+  cookie for up to 7 days. Signing out everywhere ends all of a sign-in's.
+  Not a Claude Code session.
 - **admin**: the one person named in `TALOS_ADMIN_GITHUB_ID`. Only the
   admin sees settings.
 - **machine**: a computer running `talos`, belonging to the person who paired
@@ -55,6 +58,14 @@ docs. Use these and no others.
   headless. Its state, as its stream says, is **starting**, **ready** (`idle`
   in code), **working**, or **needs you** (a permission question to answer,
   or an open question waiting for its answer).
+- **session id**: a session's key, a UUID made when it starts. It never
+  changes, so it's what the page address, the identifier, its loop and its
+  handoff notes go by.
+- **session name**: what a session is called where people see it: any text
+  without line breaks or hidden characters like zero-width ones (spaces and
+  `@` are fine), 100 characters at most. It starts
+  as what was typed, or the folder it started in, and **rename** changes it.
+  Two sessions can have the same name.
 - **link lost**: a session whose mod is gone. It keeps running and takes
   messages, but talos's tools and asks don't work in it.
 - **call details**: every part of a tool call waiting for permission, shown
@@ -238,10 +249,21 @@ something.
 
 - **account**: one Claude login a session can run on. A machine can have
   several, and talos can switch a session between them.
+- **usage limit**: how much of an account Claude lets be used in a window,
+  as a percent, and when it resets: the **5-hour** limit (`five-hour`) and
+  the **weekly** one. A limit past its reset time counts as empty.
+- **switching rules**: which account a worker uses (`talos-accounts`): a
+  **pin** to one account, or a **switch** through accounts in order that
+  **moves** at a percent of a usage limit (or, **notify only**, just says the
+  limit was reached) and **moves back** once an earlier account's limit
+  resets. A **worker** is whatever runs on an account (talos: a session).
+- **start settings**: what a worker starts with to run on an account: the
+  account's long-lived login, in its environment only.
 - **home**: the folder a module keeps its own files in, handed to it by the
   program using it. Talos's is `~/.talos`; an example's is its `run/` folder.
 - **plain calls**: how a program uses `talos-sessions` (`connectToSessions`,
-  given its home and the script that runs its session runner): start, send,
+  given its home and the script that runs its session runner): start (with
+  any extra env for that session), send,
   sendNow, handOff, handoffSettings, setHandoffSettings, interrupt,
   answerPermission, ask, answer, stop, sessions, follow, and
   isRunning, ensureRunning and stopRunner for the session runner itself.
@@ -278,9 +300,27 @@ something.
   devices a viewer may see (talos: a person).
 - **hub**: what devices and viewers connect to (talos: the server, through
   `talos-relay`).
+- **code**, **approver**, **source** and **device key**: the words
+  `talos-pairing` uses. A device shows a code; the approver is whoever
+  entered it (talos: a person); the source is where a device asked from
+  (talos: its address); the device key is what it gets (talos: a machine key).
 - **kept feed**: something a hub must always have the latest of, sent again
   by a device after every reconnect (talos: the session list, each session's
   entries).
+- **job**: what a loop runs each time, in `talos-loops`' words, in the
+  program's own shape (talos: the message a loop sends). A run that ran is
+  **ran** there (talos: sent); one due while nothing was checking is
+  **missed** (talos: the machine was off); one whose job couldn't be read is
+  **unreadable**; a loop whose job has nothing to run on any more is
+  **gone** (talos: its session ended) and is removed.
+- **device report**: what a device last told `talos-relay` about itself
+  (talos: a machine's folders and sessions). Its live report is what it said
+  on the connection it has now; its shown report is kept while it's offline.
+- **device list**: an owner's devices as `talos-relay` sends them to that
+  owner's viewers, with each one's report and whether it's connected (talos:
+  the machine list).
+- **remembered request**: a viewer's request sent on to a device under an id
+  of `talos-relay`'s own, so the answer goes back only to that viewer.
 
 ## Identifiers
 
@@ -291,13 +331,14 @@ separated by colons, from the biggest thing to the smallest.
 talos:machines                              all your machines
 talos:machines:work-mac                     one machine
 talos:machines:work-mac:folders:talos       a folder on it
-talos:machines:work-mac:sessions:fix-login  a session on it
+talos:machines:work-mac:sessions:<id>      a session on it, by its session id
 talos:settings                              the admin's settings
 ```
 
 Kinds are plural (`machines`, `folders`, `sessions`). Names are lowercase
 letters, numbers and dashes, and unique among their siblings: a person can't
-have two machines called `work-mac`.
+have two machines called `work-mac`. A session goes by its session id
+instead, since its name can be any text.
 
 ## The same shape everywhere
 
@@ -310,7 +351,7 @@ Only the separator changes.
 | `talos:machines:work-mac`                 | `/machines/work-mac`        | `talos machines work-mac` (page only, for now) |
 | `talos:machines:work-mac` + ping          | the row's ping button       | `talos machines work-mac ping` (page only, for now) |
 | `talos:folders`                           | `/folders`                  | `talos folders`                              |
-| `talos:machines:atlas:sessions:fix-login` | `/sessions/atlas/fix-login` | `talos sessions fix-login attach` (on atlas) |
+| `talos:machines:atlas:sessions:<id>`      | `/sessions/atlas/<id>`      | `talos sessions <id or name> attach` (on atlas) |
 | `talos:machines:atlas:folders:code`       | `/folders/atlas/code`       | `talos folders` (on atlas)                   |
 | none: subfolders have no identifier       | `/folders/atlas/code/apps/web` | `talos sessions start ~/code/apps/web` (on atlas) |
 | `talos:settings`                          | `/settings`                 | `talos settings` (page only, for now)        |

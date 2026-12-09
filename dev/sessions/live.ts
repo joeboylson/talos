@@ -33,9 +33,9 @@ const ASK_DECISION = "Use the ask_decision tool to ask me whether to use tabs or
 const TALOS_TOOL = "mcp__talos__ask_decision";
 const forgedCall = (tool: string, input: object = {}) => ({ tool, toolUseId: "forged", input });
 
-const openDecision = async (sessionName: string) => {
-  await send(sessionName, ASK_DECISION);
-  return waitFor(sessionName, (session) => session.decision !== null && session.state === "needs-you");
+const openDecision = async (sessionId: string) => {
+  await send(sessionId, ASK_DECISION);
+  return waitFor(sessionId, (session) => session.decision !== null && session.state === "needs-you");
 };
 
 // A normal session: a status, a decision answered by its id, the conversation.
@@ -196,7 +196,7 @@ const replyLength = async () => {
   await Bun.write(`${path}/colors.txt`, "teal\n");
   let entries: SessionEntry[] = [];
   const following = calls.follow((event) => {
-    if (event.type === "session-entries" && event.sessionName === name) entries = mergeSessionEntries(entries, event.entries, 500);
+    if (event.type === "session-entries" && event.sessionId === name) entries = mergeSessionEntries(entries, event.entries, 500);
   });
   await startSession(name, name, path);
   check("a new session starts at level 5", (await rawSession(name))?.replyLevel === 5);

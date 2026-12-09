@@ -41,12 +41,12 @@ the layer that wires them together. See [docs/MODULES.md](docs/MODULES.md).
 
 - `talos-sessions`: run Claude Code and get its conversation and structured answers back. Created: `talos/src/talos-sessions/`.
 - `talos-machine-link`: keep a machine connected to the server. Created: `talos/src/talos-machine-link/`.
-- `talos-relay`: the server's live hub between machines and pages. Not created.
-- `talos-pairing`: give a new machine its key. Not created.
-- `talos-sign-in`: sign people in. Not created.
-- `talos-loops`: run something on a schedule until a limit, skipping runs when it's busy or the machine was off. Not created (inside talos for now: `talos/src/loops/`).
+- `talos-relay`: the server's live hub between machines and pages. Created: `talos-server/src/talos-relay/`.
+- `talos-pairing`: give a new machine its key. Created: `talos-server/src/talos-pairing/` (the server's half) and `talos/src/talos-pairing/` (the machine's half).
+- `talos-sign-in`: sign people in. Created: `talos-server/src/talos-sign-in/`.
+- `talos-loops`: run something on a schedule until a limit, skipping runs when it's busy or the machine was off. Created: `talos/src/talos-loops/`.
 - `talos-assignments`: move tasks through a pipeline's steps, give out each step's work as an assignment (a FHIR R5 Task), and check the reports that come back. Created: `talos/src/talos-assignments/`.
-- `talos-accounts`: keep several Claude logins, watch each one's usage, and say which a session should use (replaces janus). Not created.
+- `talos-accounts`: keep several Claude logins, watch each one's usage, and say which a session should use (replaces janus). Created: `talos/src/talos-accounts/`.
 - `talos-utils`: general helpers more than one module needs, knowing nothing about talos. Not created (only once a second module needs a helper).
 
 Each module stands on its own: it depends on nothing else in talos, except

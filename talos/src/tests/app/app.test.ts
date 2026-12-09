@@ -2,14 +2,16 @@ import { afterEach, expect, test } from "bun:test";
 import { createTestRenderer } from "@opentui/core/testing";
 import type { Folder } from "talos-shared";
 import { runApp, type AppEnd, type AppMachine } from "../../app/app";
+import { updateWarning } from "../../app/app-view";
 import { askChoice, askText, askYesNo, say, tell } from "../../ask";
 import { folderWarning } from "../../confirm-folder";
 import type { StatusFacts } from "../../service";
 import type { Result, RunnerEvent, SessionSummary, SessionsConnection } from "../../talos-sessions";
 
 const CODE: Folder = { folderName: "code", path: "/work/code" };
-const session = (sessionName: string, more: Partial<SessionSummary> = {}): SessionSummary => ({
-  sessionName,
+const session = (sessionId: string, more: Partial<SessionSummary> = {}): SessionSummary => ({
+  sessionId,
+  name: sessionId,
   folderName: "code",
   path: "/work/code/apps",
   state: "idle",
@@ -59,7 +61,7 @@ const openApp = async ({ width = 110, height = 34, running = [], machine = {}, c
     readFolders: async () => [CODE],
     readRecentFolders: async () => [{ path: "/work/code/apps", startedAtMs: 1 }],
     readLoops: async () => ({}),
-    loopNames: async () => [],
+    loopSessionIds: async () => [],
     readStatus: async () => FACTS,
     listPlace: async () => ({ names: ["apps", "docs"], hasMore: false }),
     followLog: (isRunner, onLines) => {
@@ -299,7 +301,7 @@ test("this machine's page has its facts, with no list of others, and follows its
 });
 
 test("an update names every session and loop it may end, and only leaves once Update is chosen", async () => {
-  const { press, endedHow, ended } = await openApp({ running: [session("fix"), session("looping")], machine: { loopNames: async () => ["looping"] } });
+  const { press, endedHow, ended } = await openApp({ running: [session("fix"), session("looping")], machine: { loopSessionIds: async () => ["looping"] } });
   await goToRow(press, "Update talos");
   const asked = await press(ENTER);
   for (const text of ["can't reopen them", "fix", "looping (has a loop)", "› Cancel"]) expect(asked).toContain(text);
@@ -308,6 +310,15 @@ test("an update names every session and loop it may end, and only leaves once Up
   await press(ENTER);
   await press("\x1b[A", ENTER);
   expect(await ended).toBe("update");
+});
+
+test("an update lists two sessions with one name apart, marks only the one with a loop, and names a lone loop by its id", () => {
+  const sessions = [
+    { id: "id-1", name: "website" },
+    { id: "id-2", name: "website" },
+  ];
+  const lines = updateWarning(sessions, ["id-2", "id-gone"]).split("\n").slice(2);
+  expect(lines).toEqual(["  id-gone (has a loop)", "  website", "  website (has a loop)"]);
 });
 
 test("when what's running can't be read, an update says so rather than that nothing is", async () => {

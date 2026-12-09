@@ -8,7 +8,9 @@ const name = fc.stringMatching(/^[a-z0-9][a-z0-9-]{0,7}$/);
 const state = fc.constantFrom(...SESSION_STATES);
 
 const session = fc.record({
-  sessionName: name,
+  sessionId: name,
+  // Shown names can repeat, and have spaces and symbols.
+  name: fc.constantFrom("Docs", "fix login", "Fix @ home"),
   folderName: name,
   state,
   asks: fc.constant({}),
@@ -22,17 +24,17 @@ const machine = fc.record({
   areFoldersReady: fc.boolean(),
   folders: fc.constant([]),
   recentFolders: fc.constant([]),
-  sessions: fc.option(fc.uniqueArray(session, { selector: (s) => s.sessionName, maxLength: 6 }), { nil: null }),
+  sessions: fc.option(fc.uniqueArray(session, { selector: (s) => s.sessionId, maxLength: 6 }), { nil: null }),
 }) as fc.Arbitrary<MachineSummary>;
 
 const keysOf = (machines: MachineSummary[]) =>
-  machines.flatMap(({ machineId, sessions }) => (sessions ?? []).map((s) => `${machineId}/${s.sessionName}`)).sort();
+  machines.flatMap(({ machineId, sessions }) => (sessions ?? []).map((s) => `${machineId}/${s.sessionId}`)).sort();
 
 test("buildSessionRows keeps every session exactly once", () => {
   fc.assert(
     fc.property(fc.array(machine, { maxLength: 6 }), (machines) => {
       const rows = buildSessionRows(machines);
-      expect(rows.map((row) => `${row.machineId}/${row.sessionName}`).sort()).toEqual(keysOf(machines));
+      expect(rows.map((row) => `${row.machineId}/${row.sessionId}`).sort()).toEqual(keysOf(machines));
     }),
     { seed: 20261120, numRuns: RUNS },
   );
@@ -44,7 +46,7 @@ test("buildSessionRows is sorted by machine name, then session name", () => {
       const rows = buildSessionRows(machines);
       rows.slice(1).forEach((row, index) => {
         const before = rows[index]!;
-        const order = before.machineName.localeCompare(row.machineName) || before.sessionName.localeCompare(row.sessionName);
+        const order = before.machineName.localeCompare(row.machineName) || before.name.localeCompare(row.name) || before.sessionId.localeCompare(row.sessionId);
         expect(order).toBeLessThanOrEqual(0);
       });
     }),

@@ -6,7 +6,7 @@ import type { RunnerEvent, SessionEntry, SessionSummary } from "../../talos-sess
 // The real screen, drawn in memory, with keys pressed and a made-up session.
 const WIDTH = 60;
 const HEIGHT = 24;
-const IDLE: SessionSummary = { sessionName: "fix", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [], isTurnOver: true };
+const IDLE: SessionSummary = { sessionId: "fix", name: "fix", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [], isTurnOver: true };
 const WORKING: SessionSummary = { ...IDLE, state: "working", isTurnOver: false };
 const prompt = (position: number, text: string): SessionEntry => ({ kind: "prompt", entryId: `e${position}`, position, text, imageCount: 0 });
 const reply = (position: number, text: string): SessionEntry => ({ kind: "text", entryId: `e${position}`, position, text });
@@ -50,7 +50,7 @@ const attach = async (colors: Colors = { defaultForeground: null, defaultBackgro
     return setup.captureCharFrame();
   };
   const show = (session: SessionSummary) => emit({ type: "sessions", sessions: [session] });
-  const addEntries = (...entries: SessionEntry[]) => emit({ type: "session-entries", sessionName: "fix", entries });
+  const addEntries = (...entries: SessionEntry[]) => emit({ type: "session-entries", sessionId: "fix", entries });
   const type = async (text: string) => {
     await setup.mockInput.typeText(text);
     setup.mockInput.pressEnter();
@@ -108,8 +108,8 @@ test("a message given back goes in the box, before what's typed; someone else's 
   await type("first");
   answers[0]!({ ok: true });
   await mockInput.typeText("second");
-  emit({ type: "message-returned", sessionName: "fix", text: "first", requestId: sent[0]!.requestId });
-  emit({ type: "message-returned", sessionName: "fix", text: "from a phone", requestId: "theirs" });
+  emit({ type: "message-returned", sessionId: "fix", text: "first", requestId: sent[0]!.requestId });
+  emit({ type: "message-returned", sessionId: "fix", text: "from a phone", requestId: "theirs" });
   const shown = await screen();
   expect(shown).not.toContain("░");
   expect(shown.split("first")).toHaveLength(2);

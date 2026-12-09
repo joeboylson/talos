@@ -1,4 +1,5 @@
 import { LIMITS } from "./limits";
+import { isRecord, isTextUpTo } from "./value-checks";
 
 // A session's loop (see "loop" in docs/GLOSSARY.md), as its machine keeps it
 // and as the page shows and changes it.
@@ -26,7 +27,8 @@ export type LoopShown = {
   startedAtMs: number;
   sentRuns: number;
   hasEnded: boolean;
-  // Null: none within its limit. The machine works it out, in its own time.
+  // Null: none within its limit, or for a runs limit none in the next 7 days
+  // (the machine only looks that far). The machine works it out, in its own time.
   nextRunMs: number | null;
   // The latest, oldest first.
   recentRuns: LoopRun[];
@@ -34,23 +36,21 @@ export type LoopShown = {
 
 // What the page asks for. A file has to be in a folder with file access on,
 // which the machine checks. Without a message, the loop keeps its own.
-export const LOOP_ACTIONS = ["start", "edit", "restart"] as const;
+const LOOP_ACTIONS = ["start", "edit", "restart"] as const;
 export type LoopAction = (typeof LOOP_ACTIONS)[number];
 export type LoopChangeMessage = { text: string } | { file: string };
 export type LoopChange = { action: LoopAction; message?: LoopChangeMessage; schedule: string; limit: LoopLimit };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-const isTextUpTo = (value: unknown, maxLength: number): value is string => typeof value === "string" && value.length <= maxLength;
 
 // Only the shape: whether it's allowed is the machine's to say (its loopProblem).
-export const readLoopLimit = (value: unknown): LoopLimit | null => {
+const readLoopLimit = (value: unknown): LoopLimit | null => {
   if (!isRecord(value)) return null;
   if (isNumber(value.runs)) return { runs: value.runs };
   return isNumber(value.untilMs) ? { untilMs: value.untilMs } : null;
 };
 
-export const readLoopRun = (value: unknown): LoopRun | null => {
+const readLoopRun = (value: unknown): LoopRun | null => {
   if (!isRecord(value) || !isNumber(value.atMs)) return null;
   const { atMs, outcome, reason, missedRuns } = value;
   if (outcome === "sent" || outcome === "ended") return { atMs, outcome };

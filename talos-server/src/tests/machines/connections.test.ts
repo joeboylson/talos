@@ -13,7 +13,7 @@ const MACHINES = [machine("2", "spark", "joe"), machine("1", "atlas", "joe"), ma
 const SPARK_REPORT: MachineReport = {
   folders: [{ folderName: "talos", path: "/home/joe/talos" }],
   recentFolders: [{ path: "/home/joe/talos/docs", startedAtMs: 1 }],
-  sessions: [{ sessionName: "fix-login", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [] }],
+  sessions: [{ sessionId: "fix-login", name: "fix-login", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [] }],
 };
 const EMPTY_REPORT: MachineReport = { folders: [], recentFolders: [], sessions: [] };
 
@@ -73,16 +73,12 @@ describe("chooseMachinesToPing", () => {
 });
 
 describe("chooseSessionName", () => {
-  test("uses the typed name, cleaned up", () => {
-    expect(chooseSessionName("Fix Login", "talos", [])).toBe("fix-login");
+  test("uses the typed name as typed, trimmed, with line breaks made spaces", () => {
+    expect(chooseSessionName(" Fix Login @ home\n", undefined, "talos")).toBe("Fix Login @ home");
   });
 
-  test("no name, or a blank one, uses the folder's", () => {
-    expect(chooseSessionName(undefined, "talos", [])).toBe("talos");
-    expect(chooseSessionName("   ", "talos", [])).toBe("talos");
-  });
-
-  test("a name already running gets -2", () => {
-    expect(chooseSessionName(undefined, "talos", ["talos"])).toBe("talos-2");
+  test("no name, or a blank one, uses the subfolder's, then the folder's", () => {
+    expect(chooseSessionName(undefined, "My App", "talos")).toBe("My App");
+    expect(chooseSessionName("   ", undefined, "talos")).toBe("talos");
   });
 });

@@ -78,10 +78,11 @@ export const describeError = (error: unknown, isDebug: boolean): { text: string;
 // lines, no header, so `cut` and `awk` read it as they always have.
 export const formatTable = (headers: readonly string[], rows: readonly (readonly string[])[], isTerminal: boolean): string => {
   if (!isTerminal) return rows.map((row) => row.join("\t")).join("\n");
-  const widths = headers.map((header, column) => Math.max(header.length, ...rows.map((row) => (row[column] ?? "").length)));
+  // By columns on screen, not characters: a wide letter (CJK, emoji) takes two.
+  const widths = headers.map((header, column) => Math.max(Bun.stringWidth(header), ...rows.map((row) => Bun.stringWidth(row[column] ?? ""))));
   const line = (cells: readonly string[]) =>
     cells
-      .map((cell, column) => (column === cells.length - 1 ? cell : cell.padEnd(widths[column] ?? 0)))
+      .map((cell, column) => (column === cells.length - 1 ? cell : cell + " ".repeat((widths[column] ?? 0) - Bun.stringWidth(cell))))
       .join("  ")
       .trimEnd();
   return [line(headers.map((header) => header.toUpperCase())), ...rows.map(line)].join("\n");

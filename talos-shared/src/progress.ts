@@ -1,6 +1,7 @@
 import { LIMITS } from "./limits";
 import type { LoopShown } from "./loops";
 import type { SessionState, SessionSummary } from "./sessions";
+import { isRecord } from "./value-checks";
 
 // How far a session's work has got, as it reported it. Each bar's parts are
 // done, being worked on (doing), or not started (the rest of its total).
@@ -15,7 +16,6 @@ export type SessionProgress = ProgressReport & { id: string; atMs: number };
 
 export const PROGRESS_KIND_NAME = "progress";
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isLabel = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.length <= LIMITS.maxProgressLabelLength;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
 

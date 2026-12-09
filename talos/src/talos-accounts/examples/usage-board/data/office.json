@@ -1,0 +1,34 @@
+{
+  "accounts": [
+    { "name": "anna", "token": "dummy-login-anna" },
+    { "name": "ben", "token": "dummy-login-ben" },
+    { "name": "shared", "token": "dummy-login-shared" }
+  ],
+  "answers": {
+    "dummy-login-anna": {
+      "status": 200,
+      "body": {
+        "five_hour": { "utilization": 34.2, "resets_at": "2026-12-01T23:10:00+00:00" },
+        "seven_day": { "utilization": 61, "resets_at": "2026-12-04T09:00:00+00:00" }
+      }
+    },
+    "dummy-login-ben": {
+      "status": 200,
+      "body": {
+        "five_hour": { "utilization": 91.6, "resets_at": "2026-12-01T21:45:00+00:00" },
+        "seven_day": { "utilization": 12, "resets_at": "2026-12-07T15:30:00+00:00" },
+        "seven_day_opus": null
+      }
+    },
+    "dummy-login-shared": { "status": 401, "body": { "error": "expired" } }
+  },
+  "lastKnown": {
+    "shared": {
+      "readAtMs": 1796150400000,
+      "limits": {
+        "five-hour": { "percent": 55, "resetsAtMs": 1796155200000 },
+        "weekly": { "percent": 97, "resetsAtMs": 1796374800000 }
+      }
+    }
+  }
+}

@@ -2,7 +2,7 @@
 // screenshots and the page tests: no real talos, and no Claude.
 import type { ContextUse, HandoffSettings, HandoffStage, LatestOutput, LoopShown, PermissionAsk, RecentFolder, ServerToMachine } from "../../talos-shared/src";
 import { createDocumentClient } from "../../talos-server/src/dynamo";
-import { createSessionToken } from "../../talos-server/src/session";
+import { createSessionToken } from "../../talos-server/src/talos-sign-in";
 import { createSignInsTable } from "../../talos-server/src/sign-ins-table";
 
 export const SERVER = "http://localhost:7370";
@@ -15,7 +15,7 @@ export const PHONE = { width: 390, height: 844 };
 // admin gets a sign-in there first (in the throwaway server's emulator).
 const ADMIN = { personId: "joe", signInId: "github-id:34290408", displayName: "joeboylson" };
 await createSignInsTable(createDocumentClient(true), "talos-sign-ins").saveSignIn({ ...ADMIN, linkedAtMs: Date.now() });
-export const adminSession = createSessionToken(ADMIN, { issuedAtMs: Date.now(), expiresAtMs: Date.now() + 600_000, signOutCount: 0 }, SESSION_SECRET);
+export const adminSession = createSessionToken(ADMIN, { expiresAtMs: Date.now() + 600_000, signOutCount: 0 }, SESSION_SECRET);
 const pageHeaders = { Cookie: `talos_session=${adminSession}`, Origin: SERVER, "Content-Type": "application/json" };
 
 export const postJson = async (path: string, body: unknown, headers: Record<string, string> = { "Content-Type": "application/json" }) =>
@@ -30,7 +30,8 @@ export const pairMachine = async (machineName: string): Promise<string> => {
 };
 
 type MadeUpSession = {
-  sessionName: string;
+  sessionId: string;
+  name: string;
   folderName: string;
   path: string;
   state: string;
@@ -48,12 +49,12 @@ type MadeUpSession = {
   latestOutputs?: Record<string, LatestOutput>;
   replyLevel?: number;
 };
-type MadeUpEntries = { sessionName: string; entries: unknown[] };
+type MadeUpEntries = { sessionId: string; entries: unknown[] };
 
 // What a made-up machine does with a list or a start: its answer, sent under
 // the request's id, or null for none.
 export type MadeUpRequest = Extract<ServerToMachine, { type: "list-subfolders" | "start-session" }>;
-const COMMANDS = ["send-waiting-now", "hand-off-session", "set-handoff-settings", "save-loop", "stop-loop", "read-image", "answer-questions", "set-reply-level", "ask-for-output", "stop-session", "answer-permission"] as const;
+const COMMANDS = ["send-waiting-now", "hand-off-session", "set-handoff-settings", "save-loop", "stop-loop", "read-image", "answer-questions", "set-reply-level", "ask-for-output", "stop-session", "rename-session", "answer-permission"] as const;
 export type MadeUpCommand = Extract<ServerToMachine, { type: (typeof COMMANDS)[number] }>;
 export type MadeUpAnswer = (request: MadeUpRequest, socket: WebSocket) => object | null | Promise<object | null>;
 
@@ -68,7 +69,7 @@ export const connectMachine = (
   onCommand: (command: MadeUpCommand) => void = () => {},
   recentFolders: RecentFolder[] = [],
 ) =>
-  new Promise<WebSocket>((resolve) => {
+  new Promise<WebSocket>((resolve, reject) => {
     const socket = new WebSocket(`${SOCKET_SERVER}/api/sockets/machine`, {
       headers: { Authorization: `Bearer ${machineKey}` },
     } as any);
@@ -83,9 +84,13 @@ export const connectMachine = (
     socket.onopen = () => {
       socket.send(JSON.stringify({ type: "folders", folders, recentFolders }));
       socket.send(JSON.stringify({ type: "sessions", sessions }));
-      sessionEntries.forEach(({ sessionName, entries }) =>
-        socket.send(JSON.stringify({ type: "session-entries", sessionName, entries })),
+      sessionEntries.forEach(({ sessionId, entries }) =>
+        socket.send(JSON.stringify({ type: "session-entries", sessionId, entries })),
       );
       resolve(socket);
     };
+    // Refused or dropped before it opened: fail the run instead of waiting forever.
+    // (Once it's open, rejecting does nothing.)
+    socket.onerror = () => reject(new Error("the made-up machine couldn't connect"));
+    socket.onclose = ({ code }) => reject(new Error(`the made-up machine's connection closed before it opened (${code})`));
   });

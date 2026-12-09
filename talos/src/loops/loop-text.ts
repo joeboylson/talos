@@ -1,7 +1,8 @@
 // How a loop reads for a person, shared by `talos sessions <session> loop`
 // and attach's loop menu.
-import type { LoopLimit, LoopMessage, LoopRun } from "talos-shared";
-import { hasLoopEnded, nextRunMs, sentRunCount, type Loop } from "./loop";
+import type { LoopLimit, LoopMessage } from "talos-shared";
+import { hasLoopEnded, LOOP_LIMITS, nextRunMs, ranRunCount, type LoopRun } from "../talos-loops";
+import type { Loop } from "./loop";
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -23,16 +24,19 @@ export const describeLimit = (limit: LoopLimit): string => ("runs" in limit ? `$
 export const describeMessage = (message: LoopMessage): string => ("text" in message ? message.text : `file ${message.file}`);
 
 export const describeOutcome = (run: LoopRun): string => {
+  if (run.outcome === "ran") return "sent";
   if (run.outcome !== "skipped") return run.outcome;
   if (run.reason === "busy") return "skipped: the session was busy";
-  if (run.reason === "machine-off") return `skipped ${run.missedRuns}: the machine was off`;
+  if (run.reason === "missed") return `skipped ${run.missedRuns}: the machine was off`;
   return "skipped: couldn't read the message file";
 };
 
 const describeNextRun = (loop: Loop, history: readonly LoopRun[], nowMs: number): string => {
   if (hasLoopEnded(loop, history)) return "none: it reached its limit";
   const nextMs = nextRunMs(loop, history, nowMs);
-  return nextMs === null ? "none within its limit" : formatTime(nextMs);
+  if (nextMs !== null) return formatTime(nextMs);
+  // A runs limit has no end time, so nextRunMs only looks this far ahead; a later run still comes.
+  return "runs" in loop.limit ? `not in the next ${LOOP_LIMITS.maxDays} days` : "none within its limit";
 };
 
 // Lined up for a person, or tab-separated for a script.
@@ -40,12 +44,12 @@ export const loopDetails = (loop: Loop, history: readonly LoopRun[], nowMs: numb
   const rows = [
     ["message", describeMessage(loop.message)],
     ["schedule", loop.schedule],
-    ["limit", `${describeLimit(loop.limit)}, ${sentRunCount(loop, history)} sent`],
+    ["limit", `${describeLimit(loop.limit)}, ${ranRunCount(loop, history)} sent`],
     ["next run", describeNextRun(loop, history, nowMs)],
   ] as const;
   const labelWidth = Math.max(...rows.map(([label]) => label.length)) + 2;
   return rows.map(([label, value]) => (isTerminal ? `${label.padEnd(labelWidth)}${value}` : `${label}\t${value}`)).join("\n");
 };
 
-export const loopChangedLine = (loop: Loop, history: readonly LoopRun[], nowMs: number): string =>
-  hasLoopEnded(loop, history) ? `${loop.sessionName}'s loop reached its limit` : `looping ${loop.sessionName}: next run ${describeNextRun(loop, history, nowMs)}`;
+export const loopChangedLine = (loop: Loop, sessionName: string, history: readonly LoopRun[], nowMs: number): string =>
+  hasLoopEnded(loop, history) ? `${sessionName}'s loop reached its limit` : `looping ${sessionName}: next run ${describeNextRun(loop, history, nowMs)}`;

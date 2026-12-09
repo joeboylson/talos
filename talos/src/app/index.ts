@@ -8,7 +8,7 @@ import { RUNNER_SCRIPT, SERVICE_LOG_FILE, TALOS_FOLDER } from "../constants";
 import { runFolderCommand } from "../folder-commands";
 import { readFolders } from "../folders";
 import { openHandoffMenu } from "../handoff-commands";
-import { loopSessionNames, readShownLoops } from "../loops";
+import { loopSessionIds, readShownLoops } from "../loops";
 import { RUNNER_LOG_FILE, openMachinePage } from "../machine-commands";
 import { readRecentFolders } from "../recent-folders";
 import { isInstalledCopy, readStatus, startService, stopService, updateTalos } from "../service";
@@ -55,7 +55,7 @@ const thisMachine = (): AppMachine => {
     readFolders,
     readRecentFolders,
     readLoops: () => readShownLoops(Date.now()),
-    loopNames: loopSessionNames,
+    loopSessionIds,
     readStatus,
     listPlace: async (place, after) => {
       const listed = await listSubfolders(place, after === undefined ? {} : { after });
@@ -64,7 +64,7 @@ const thisMachine = (): AppMachine => {
     followLog: (isRunner, onLines) => followLog(isRunner ? RUNNER_LOG_FILE : SERVICE_LOG_FILE, onLines),
     startSession: (path, name) => startSession(path, { ...NO_FLAGS, ...(name && { name }) }),
     changeFolder: (command) => runFolderCommand(command, NO_FLAGS),
-    openSessionMenu: (sessionName) => openPalette(sessions, sessionName),
+    openSessionMenu: (sessionId) => openPalette(sessions, sessionId),
     openHandoffMenu: async () => {
       await sessions.ensureRunning();
       return openHandoffMenu(sessions);

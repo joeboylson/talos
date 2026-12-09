@@ -16,6 +16,7 @@ import { rm } from "node:fs/promises";
 import { WAITING_PAIRING_FILE } from "./constants";
 import { forgetCredentials, readCredentials, saveCredentials } from "./credentials";
 import { writePrivately } from "./talos-folder";
+import { pairDevice, type HubCalls, type WaitingStore } from "./talos-pairing";
 
 const postJson = async <T>(url: URL, body: unknown): Promise<T> => {
   const response = await fetch(url, {
@@ -60,80 +61,54 @@ const confirmApprover = async (approvedBy: string, expectedOwner: string | undef
   return askYesNo(`The code was entered by ${approvedBy}. Is that you?`, false);
 };
 
-export const pairingLink = (serverOrigin: string, userCode: string): string =>
+const pairingLink = (serverOrigin: string, userCode: string): string =>
   `${serverOrigin}${buildPagePath(["machines"])}?${PAIR_CODE_PARAMETER}=${encodeURIComponent(userCode)}`;
 
-// A code this machine is waiting on, saved so a talos started again (after a
-// crash, Ctrl-C or a service restart) shows the same one: asking for another
-// each time used up the server's few codes per address. Kept only for the same
-// server and machine name, and only until it runs out.
-export type WaitingPairing = { serverOrigin: string; machineName: string; pairingId: string; userCode: string; expiresAtMs: number };
-
-export const pickWaitingPairing = (saved: unknown, serverOrigin: string, machineName: string, nowMs: number): WaitingPairing | null => {
-  if (typeof saved !== "object" || saved === null) return null;
-  const { pairingId, userCode, expiresAtMs } = saved as Partial<WaitingPairing>;
-  const isWaiting =
-    Reflect.get(saved, "serverOrigin") === serverOrigin &&
-    Reflect.get(saved, "machineName") === machineName &&
-    typeof pairingId === "string" &&
-    typeof userCode === "string" &&
-    typeof expiresAtMs === "number" &&
-    expiresAtMs > nowMs;
-  return isWaiting ? { serverOrigin, machineName, pairingId, userCode, expiresAtMs } : null;
+// The code this machine is waiting on is kept in a file, so a talos started
+// again (after a crash, Ctrl-C or a service restart) shows the same one.
+const waitingStore: WaitingStore = {
+  read: () => Bun.file(WAITING_PAIRING_FILE).json().catch(() => null),
+  save: (waiting) => writePrivately(WAITING_PAIRING_FILE, JSON.stringify(waiting)),
+  forget: () => rm(WAITING_PAIRING_FILE, { force: true }),
 };
 
-const readWaitingPairing = async (serverOrigin: string, machineName: string): Promise<WaitingPairing | null> => {
-  const saved = await Bun.file(WAITING_PAIRING_FILE)
-    .json()
-    .catch(() => null);
-  return pickWaitingPairing(saved, serverOrigin, machineName, Date.now());
-};
-const forgetWaitingPairing = (): Promise<void> => rm(WAITING_PAIRING_FILE, { force: true });
+const serverCalls = (serverOrigin: string): HubCalls<PairCollectResponse> => ({
+  start: async (machineName) => {
+    const { pairingId, userCode, expiresAtMs } = await postJson<PairStartResponse>(new URL(SERVER_ROUTES.pairStart, serverOrigin), { machineName });
+    return { pairingId, code: userCode, expiresAtMs };
+  },
+  check: async (pairingId) => {
+    const pollResult = await postJson<PairPollResponse>(new URL(SERVER_ROUTES.pairPoll, serverOrigin), { pairingId });
+    return pollResult.status === "approved" ? { status: "approved", approver: pollResult.approvedBy } : pollResult;
+  },
+  collect: (pairingId) => postJson<PairCollectResponse>(new URL(SERVER_ROUTES.pairCollect, serverOrigin), { pairingId }),
+});
 
-const startPairing = async (serverOrigin: string, machineName: string): Promise<WaitingPairing> => {
-  const started = await postJson<PairStartResponse>(new URL(SERVER_ROUTES.pairStart, serverOrigin), { machineName });
-  const waiting = { serverOrigin, machineName, ...started };
-  await writePrivately(WAITING_PAIRING_FILE, JSON.stringify(waiting));
-  return waiting;
-};
-
-// Shows a code for its owner to type into the page (the one already waiting,
-// if there is one), waits for someone to enter it, checks it was the owner,
-// and only then collects the key. Starts over with a fresh code if this one
-// runs out.
+// Shows a code for its owner to type into the page, waits for someone to
+// enter it, checks it was the owner, and only then collects the key.
 export const pairMachine = async (serverOrigin: string, machineName: string, log: Logger): Promise<PairedMachine> => {
-  const { pairingId, userCode } = (await readWaitingPairing(serverOrigin, machineName)) ?? (await startPairing(serverOrigin, machineName));
-  // The link opens the pairing dialog with the code filled in; the code is
-  // there to type for a page opened some other way.
-  log.event(`\ntalos: this machine isn't paired yet. To pair it, open:\n`);
-  log.event(`    ${pairingLink(serverOrigin, userCode)}\n`);
-  log.event(`talos: or enter ${userCode} under "Pair a machine" on the page.\n`);
-
-  const pollUrl = new URL(SERVER_ROUTES.pairPoll, serverOrigin);
-  const waitForApproval = async (): Promise<string | null> => {
-    await Bun.sleep(PAIR_POLL_INTERVAL_MS);
-    const pollResult = await postJson<PairPollResponse>(pollUrl, { pairingId });
-    if (pollResult.status === "approved") return pollResult.approvedBy;
-    if (pollResult.status === "expired") return null;
-    log.detail("talos: still waiting for the code to be entered");
-    return waitForApproval();
-  };
-
-  const approvedBy = await waitForApproval();
-  if (!approvedBy) {
-    await forgetWaitingPairing();
-    log.event("talos: that code ran out; here's a new one.");
-    return pairMachine(serverOrigin, machineName, log);
+  const paired = await pairDevice({
+    hub: serverOrigin,
+    deviceName: machineName,
+    calls: serverCalls(serverOrigin),
+    store: waitingStore,
+    confirmApprover: (approvedBy) => confirmApprover(approvedBy, process.env[ENV_KEYS.pairOwner], log),
+    checkEveryMs: PAIR_POLL_INTERVAL_MS,
+    // The link opens the pairing dialog with the code filled in; the code is
+    // there to type for a page opened some other way.
+    onCode: ({ code }) => {
+      log.event(`\ntalos: this machine isn't paired yet. To pair it, open:\n`);
+      log.event(`    ${pairingLink(serverOrigin, code)}\n`);
+      log.event(`talos: or enter ${code} under "Pair a machine" on the page.\n`);
+    },
+    onStillWaiting: () => log.detail("talos: still waiting for the code to be entered"),
+    onExpired: () => log.event("talos: that code ran out; here's a new one."),
+  });
+  if (!paired.ok) {
+    throw new Error(`talos: not pairing with ${paired.approver}. Someone else may have seen the code; start talos again for a new one`);
   }
-  // Entered by someone, so it's spent either way.
-  await forgetWaitingPairing();
-  if (!(await confirmApprover(approvedBy, process.env[ENV_KEYS.pairOwner], log))) {
-    throw new Error(`talos: not pairing with ${approvedBy}. Someone else may have seen the code; start talos again for a new one`);
-  }
-
-  const collected = await postJson<PairCollectResponse>(new URL(SERVER_ROUTES.pairCollect, serverOrigin), { pairingId });
-  log.event(`talos: paired as ${collected.machineName} for ${approvedBy}; saving this machine's key`);
-  return collected;
+  log.event(`talos: paired as ${paired.key.machineName} for ${paired.approver}; saving this machine's key`);
+  return paired.key;
 };
 
 // This machine's key and the server's name for it: the saved key if the

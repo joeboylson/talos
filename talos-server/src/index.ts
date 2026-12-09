@@ -11,13 +11,14 @@ import { createMachineRoutes } from "./machine-routes";
 import { createMachinesTable } from "./machines-table";
 import { buildPageFiles } from "./page-files";
 import { buildPageIconRoutes } from "./page-icons";
-import { createPairingRoutes } from "./pairing-routes";
+import { createPairingRoutes, type Approver } from "./pairing-routes";
+import { createPairingsTable } from "./pairings-table";
 import { createRequestChecks } from "./request-checks";
 import { buildSecurityHeaders, withHeaders } from "./security-headers";
 import { createSettingsRoutes } from "./settings-routes";
 import { createSettingsTable } from "./settings-table";
 import { createSignInsTable } from "./sign-ins-table";
-import { buildApiRoutes, decideSocket, secureWith } from "./server-routes";
+import { buildApiRoutes, clientAddressOf, decideSocket, secureWith } from "./server-routes";
 import { textResponse } from "./utils/request";
 import { SERVER_LIMITS } from "./limits";
 
@@ -29,13 +30,14 @@ const documentClient = createDocumentClient(config.isUsingEmulator);
 const machinesTable = createMachinesTable(documentClient, buildTableName(config.tablePrefix, "machines"));
 const signInsTable = createSignInsTable(documentClient, buildTableName(config.tablePrefix, "signIns"));
 const settingsTable = createSettingsTable(documentClient, buildTableName(config.tablePrefix, "settings"));
+const pairingsTable = createPairingsTable<Approver>(documentClient, buildTableName(config.tablePrefix, "pairings"));
 
 const checks = createRequestChecks(config, signInsTable);
-const connections = createConnections(machinesTable, log);
+const connections = createConnections(machinesTable, signInsTable.findSignIn, log);
 const authRoutes = createAuthRoutes(config, checks, { signInsTable, settingsTable }, connections.disconnectPersonPages, log);
 const settingsRoutes = createSettingsRoutes(checks, settingsTable, log);
 const machineRoutes = createMachineRoutes(machinesTable, checks, connections, log);
-const pairingRoutes = createPairingRoutes(machinesTable, checks, connections.sendMachineListToPages, log);
+const pairingRoutes = createPairingRoutes(machinesTable, pairingsTable, checks, connections.sendMachineListToPages, log);
 
 const securityHeaders = buildSecurityHeaders(config.publicOrigin.startsWith("https:"));
 const secure = secureWith(securityHeaders);
@@ -61,7 +63,7 @@ const server = Bun.serve<SocketData>({
   routes: {
     "/": secure(() => Response.redirect(buildPagePath(["machines"]))),
     ...Object.fromEntries(PAGE_KINDS.map((pageKind) => [buildPagePath([pageKind]), pageRoute])),
-    [`${buildPagePath(["sessions"])}/:machineName/:sessionName`]: pageRoute,
+    [`${buildPagePath(["sessions"])}/:machineName/:sessionId`]: pageRoute,
     // A folder's page, however deep: /folders/<machine>/<folder>/<subfolder>/…
     [`${buildPagePath(["folders"])}/*`]: pageRoute,
     [`${PAGE_ASSETS_ROUTE}/*`]: assetRoute,
@@ -70,7 +72,7 @@ const server = Bun.serve<SocketData>({
   },
 
   async fetch(request, server) {
-    const decision = await decideSocket(request, checks, machineRoutes, log);
+    const decision = await decideSocket(request, clientAddressOf(request, server), checks, machineRoutes, log);
     if (!decision) return withHeaders(textResponse("Not found", 404), securityHeaders);
     if ("response" in decision) return withHeaders(decision.response, securityHeaders);
     const isUpgraded = server.upgrade(request, { data: decision.data });

@@ -24,11 +24,44 @@ SYSTEMD_UNIT="$HOME/.config/systemd/user/$SYSTEMD_UNIT_NAME"
 SERVER_URL="${1:-}"
 
 say() { printf 'talos: %s\n' "$1"; }
+# A value as one single-quoted shell word, whatever it holds.
+quoted() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+# The session runner outlives talos; it only needs a restart (which ends its
+# sessions) when its own code changed. That's talos-sessions' files (its mod
+# is read from disk) and everything session-runner.ts loads, like loops, which
+# bundling it gathers. cksum is on every system, and only tells a change.
+sessions_hash() {
+  if [ -d "$1/talos/src/talos-sessions" ]; then
+    (cd "$1/talos/src/talos-sessions" && find . -type f -not -path './tests/*' -not -path './examples/*' | LC_ALL=C sort | xargs cat | cksum)
+    (cd "$1" && "$BUN" build talos/src/session-runner.ts --target bun 2>/dev/null | cksum)
+  else
+    echo none
+  fi
+}
+# TALOS_HOME goes in too, so an install to another folder keeps running from it.
+write_wrapper() {
+  cat > "$1" <<EOF
+#!/bin/sh
+export TALOS_HOME=$(quoted "$TALOS_HOME")
+exec $(quoted "$BUN") --env-file=$(quoted "$ENV_FILE") $(quoted "$APP/talos/src/index.ts") "\$@"
+EOF
+  chmod 755 "$1"
+}
+# Sourced with this set, only the functions above are defined: for tests.
+if [ "${TALOS_INSTALL_FUNCTIONS_ONLY:-}" = "1" ]; then return 0; fi
 
 mkdir -p "$TALOS_HOME"
 chmod 700 "$TALOS_HOME"
+# A new address replaces only its own line: the owner's other settings stay.
 if [ -n "$SERVER_URL" ]; then
-  printf 'TALOS_SERVER_URL=%s\nTALOS_LOGS_MODE=quiet\n' "$SERVER_URL" > "$ENV_FILE"
+  OTHER_SETTINGS="$(grep -v '^TALOS_SERVER_URL=' "$ENV_FILE" 2>/dev/null || true)"
+  (
+    umask 077
+    printf 'TALOS_SERVER_URL=%s\n' "$SERVER_URL"
+    if [ -n "$OTHER_SETTINGS" ]; then printf '%s\n' "$OTHER_SETTINGS"; fi
+    if ! printf '%s\n' "$OTHER_SETTINGS" | grep -q '^TALOS_LOGS_MODE='; then printf 'TALOS_LOGS_MODE=quiet\n'; fi
+  ) > "$ENV_FILE.new"
+  mv "$ENV_FILE.new" "$ENV_FILE"
   chmod 600 "$ENV_FILE"
 fi
 if [ ! -f "$ENV_FILE" ]; then
@@ -76,29 +109,21 @@ COMMIT="$(curl -fsSL -H 'Accept: application/vnd.github.sha' "https://api.github
 REF="${COMMIT:-$BRANCH}"
 
 # Only talos and the package it shares with the server; built aside, then
-# swapped in, so a failed download leaves the running copy as it was.
+# swapped in, so a failed download leaves the running copy as it was. The
+# lockfile pins every package, and covers the whole repo: it only installs
+# frozen with the repo's own package.json and every workspace's, so the other
+# workspaces come as their package.json alone, and --filter skips their packages.
 rm -rf "$NEW_APP"
 mkdir -p "$NEW_APP"
-curl -fsSL --retry 3 "https://codeload.github.com/$REPO/tar.gz/$REF" | tar -xz -C "$NEW_APP" --strip-components=1 "talos-$REF/talos" "talos-$REF/talos-shared"
-printf '{ "name": "talos-root", "private": true, "workspaces": ["talos", "talos-shared"] }\n' > "$NEW_APP/package.json"
+curl -fsSL --retry 3 "https://codeload.github.com/$REPO/tar.gz/$REF" | tar -xz -C "$NEW_APP" --strip-components=1 \
+  "talos-$REF/talos" "talos-$REF/talos-shared" "talos-$REF/package.json" "talos-$REF/bun.lock" \
+  "talos-$REF/talos-server/package.json" "talos-$REF/talos-web/package.json" "talos-$REF/talos-desktop/package.json"
 printf '%s\n' "$REF" > "$NEW_APP/VERSION"
-if ! (cd "$NEW_APP" && "$BUN" install --production >/dev/null 2>&1); then
+if ! (cd "$NEW_APP" && "$BUN" install --production --frozen-lockfile --filter talos >/dev/null 2>&1); then
   say "couldn't install talos's packages; the running copy is unchanged" >&2
   exit 1
 fi
 
-# The session runner outlives talos; it only needs a restart (which ends its
-# sessions) when its own code changed. That's talos-sessions' files (its mod
-# is read from disk) and everything session-runner.ts loads, like loops, which
-# bundling it gathers. cksum is on every system, and only tells a change.
-sessions_hash() {
-  if [ -d "$1/talos/src/talos-sessions" ]; then
-    (cd "$1/talos/src/talos-sessions" && find . -type f -not -path './tests/*' -not -path './examples/*' | LC_ALL=C sort | xargs cat | cksum)
-    (cd "$1" && "$BUN" build talos/src/session-runner.ts --target bun 2>/dev/null | cksum)
-  else
-    echo none
-  fi
-}
 OLD_SESSIONS="$(sessions_hash "$APP")"
 NEW_SESSIONS="$(sessions_hash "$NEW_APP")"
 OLD_VERSION="$(cat "$APP/VERSION" 2>/dev/null || echo none)"
@@ -109,11 +134,7 @@ mv "$NEW_APP" "$APP"
 rm -rf "$TALOS_HOME/app.old"
 
 mkdir -p "$BIN_DIR"
-cat > "$BIN_DIR/talos" <<EOF
-#!/bin/sh
-exec "$BUN" --env-file="$ENV_FILE" "$APP/talos/src/index.ts" "\$@"
-EOF
-chmod 755 "$BIN_DIR/talos"
+write_wrapper "$BIN_DIR/talos"
 
 if [ "$OLD_VERSION" = "none" ]; then
   say "installed $REF"
@@ -131,11 +152,13 @@ has_service() { [ -f "$LAUNCH_AGENT" ] || [ -f "$SYSTEMD_UNIT" ]; }
 install_service() {
   if (: </dev/tty) 2>/dev/null; then "$BIN_DIR/talos" service install </dev/tty; else "$BIN_DIR/talos" service install; fi
 }
+# The runner outlives talos with or without the service, and an old one can't
+# read what the new code saves (loops), so it's stopped either way.
+if [ "$OLD_VERSION" != "none" ] && { [ "$OLD_SESSIONS" != "$NEW_SESSIONS" ] || [ "$BUN_CHANGED" = "1" ]; }; then
+  say "the session runner changed; stopping it ends its sessions (the next talos command starts a new one)"
+  "$BIN_DIR/talos" runner stop || true
+fi
 if [ "${TALOS_INSTALL_SERVICE:-}" = "1" ] || has_service; then
-  if [ "$OLD_VERSION" != "none" ] && { [ "$OLD_SESSIONS" != "$NEW_SESSIONS" ] || [ "$BUN_CHANGED" = "1" ]; }; then
-    say "the session runner changed; restarting it ends its sessions"
-    "$BIN_DIR/talos" runner stop || true
-  fi
   # The update is in place either way; a service that won't set up is said as such.
   install_service || say "updated, but couldn't set up the background service; run: talos service install"
 elif [ "$OLD_VERSION" = "none" ]; then

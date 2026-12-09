@@ -5,7 +5,7 @@ import type { Loop } from "../../loops/loop";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-11-24T10:00:00").getTime();
-const loop = (changes: Partial<Loop> = {}): Loop => ({ sessionName: "web", message: { text: "check the build" }, schedule: "0 * * * *", limit: { runs: 24 }, startedAtMs: NOW - DAY_MS, ...changes });
+const loop = (changes: Partial<Loop> = {}): Loop => ({ sessionId: "web", message: { text: "check the build" }, schedule: "0 * * * *", limit: { runs: 24 }, startedAtMs: NOW - DAY_MS, ...changes });
 
 // Answers every limit question with the given limit. Records which questions
 // were asked, and the problem the loop would have with that limit.

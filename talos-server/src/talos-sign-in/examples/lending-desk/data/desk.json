@@ -1,0 +1,6 @@
+{
+  "accounts": [{ "id": 301, "login": "rosa" }],
+  "librarian": "rosa",
+  "computers": ["front desk", "back office"],
+  "sessionLifetimeMs": 2000
+}

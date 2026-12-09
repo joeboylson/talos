@@ -11,13 +11,13 @@ import {
   type SessionEntry,
 } from "../shapes";
 
-const session = (extra: object = {}) => ({ sessionName: "fix", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [], ...extra });
+const session = (extra: object = {}) => ({ sessionId: "fix", name: "fix", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [], ...extra });
 const text = (entryId: string, body = "hi"): SessionEntry => ({ kind: "text", position: 0, entryId, text: body });
 const marker = (entryId: string): SessionEntry => ({ kind: "dropped", position: 0, entryId, droppedKind: "text", reason: "bad" });
 
 describe("readSessionList", () => {
   test("a bad session is left out and the rest kept", () => {
-    expect(readSessionList([session(), session({ sessionName: "../x" }), session({ state: "asleep" })]) as unknown).toEqual([session()]);
+    expect(readSessionList([session(), session({ sessionId: "../x" }), session({ state: "asleep" })]) as unknown).toEqual([session()]);
   });
   test("a list over the session cap is turned down", () => {
     expect(readSessionList(Array.from({ length: SESSION_LIMITS.maxSessions + 1 }, () => session()))).toBeNull();
@@ -64,6 +64,9 @@ describe("readSessionEntry and readSessionEntries", () => {
     ["a marker with a long reason", { kind: "dropped", position: 0, entryId: "a", droppedKind: "text", reason: "x".repeat(SESSION_LIMITS.maxNameTextLength + 1) }],
   ])("%s is turned down", (_name, item) => {
     expect(readSessionEntry(item)).toBeNull();
+  });
+  test("a prompt's image count is capped, so a corrupt one can't ask the page to draw millions", () => {
+    expect(readSessionEntry({ kind: "prompt", position: 0, entryId: "a", text: "x", imageCount: 5e7 })).toMatchObject({ imageCount: SESSION_LIMITS.maxImagesPerMessage });
   });
   test("a good output is kept", () => {
     const output = { kind: "output", position: 0, entryId: "a", outputKind: "decision", fields: { question: "?" } };
@@ -136,7 +139,7 @@ test("dropped markers the cap leaves out don't take real entries' places", () =>
 
 test("an output or answer as big as the lane allows is read, not dropped for its wrapper", () => {
   const fields = { text: "x".repeat(SESSION_LIMITS.maxOutputFieldsBytes - 20) };
-  const summary = { sessionName: "s", folderName: "f", path: "/work", state: "needs-you", asks: { status: { state: "answered", atMs: 1, latest: fields }, other: { state: "answered", atMs: 1, latest: fields } }, openOutputs: [{ id: "o1", kind: "decision", fields, atMs: 1 }] };
+  const summary = { sessionId: "s", name: "s", folderName: "f", path: "/work", state: "needs-you", asks: { status: { state: "answered", atMs: 1, latest: fields }, other: { state: "answered", atMs: 1, latest: fields } }, openOutputs: [{ id: "o1", kind: "decision", fields, atMs: 1 }] };
   const [read] = readSessionList([summary]) ?? [];
   expect(read?.openOutputs.map(({ id }) => id)).toEqual(["o1"]);
   expect(Object.keys(read?.asks ?? {})).toEqual(["status", "other"]);

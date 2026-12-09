@@ -4,19 +4,19 @@
 // machine collect its key. Someone else who saw the code and typed it first
 // is caught at the machine, before any key exists.
 
-export type PairStartRequest = { machineName: string };
+type PairStartRequest = { machineName: string };
 export type PairStartResponse = { pairingId: string; userCode: string; expiresAtMs: number };
 
-export type PairPollRequest = { pairingId: string };
+type PairPollRequest = { pairingId: string };
 export type PairPollResponse =
   | { status: "waiting" }
   | { status: "approved"; approvedBy: string }
   | { status: "expired" };
 
-export type PairCollectRequest = { pairingId: string };
+type PairCollectRequest = { pairingId: string };
 export type PairCollectResponse = { machineKey: string; machineName: string };
 
-export type PairApproveRequest = { userCode: string };
+type PairApproveRequest = { userCode: string };
 export type PairApproveResponse = { machineName: string };
 
 export const PAIR_POLL_INTERVAL_MS = 3000;

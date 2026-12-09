@@ -11,16 +11,16 @@ test.each([
   ["/machines/atlas/fix-login", "machines", null, null],
   ["/", "machines", null, null],
   ["/nowhere", "machines", null, null],
-] as const)("readPageLocation(%p)", (pathname, pageKind, machineName, sessionName) => {
-  expect(readPageLocation(pathname)).toEqual({ pageKind, machineName, sessionName });
+] as const)("readPageLocation(%p)", (pathname, pageKind, machineName, sessionId) => {
+  expect(readPageLocation(pathname)).toEqual({ pageKind, machineName, sessionId });
 });
 
 test("buildLocationPath is readPageLocation's opposite", () => {
-  const sessionLocation = { pageKind: "sessions", machineName: "atlas", sessionName: "fix-login" } as const;
+  const sessionLocation = { pageKind: "sessions", machineName: "atlas", sessionId: "fix-login" } as const;
   expect(buildLocationPath(sessionLocation)).toBe("/sessions/atlas/fix-login");
   expect(readPageLocation(buildLocationPath(sessionLocation))).toEqual(sessionLocation);
-  expect(buildLocationPath({ pageKind: "folders", machineName: null, sessionName: null })).toBe("/folders");
-  expect(buildLocationPath({ pageKind: "sessions", machineName: "atlas", sessionName: null })).toBe("/sessions");
+  expect(buildLocationPath({ pageKind: "folders", machineName: null, sessionId: null })).toBe("/folders");
+  expect(buildLocationPath({ pageKind: "sessions", machineName: "atlas", sessionId: null })).toBe("/sessions");
 });
 
 test.each([
@@ -30,13 +30,13 @@ test.each([
   ["/folders/atlas/code/a%20b%25%3F%23%5C", ["atlas", "code", "a b%?#\\"]],
   ["/folders/atlas/code/cafe%CC%81", ["atlas", "code", "cafe\u0301"]],
 ])("%s is a folder", (pathname, [machineName, folderName, ...subfolderPath]) => {
-  expect(readPageLocation(pathname)).toEqual({ pageKind: "folders", machineName: null, sessionName: null, folder: { machineName: machineName!, folderName: folderName!, subfolderPath } });
+  expect(readPageLocation(pathname)).toEqual({ pageKind: "folders", machineName: null, sessionId: null, folder: { machineName: machineName!, folderName: folderName!, subfolderPath } });
 });
 
 test.each(["/folders/atlas", "/folders/atlas/code/%", "/folders/atlas/code/%ff", "/folders/atlas/code/%2e%2e", "/folders/atlas/code/a%2Fb", "/folders/atlas/code/a%00b"])(
   "%s can't be a folder, and doesn't throw",
   (pathname) => {
-    expect(readPageLocation(pathname)).toEqual({ pageKind: "folders", machineName: null, sessionName: null, folder: null });
+    expect(readPageLocation(pathname)).toEqual({ pageKind: "folders", machineName: null, sessionId: null, folder: null });
   },
 );
 

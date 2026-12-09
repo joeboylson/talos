@@ -6,7 +6,8 @@ import { addressOfPath } from "@/folder-rows";
 export type SessionRow = {
   machineId: string;
   machineName: string;
-  sessionName: string;
+  sessionId: string;
+  name: string;
   // The folder it started in, and where that is among its machine's folders
   // (null: none holds it any more).
   path: string;
@@ -34,7 +35,7 @@ export type SessionRow = {
   permissionAsks?: PermissionAsk[];
 };
 
-export const sessionKey = (machineId: string, sessionName: string): string => `${machineId}:${sessionName}`;
+export const sessionKey = (machineId: string, sessionId: string): string => `${machineId}:${sessionId}`;
 
 // Every session on the person's machines, by machine then session. An offline
 // machine's are the ones it last reported.
@@ -46,12 +47,13 @@ export const buildSessionRows = (machines: MachineSummary[]): SessionRow[] =>
         const status = statusOf(session);
         const decision = openDecisionOf(session);
         const progress = progressOf(session);
-        const { sessionName, path, state, link, isSelfStarted, waitingMessages, permissionAsks, context, handoff, handoffSettings, loop, replyLevel } = session;
+        const { sessionId, name, path, state, link, isSelfStarted, waitingMessages, permissionAsks, context, handoff, handoffSettings, loop, replyLevel } = session;
         const isPromptShowing = state === "needs-you" && session.isTurnOver === false;
         return {
           machineId,
           machineName,
-          sessionName,
+          sessionId,
+          name,
           path,
           folderAddress: addressOfPath(machine, path),
           state,
@@ -74,26 +76,28 @@ export const buildSessionRows = (machines: MachineSummary[]): SessionRow[] =>
     )
     .sort(
       (first, second) =>
-        first.machineName.localeCompare(second.machineName) || first.sessionName.localeCompare(second.sessionName),
+        first.machineName.localeCompare(second.machineName) || first.name.localeCompare(second.name) || first.sessionId.localeCompare(second.sessionId),
     );
 
-export const findSessionRow = (machines: MachineSummary[], machineName: string, sessionName: string): SessionRow | null =>
-  buildSessionRows(machines).find((row) => row.machineName === machineName && row.sessionName === sessionName) ?? null;
+export const findSessionRow = (machines: MachineSummary[], machineName: string, sessionId: string): SessionRow | null =>
+  buildSessionRows(machines).find((row) => row.machineName === machineName && row.sessionId === sessionId) ?? null;
 
 // A message sent from the page, with previews of its images, shown as
 // waiting until Claude Code saves it.
 // requestId: the send's own id, so a refusal of it takes its bubble away.
 // sentImages: what was sent, to give back with the text if it's returned.
-export type WaitingPrompt = { text: string; imagePreviewUrls: string[]; requestId?: string; sentImages?: SentImage[] };
+// isUnconfirmed: sent just before the connection dropped, so maybe never received.
+export type WaitingPrompt = { text: string; imagePreviewUrls: string[]; requestId?: string; sentImages?: SentImage[]; isUnconfirmed?: true };
 
 // The first waiting message with the same text and number of images is the
-// one Claude Code just saved.
+// one Claude Code just saved. Both sides are trimmed, since a long message's
+// saved copy is trimmed again after its cut.
 export const removeAnsweredPrompt = (
   waitingPrompts: WaitingPrompt[],
   answeredPrompt: Extract<SessionEntry, { kind: "prompt" }>,
 ): WaitingPrompt[] => {
   const answeredIndex = waitingPrompts.findIndex(
-    ({ text, imagePreviewUrls }) => textAsSaved(text) === answeredPrompt.text.trim() && imagePreviewUrls.length === answeredPrompt.imageCount,
+    ({ text, imagePreviewUrls }) => textAsSaved(text).trim() === answeredPrompt.text.trim() && imagePreviewUrls.length === answeredPrompt.imageCount,
   );
   return answeredIndex === -1 ? waitingPrompts : waitingPrompts.filter((_, index) => index !== answeredIndex);
 };

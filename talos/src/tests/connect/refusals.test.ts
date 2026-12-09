@@ -21,7 +21,7 @@ const runner = Bun.serve({
     const path = new URL(request.url).pathname;
     if (path === "/health") return new Response("ok");
     if (path === "/events") {
-      const line = JSON.stringify({ type: "sessions", sessions: [{ sessionName: "web", folderName: "proj", path: "/work", state: "idle", asks: {}, openOutputs: [] }] });
+      const line = JSON.stringify({ type: "sessions", sessions: [{ sessionId: "web", name: "web", folderName: "proj", path: "/work", state: "idle", asks: {}, openOutputs: [] }] });
       return new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode(`${line}\n`)) }));
     }
     const refusal = REFUSALS[path];
@@ -67,10 +67,10 @@ test(
     stopTalos = () => talos.kill();
     while (!fromTalos.some((message) => message.type === "sessions" && (message.sessions?.length ?? 0) > 0)) await Bun.sleep(50);
     const commands = [
-      { type: "send-to-session", sessionName: "web", text: "hi", images: [] },
-      { type: "stop-session", sessionName: "web" },
-      { type: "answer-output", sessionName: "web", outputId: "o1", choice: 0 },
-      { type: "ask-for-output", sessionName: "web", kind: "status" },
+      { type: "send-to-session", sessionId: "web", text: "hi", images: [] },
+      { type: "stop-session", sessionId: "web" },
+      { type: "answer-output", sessionId: "web", outputId: "o1", choice: 0 },
+      { type: "ask-for-output", sessionId: "web", kind: "status" },
     ];
     const told = [];
     for (const command of commands) {
@@ -82,7 +82,7 @@ test(
     }
     // A command with a request id gets its refusal back under the same id.
     const beforeAnswer = fromTalos.length;
-    machineSocket?.send(JSON.stringify({ type: "answer-output", sessionName: "web", outputId: "o1", choice: 0, requestId: "req-9" }));
+    machineSocket?.send(JSON.stringify({ type: "answer-output", sessionId: "web", outputId: "o1", choice: 0, requestId: "req-9" }));
     const answerGiveUpAt = Date.now() + 3000;
     while (!fromTalos.slice(beforeAnswer).some(({ type }) => type === "error") && Date.now() < answerGiveUpAt) await Bun.sleep(25);
     expect(fromTalos.slice(beforeAnswer).find(({ type }) => type === "error")).toMatchObject({ requestId: "req-9" });
@@ -97,7 +97,7 @@ test(
       return find();
     };
     const place = { folderName: "proj", folderPath: home, subfolderPath: [] };
-    const start = { type: "start-session", sessionName: "web2", place };
+    const start = { type: "start-session", sessionId: "web2", name: "web 2", place };
     expect(await answerTo(start)).toMatchObject({ type: "start-failed", problem: "not-allowed" });
     expect(await answerTo({ ...start, place: { ...place, folderName: "nowhere" } })).toMatchObject({ type: "start-failed", problem: "not-allowed" });
     expect(await answerTo({ ...start, place: { ...place, subfolderPath: ["gone"] } })).toMatchObject({ type: "start-failed", problem: "missing" });

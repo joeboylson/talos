@@ -62,7 +62,7 @@ test("a folder is removed by its full path, even once it's gone; by name it need
 });
 
 test("sessions left running are those that started in the folder or below it, not beside it", () => {
-  const session = (sessionName: string, path: string) => ({ sessionName, folderName: "x", path, state: "idle" as const, asks: {}, openOutputs: [] });
+  const session = (sessionId: string, path: string) => ({ sessionId, name: sessionId, folderName: "x", path, state: "idle" as const, asks: {}, openOutputs: [] });
   expect(sessionsStartedIn("/code/app", [session("a", "/code/app"), session("b", "/code/app/web"), session("c", "/code/app2"), session("d", "/code")])).toEqual(["a", "b"]);
 });
 
@@ -170,7 +170,7 @@ test("a session list with some left out is never taken to mean none are running"
   mkdirSync(home, { recursive: true, mode: 0o700 });
   writeFileSync(foldersFile, JSON.stringify([{ folderName: "web", path: web }]));
   // An older session runner's, with no path.
-  const older = [{ sessionName: "fix", folderName: "web", state: "working", asks: {}, openOutputs: [] }];
+  const older = [{ sessionId: "fix", name: "fix", folderName: "web", state: "working", asks: {}, openOutputs: [] }];
   const runner = Bun.serve({ unix: join(home, "runner.sock"), fetch: () => Response.json(older) });
   const removing = Bun.spawn([process.execPath, `${src}index.ts`, "folders", "remove", web], { env, stdout: "ignore", stderr: "pipe" });
   const said = await new Response(removing.stderr).text();

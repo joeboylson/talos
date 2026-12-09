@@ -50,8 +50,10 @@ const escapeXml = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const xmlString = (text: string): string => `<string>${escapeXml(text)}</string>`;
 
-// KeepAlive starts it again whenever it stops, a crash or a restart after
-// `talos update` alike.
+// KeepAlive starts it again after a crash, but not after a clean exit: talos
+// exits 0 only when another talos on this machine took over (a `talos connect`
+// in a terminal), which a restart would take back. `talos service install`
+// (and so `talos update`) restarts it itself.
 export const buildLaunchAgentPlist = ({ programArguments, environment, logFile }: ServiceSpec): string =>
   [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -64,7 +66,7 @@ export const buildLaunchAgentPlist = ({ programArguments, environment, logFile }
       .map(([name, value]) => `<key>${escapeXml(name)}</key>${xmlString(value)}`)
       .join("")}</dict>`,
     "  <key>RunAtLoad</key><true/>",
-    "  <key>KeepAlive</key><true/>",
+    "  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>",
     `  <key>ThrottleInterval</key><integer>${RESTART_WAIT_SECONDS}</integer>`,
     `  <key>StandardOutPath</key>${xmlString(logFile)}`,
     `  <key>StandardErrorPath</key>${xmlString(logFile)}`,
@@ -77,7 +79,7 @@ export const buildLaunchAgentPlist = ({ programArguments, environment, logFile }
 // inside is escaped, and % (its own specifier sign) doubled.
 const systemdQuoted = (text: string): string => `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%")}"`;
 
-// Restart=always starts it again whenever it stops, as KeepAlive does.
+// Restart=on-failure starts it again after a crash, not a clean exit, as KeepAlive does.
 export const buildSystemdUnit = ({ programArguments, environment, logFile }: ServiceSpec): string =>
   [
     "[Unit]",
@@ -86,7 +88,7 @@ export const buildSystemdUnit = ({ programArguments, environment, logFile }: Ser
     "[Service]",
     `ExecStart=${programArguments.map(systemdQuoted).join(" ")}`,
     ...Object.entries(environment).map(([name, value]) => `Environment=${systemdQuoted(`${name}=${value}`)}`),
-    "Restart=always",
+    "Restart=on-failure",
     `RestartSec=${RESTART_WAIT_SECONDS}`,
     `StandardOutput=append:${logFile}`,
     `StandardError=append:${logFile}`,
@@ -197,8 +199,9 @@ export const oldConnectIds = (jobId: number | null, processList: string, script:
     const isLeftOver = Number(parentId) === FIRST_PROCESS_ID && command.endsWith(`${script} connect`);
     return isUnderJob || isLeftOver ? [Number(processId)] : [];
   });
+const unloadLaunchAgent = (): boolean => succeeds(["launchctl", "bootout", launchdJob()]);
 const launchAgentSteps: LaunchAgentSteps = {
-  unload: () => void succeeds(["launchctl", "bootout", launchdJob()]),
+  unload: unloadLaunchAgent,
   isLoaded: () => succeeds(["launchctl", "print", launchdJob()]),
   processIds: () => {
     const jobId = processIdIn(outputOf(["launchctl", "print", launchdJob()]));
@@ -217,9 +220,9 @@ const SERVICES: Partial<Record<NodeJS.Platform, Service>> = {
     build: buildLaunchAgentPlist,
     oldArguments: () => readProgramArguments(LAUNCH_AGENT_FILE),
     load: () => reloadLaunchAgent(launchAgentSteps),
-    unload: () => void succeeds(["launchctl", "bootout", launchdJob()]),
+    unload: unloadLaunchAgent,
     start: () => succeeds(["launchctl", "bootstrap", launchdDomain(), LAUNCH_AGENT_FILE]) || succeeds(["launchctl", "kickstart", launchdJob()]),
-    stop: () => succeeds(["launchctl", "bootout", launchdJob()]),
+    stop: unloadLaunchAgent,
     isRunning: () => outputOf(["launchctl", "print", launchdJob()]).includes("state = running"),
   },
   linux: {

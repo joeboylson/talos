@@ -34,14 +34,14 @@ describe("recipes", () => {
     expect(state.draft).toBe("scale it");
   });
   test("a session that has ended shows as ended", () => {
-    const sessions = (list: { sessionName: string; state: "working" }[]) => ({ type: "event" as const, event: { type: "sessions" as const, sessions: list.map((one) => ({ ...one, folderName: "work", path: "/work", asks: {}, openOutputs: [] })) } });
-    const working = recipesView.step(recipesView.initial, sessions([{ sessionName: "example", state: "working" }])).state;
+    const sessions = (list: { sessionId: string; state: "working" }[]) => ({ type: "event" as const, event: { type: "sessions" as const, sessions: list.map((one) => ({ ...one, name: one.sessionId, folderName: "work", path: "/work", asks: {}, openOutputs: [] })) } });
+    const working = recipesView.step(recipesView.initial, sessions([{ sessionId: "example", state: "working" }])).state;
     const ended = recipesView.step(working, sessions([])).state;
     expect(plain(recipesView.render(ended, 80))[0]).toContain("ended");
   });
   test("long words wrap instead of being cut, and the end of a long draft shows", () => {
     const entry = { kind: "text" as const, position: 1, entryId: "t1", text: `see ${"x".repeat(200)} and 東京都東京都` };
-    const state = { ...recipesView.step(recipesView.initial, { type: "event", event: { type: "session-entries", sessionName: "example", entries: [entry] } }).state, draft: "y".repeat(100) + "END" };
+    const state = { ...recipesView.step(recipesView.initial, { type: "event", event: { type: "session-entries", sessionId: "example", entries: [entry] } }).state, draft: "y".repeat(100) + "END" };
     const lines = plain(fitScreen(recipesView.render(state, 40), 40, 100));
     expect(lines.join("").replace(/\s/g, "")).toContain(`see${"x".repeat(200)}and東京都東京都`);
     expect(lines.every((line) => !line.includes("…"))).toBe(true);
@@ -50,7 +50,7 @@ describe("recipes", () => {
   });
   test("in a window under 40 columns, text wraps to it and no word is lost", () => {
     const entry = { kind: "text" as const, position: 1, entryId: "t1", text: "one two three four five six seven eight nine ten eleven twelve" };
-    const state = recipesView.step(recipesView.initial, { type: "event", event: { type: "session-entries", sessionName: "example", entries: [entry] } }).state;
+    const state = recipesView.step(recipesView.initial, { type: "event", event: { type: "session-entries", sessionId: "example", entries: [entry] } }).state;
     const lines = plain(fitScreen(recipesView.render(state, 30), 30, 100));
     expect(lines.join(" ").replace(/\s+/g, " ")).toContain(entry.text);
   });

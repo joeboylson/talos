@@ -4,11 +4,12 @@ import { CLOSE_CODES } from "../../constants";
 import { createConnections, type SocketData } from "../../connections";
 import { SERVER_LIMITS } from "../../limits";
 import type { MachinesTable } from "../../machines-table";
+import { stillSignedIn } from "../helpers/fakes";
 
 // What goes to a backed-up page waits, in order, until it drains, and a page
 // that never drains is closed before the wait grows past its cap.
 const quietLog: Logger = { event: () => {}, detail: () => {}, warn: () => {} };
-const machinesTable = { listMachines: async () => [{ machineId: "m1", machineName: "atlas", ownerPersonId: "joe" }] } as unknown as MachinesTable;
+const machinesTable = { listOwnMachines: async () => [{ machineId: "m1", machineName: "atlas", ownerPersonId: "joe" }] } as unknown as MachinesTable;
 
 // A socket whose send answers as Bun's does: 1 sent, -1 sent but backed up, 0 dropped.
 const scriptedSocket = (data: SocketData) => {
@@ -21,17 +22,17 @@ const scriptedSocket = (data: SocketData) => {
 };
 
 const setUp = async () => {
-  const connections = createConnections(machinesTable, quietLog, 10);
+  const connections = createConnections(machinesTable, stillSignedIn, quietLog, 10);
   const handlers = connections.websocketHandlers as unknown as Record<string, (socket: unknown, message?: string) => void>;
   const machine = scriptedSocket({ role: "machine", machineId: "m1", machineName: "atlas", ownerPersonId: "joe", checkedAtMs: 0 });
-  const page = scriptedSocket({ role: "page", personId: "joe", displayName: "joe", expiresAtMs: Date.now() + 60_000, checkedAtMs: Date.now() });
+  const page = scriptedSocket({ role: "page", signInId: "github-id:0", signOutCount: 0, personId: "joe", displayName: "joe", expiresAtMs: Date.now() + 60_000, checkedAtMs: Date.now() });
   handlers.open?.(machine);
   handlers.open?.(page);
   await Bun.sleep(50);
-  handlers.message?.(machine, JSON.stringify({ type: "sessions", sessions: [{ sessionName: "s", folderName: "f", path: "/work", state: "idle" }] }));
+  handlers.message?.(machine, JSON.stringify({ type: "sessions", sessions: [{ sessionId: "s", name: "s", folderName: "f", path: "/work", state: "idle" }] }));
   await Bun.sleep(150);
   const sendEntries = (entries: { entryId: string; text: string }[]) =>
-    handlers.message?.(machine, JSON.stringify({ type: "session-entries", sessionName: "s", entries: entries.map((entry, position) => ({ kind: "text", position, ...entry })) }));
+    handlers.message?.(machine, JSON.stringify({ type: "session-entries", sessionId: "s", entries: entries.map((entry, position) => ({ kind: "text", position, ...entry })) }));
   const sendText = (entryId: string, text: string) => sendEntries([{ entryId, text }]);
   return { handlers, page, sendText, sendEntries };
 };
@@ -68,20 +69,20 @@ test("a page closed while it opens is sent nothing after, so nothing waits for i
   let isHeld = false;
   // The reads while the machine reports fail, so no machine list is kept.
   const table = {
-    listMachines: () =>
+    listOwnMachines: () =>
       isHeld ? new Promise((resolve) => (release = () => resolve([{ machineId: "m1", machineName: "atlas", ownerPersonId: "joe" }]))) : Promise.reject(new Error("throttled")),
   } as unknown as MachinesTable;
-  const connections = createConnections(table, quietLog, 10);
+  const connections = createConnections(table, stillSignedIn, quietLog, 10);
   const handlers = connections.websocketHandlers as unknown as Record<string, (socket: unknown, message?: string) => void>;
   const machine = scriptedSocket({ role: "machine", machineId: "m1", machineName: "atlas", ownerPersonId: "joe", checkedAtMs: 0 });
   handlers.open?.(machine);
   await Bun.sleep(50);
-  handlers.message?.(machine, JSON.stringify({ type: "sessions", sessions: [{ sessionName: "s", folderName: "f", path: "/work", state: "idle" }] }));
-  handlers.message?.(machine, JSON.stringify({ type: "session-entries", sessionName: "s", entries: [{ kind: "text", entryId: "e1", position: 0, text: "kept" }] }));
+  handlers.message?.(machine, JSON.stringify({ type: "sessions", sessions: [{ sessionId: "s", name: "s", folderName: "f", path: "/work", state: "idle" }] }));
+  handlers.message?.(machine, JSON.stringify({ type: "session-entries", sessionId: "s", entries: [{ kind: "text", entryId: "e1", position: 0, text: "kept" }] }));
   await Bun.sleep(150);
   // With no machine list kept, this page reads the table.
   isHeld = true;
-  const page = scriptedSocket({ role: "page", personId: "joe", displayName: "joe", expiresAtMs: Date.now() + 60_000, checkedAtMs: Date.now() });
+  const page = scriptedSocket({ role: "page", signInId: "github-id:0", signOutCount: 0, personId: "joe", displayName: "joe", expiresAtMs: Date.now() + 60_000, checkedAtMs: Date.now() });
   handlers.open?.(page);
   await Bun.sleep(10);
   handlers.close?.(page);

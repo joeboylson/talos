@@ -16,8 +16,8 @@ const calls = connectToSessions({ home, runnerScript: new URL("./fake/fake-runne
 let entries: SessionEntry[] = [];
 let latest: SessionSummary | undefined;
 const onEvent = (event: RunnerEvent) => {
-  if (event.type === "sessions") latest = event.sessions.find(({ sessionName }) => sessionName === "fake");
-  if (event.type === "session-entries" && event.sessionName === "fake") entries = mergeSessionEntries(entries, event.entries, 500);
+  if (event.type === "sessions") latest = event.sessions.find(({ sessionId }) => sessionId === "fake");
+  if (event.type === "session-entries" && event.sessionId === "fake") entries = mergeSessionEntries(entries, event.entries, 500);
 };
 
 const waitUntil = async (isDone: () => boolean, what: string, ms = 10_000): Promise<void> => {
@@ -62,3 +62,44 @@ test(
   },
   30_000,
 );
+
+test("a session's name is shown, starts as its id unless given, and changes without its id", async () => {
+  const id = "4b8c1f0e-2d3a-4c5b-9e6f-0a1b2c3d4e5f";
+  let named: SessionSummary | undefined;
+  calls.follow((event) => {
+    if (event.type === "sessions") named = event.sessions.find(({ sessionId }) => sessionId === id);
+  });
+  expect(await calls.start(id, "work", work, { name: "Fix login @ home" })).toEqual({ ok: true });
+  await waitUntil(() => named?.name === "Fix login @ home", "the name");
+  expect(latest?.name).toBe("fake");
+
+  expect(await calls.rename(id, "Fix login, again")).toEqual({ ok: true });
+  await waitUntil(() => named?.name === "Fix login, again", "the new name");
+  expect(named?.sessionId).toBe(id);
+  for (const bad of ["", " padded ", "two\nlines", "evil\u202egnp", "zero\u200bwidth", "line\u2028sep", "para\u2029sep"]) {
+    await expect(calls.rename(id, bad)).rejects.toThrow("expected a name");
+  }
+  expect(await calls.rename("not-running", "x")).toMatchObject({ ok: false });
+  await calls.stop(id);
+});
+
+test("a rename sent while the session is still starting waits for it, and takes", async () => {
+  const slow = join(home, "slow-rename");
+  mkdirSync(slow);
+  let named: SessionSummary | undefined;
+  calls.follow((event) => {
+    if (event.type === "sessions") named = event.sessions.find(({ sessionId }) => sessionId === "slow-rename");
+  });
+  // Its folder check takes half a second, so the rename comes before it's held.
+  const starting = calls.start("slow-rename", "slow-rename", slow);
+  await Bun.sleep(100);
+  expect(await calls.rename("slow-rename", "Renamed early")).toEqual({ ok: true });
+  expect(await starting).toEqual({ ok: true });
+  await waitUntil(() => named?.name === "Renamed early", "the new name");
+  await calls.stop("slow-rename");
+});
+
+test("a message of only control characters is turned down, as an empty one is", async () => {
+  await expect(calls.send("fake", "\u0007")).rejects.toThrow("expected text or images");
+  await expect(calls.send("fake", " \u0007\u001b ")).rejects.toThrow("expected text or images");
+});

@@ -28,13 +28,14 @@ test("session commands", () => {
   expect(parseCommand(["sessions"])).toEqual({ name: "sessions-list" });
   expect(parseCommand(["sessions", "start", "website"])).toEqual({ name: "sessions-start", folder: "website" });
   expect(parseCommand(["sessions", "start"])).toEqual({ name: "sessions-start", folder: "." });
-  expect(parseCommand(["sessions", "homepage", "send", "use", "the", "logo", "blue"])).toEqual({ name: "sessions-send", sessionName: "homepage", text: "use the logo blue" });
-  expect(parseCommand(["sessions", "homepage", "send"])).toEqual({ name: "sessions-send", sessionName: "homepage", text: null });
-  expect(parseCommand(["sessions", "homepage", "open"])).toEqual({ name: "sessions-open", sessionName: "homepage" });
-  expect(parseCommand(["sessions", "start", "stop"])).toEqual({ name: "sessions-stop", sessionName: "start" });
-  expect(parseCommand(["sessions", "fix-login", "attach"])).toEqual({ name: "sessions-attach", sessionName: "fix-login" });
-  expect(parseCommand(["sessions", "attach"])).toEqual({ name: "sessions-attach", sessionName: null });
-  expect(parseCommand(["sessions", "fix-login", "stop"])).toEqual({ name: "sessions-stop", sessionName: "fix-login" });
+  expect(parseCommand(["sessions", "homepage", "send", "use", "the", "logo", "blue"])).toEqual({ name: "sessions-send", sessionId: "homepage", text: "use the logo blue" });
+  expect(parseCommand(["sessions", "homepage", "send"])).toEqual({ name: "sessions-send", sessionId: "homepage", text: null });
+  expect(parseCommand(["sessions", "homepage", "open"])).toEqual({ name: "sessions-open", sessionId: "homepage" });
+  expect(parseCommand(["sessions", "start", "stop"])).toEqual({ name: "sessions-stop", sessionId: "start" });
+  expect(parseCommand(["sessions", "start", "loop"])).toEqual({ name: "sessions-loop-show", sessionId: "start" });
+  expect(parseCommand(["sessions", "fix-login", "attach"])).toEqual({ name: "sessions-attach", sessionId: "fix-login" });
+  expect(parseCommand(["sessions", "attach"])).toEqual({ name: "sessions-attach", sessionId: null });
+  expect(parseCommand(["sessions", "fix-login", "stop"])).toEqual({ name: "sessions-stop", sessionId: "fix-login" });
   expect(parseCommand(["runner", "stop"])).toEqual({ name: "runner-stop" });
 });
 

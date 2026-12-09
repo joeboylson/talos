@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { quietLog } from "../helpers/fakes";
+import { quietLog, stillSignedIn } from "../helpers/fakes";
 import { createConnections, type SocketData } from "../../connections";
 import type { MachineRecord, MachinesTable } from "../../machines-table";
 
@@ -13,7 +13,7 @@ const PEOPLE = ["p0", "p1", "p2"];
 const MACHINE_COUNT = 5;
 const FOLDERS = ["f0", "f1"];
 const SESSIONS = ["s0", "s1", "s2"];
-const COMMAND_TYPES = ["list-subfolders", "start-session", "stop-session", "interrupt-session", "hand-off-session", "send-waiting-now", "save-loop", "stop-loop", "send-to-session", "ask-for-output", "answer-output"] as const;
+const COMMAND_TYPES = ["list-subfolders", "start-session", "stop-session", "rename-session", "interrupt-session", "hand-off-session", "send-waiting-now", "save-loop", "stop-loop", "send-to-session", "ask-for-output", "answer-output"] as const;
 
 const placeOf = (folderName: string) => ({ folderName, folderPath: `/x/${folderName}`, subfolderPath: ["web"] });
 // The commands that reached a machine, so the rule can't pass because none did.
@@ -85,8 +85,8 @@ const runScenario = async (owners: number[], actions: Action[]) => {
     pairedAtMs: 0,
   }));
   const ownerOf = new Map(records.map((record) => [record.machineId, record.ownerPersonId]));
-  const machinesTable = { listMachines: async () => records } as unknown as MachinesTable;
-  const connections = createConnections(machinesTable, quietLog, RELAY_COALESCE_MS);
+  const machinesTable = { listOwnMachines: async (personId: string) => records.filter((record) => record.ownerPersonId === personId) } as unknown as MachinesTable;
+  const connections = createConnections(machinesTable, stillSignedIn, quietLog, RELAY_COALESCE_MS);
   const handlers = connections.websocketHandlers as unknown as Record<string, (...args: unknown[]) => void>;
 
   const fakeSocket = (data: SocketData): FakeSocket => {
@@ -131,7 +131,7 @@ const runScenario = async (owners: number[], actions: Action[]) => {
       machineSockets.get(machineIdOf(step.machine))?.close();
     } else if (step.kind === "open-page") {
       const personId = PEOPLE[step.person] ?? "p0";
-      const page = fakeSocket({ role: "page", personId, displayName: personId, expiresAtMs: Date.now() + 3_600_000, checkedAtMs: Date.now() });
+      const page = fakeSocket({ role: "page", signInId: "github-id:0", signOutCount: 0, personId, displayName: personId, expiresAtMs: Date.now() + 3_600_000, checkedAtMs: Date.now() });
       pages.push(page);
       handlers.open?.(page);
     } else if (step.kind === "sign-out") {
@@ -153,10 +153,10 @@ const runScenario = async (owners: number[], actions: Action[]) => {
 
       if (step.kind === "report" && liveMachine && machineId) {
         sendRaw(liveMachine, { type: "folders", folders: step.folders.map((folderName) => ({ folderName, path: `/x/${folderName}` })) });
-        sendRaw(liveMachine, { type: "sessions", sessions: step.sessions.map((sessionName) => ({ sessionName, folderName: "f0", path: "/work", state: "idle" })) });
+        sendRaw(liveMachine, { type: "sessions", sessions: step.sessions.map((sessionId) => ({ sessionId, name: sessionId, folderName: "f0", path: "/work", state: "idle" })) });
         reported.set(machineId, { folders: step.folders, sessions: step.sessions });
       } else if (step.kind === "entries" && liveMachine) {
-        sendRaw(liveMachine, { type: "session-entries", sessionName: step.session, entries: [{ kind: "text", position: 0, entryId: "e1", text: "secret" }] });
+        sendRaw(liveMachine, { type: "session-entries", sessionId: step.session, entries: [{ kind: "text", position: 0, entryId: "e1", text: "secret" }] });
       } else if (step.kind === "machine-error" && liveMachine) {
         sendRaw(liveMachine, { type: "error", message: "something" });
       } else if (step.kind === "pong" && liveMachine) {
@@ -175,15 +175,16 @@ const runScenario = async (owners: number[], actions: Action[]) => {
             const byType = {
               "list-subfolders": { ...base, place: placeOf(step.folder), requestId: "r1" },
               "start-session": { ...base, place: placeOf(step.folder), requestId: "r1" },
-              "stop-session": { ...base, sessionName: step.session },
-              "interrupt-session": { ...base, sessionName: step.session },
-              "hand-off-session": { ...base, sessionName: step.session },
-              "send-waiting-now": { ...base, sessionName: step.session, messageId: "w1" },
-              "save-loop": { ...base, sessionName: step.session, change: { action: "start", message: { text: "check the build" }, schedule: "0 * * * *", limit: { runs: 24 } } },
-              "stop-loop": { ...base, sessionName: step.session },
-              "send-to-session": { ...base, sessionName: step.session, text: "hello" },
-              "ask-for-output": { ...base, sessionName: step.session, kind: "summary" },
-              "answer-output": { ...base, sessionName: step.session, outputId: "o1", choice: 0 },
+              "stop-session": { ...base, sessionId: step.session },
+              "rename-session": { ...base, sessionId: step.session, name: "New name" },
+              "interrupt-session": { ...base, sessionId: step.session },
+              "hand-off-session": { ...base, sessionId: step.session },
+              "send-waiting-now": { ...base, sessionId: step.session, messageId: "w1" },
+              "save-loop": { ...base, sessionId: step.session, change: { action: "start", message: { text: "check the build" }, schedule: "0 * * * *", limit: { runs: 24 } } },
+              "stop-loop": { ...base, sessionId: step.session },
+              "send-to-session": { ...base, sessionId: step.session, text: "hello" },
+              "ask-for-output": { ...base, sessionId: step.session, kind: "summary" },
+              "answer-output": { ...base, sessionId: step.session, outputId: "o1", choice: 0 },
             };
             sendRaw(page, byType[step.type]);
           }
@@ -208,7 +209,7 @@ const runScenario = async (owners: number[], actions: Action[]) => {
         const report = reported.get(socket.data.machineId);
         forwarded.add(message.type);
         if (message.type === "start-session" || message.type === "list-subfolders") expect(report?.folders).toContain(message.place.folderName);
-        else expect(report?.sessions).toContain(message.sessionName);
+        else expect(report?.sessions).toContain(message.sessionId);
       }
     }
   }

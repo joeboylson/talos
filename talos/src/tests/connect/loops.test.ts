@@ -7,7 +7,7 @@ import type { MachineToServer, SessionSummary } from "talos-shared";
 // Real talos (runConnect, in its own process) between a stand-in session
 // runner and a stand-in server that plays the page's loop commands.
 const home = mkdtempSync(join(tmpdir(), "talos-connect-loops-"));
-const web = { sessionName: "web", folderName: "proj", path: "/work", state: "idle", asks: {}, openOutputs: [] };
+const web = { sessionId: "web", name: "web", folderName: "proj", path: "/work", state: "idle", asks: {}, openOutputs: [] };
 const runner = Bun.serve({
   unix: join(home, "runner.sock"),
   fetch(request) {
@@ -71,16 +71,16 @@ test(
     const change = { action: "start", message: { text: "check the build" }, schedule: "0 * * * *", limit: { runs: 3 } };
     const loopFile = join(home, "loops", "web.json");
 
-    send({ type: "save-loop", sessionName: "web", change: { ...change, schedule: "hourly" }, requestId: "bad-schedule" });
+    send({ type: "save-loop", sessionId: "web", change: { ...change, schedule: "hourly" }, requestId: "bad-schedule" });
     await waitFor("the refusal", () => errorFor("bad-schedule") !== undefined);
     expect(errorFor("bad-schedule")).toMatchObject({ message: expect.stringContaining("isn't a cron schedule") });
     expect(existsSync(loopFile)).toBe(false);
 
-    send({ type: "save-loop", sessionName: "gone", change, requestId: "no-session" });
+    send({ type: "save-loop", sessionId: "gone", change, requestId: "no-session" });
     await waitFor("the refusal", () => errorFor("no-session") !== undefined);
     expect(existsSync(join(home, "loops", "gone.json"))).toBe(false);
 
-    send({ type: "save-loop", sessionName: "web", change });
+    send({ type: "save-loop", sessionId: "web", change });
     await waitFor("the new loop", () => latestWeb()?.loop !== undefined);
     expect(latestWeb()?.loop).toMatchObject({ message: { text: "check the build" }, limit: { runs: 3 }, sentRuns: 0, hasEnded: false, nextRunMs: expect.any(Number) });
 
@@ -88,7 +88,7 @@ test(
     writeFileSync(loopFile, JSON.stringify({ ...JSON.parse(readFileSync(loopFile, "utf8")), schedule: "*/5 * * * *" }));
     await waitFor("the change made elsewhere", () => latestWeb()?.loop?.schedule === "*/5 * * * *");
 
-    send({ type: "stop-loop", sessionName: "web" });
+    send({ type: "stop-loop", sessionId: "web" });
     await waitFor("the loop to go", () => latestWeb()?.loop === undefined);
     expect(existsSync(loopFile)).toBe(false);
   },

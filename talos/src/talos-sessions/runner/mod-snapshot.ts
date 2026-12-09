@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-export type ModFile = { path: string; content: Uint8Array };
+type ModFile = { path: string; content: Uint8Array };
 
 // What isn't the mod itself: its tests, and the types Claude Code writes into
 // a mod folder it loads for editing.
@@ -18,7 +18,7 @@ const MANIFEST_PATH = ".claude-plugin/plugin.json";
 
 // The manifest with its engines range set to the one Claude Code version talos
 // runs: outside it, Claude Code leaves the whole mod off.
-export const withEngines = (manifestText: string, version: string): string =>
+const withEngines = (manifestText: string, version: string): string =>
   `${JSON.stringify({ ...JSON.parse(manifestText), engines: { "claude-code": version } }, null, 2)}\n`;
 
 export const prepareModFiles = (files: readonly ModFile[], version: string): ModFile[] =>

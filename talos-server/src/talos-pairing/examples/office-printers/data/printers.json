@@ -1,0 +1,9 @@
+[
+  { "name": "Reception laser", "network": "floor-1" },
+  { "name": "Finance colour", "network": "floor-2" },
+  { "name": "Finance mono", "network": "floor-2" },
+  { "name": "Finance label maker", "network": "floor-2" },
+  { "name": "Design plotter", "network": "floor-3" },
+  { "name": "Design proofs", "network": "floor-3" },
+  { "name": "Mail room", "network": "basement" }
+]

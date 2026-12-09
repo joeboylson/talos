@@ -42,7 +42,7 @@ type SubfoldersAnswer = { names: string[]; hasMore: boolean } | { problem: Listi
 // Never kept or sent again after a reconnect, so folder names are never stored.
 export type PlaceAnswer =
   | ({ type: "subfolders" } & SubfoldersAnswer & Answered)
-  | ({ type: "session-started"; sessionName: string } & Answered)
+  | ({ type: "session-started"; sessionId: string } & Answered)
   | ({ type: "start-failed"; problem: StartProblem } & Answered);
 
 // read-image: an image a session showed, from the copy its machine keeps. Its
@@ -54,21 +54,22 @@ export type ServerToMachine =
   | { type: "machine-name"; machineName: string }
   | { type: "rename-folder"; folderName: string; newFolderName: string }
   | ({ type: "list-subfolders" } & SubfoldersQuery & Answered)
-  | ({ type: "start-session"; place: FolderPlace; sessionName: string } & Answered)
-  | ({ type: "read-image"; sessionName: string; imageId: string } & Answered)
-  | ({ type: "send-to-session"; sessionName: string; text: string; images: SentImage[] } & Request)
-  | ({ type: "ask-for-output"; sessionName: string; kind: string } & Request)
-  | ({ type: "answer-output"; sessionName: string; outputId: string; choice: number } & Request)
-  | ({ type: "answer-permission"; sessionName: string; toolUseId: string; isAllowed: boolean } & Request)
-  | ({ type: "answer-questions"; sessionName: string; toolUseId: string; answers: QuestionAnswer[] } & Request)
-  | ({ type: "set-reply-level"; sessionName: string; level: number } & Request)
-  | ({ type: "interrupt-session"; sessionName: string } & Request)
-  | ({ type: "send-waiting-now"; sessionName: string; messageId: string } & Request)
-  | ({ type: "hand-off-session"; sessionName: string } & Request)
+  | ({ type: "start-session"; place: FolderPlace; sessionId: string; name: string } & Answered)
+  | ({ type: "read-image"; sessionId: string; imageId: string } & Answered)
+  | ({ type: "send-to-session"; sessionId: string; text: string; images: SentImage[] } & Request)
+  | ({ type: "ask-for-output"; sessionId: string; kind: string } & Request)
+  | ({ type: "answer-output"; sessionId: string; outputId: string; choice: number } & Request)
+  | ({ type: "answer-permission"; sessionId: string; toolUseId: string; isAllowed: boolean } & Request)
+  | ({ type: "answer-questions"; sessionId: string; toolUseId: string; answers: QuestionAnswer[] } & Request)
+  | ({ type: "set-reply-level"; sessionId: string; level: number } & Request)
+  | ({ type: "interrupt-session"; sessionId: string } & Request)
+  | ({ type: "send-waiting-now"; sessionId: string; messageId: string } & Request)
+  | ({ type: "hand-off-session"; sessionId: string } & Request)
   | ({ type: "set-handoff-settings"; settings: HandoffSettings } & Request)
-  | ({ type: "save-loop"; sessionName: string; change: LoopChange } & Request)
-  | ({ type: "stop-loop"; sessionName: string } & Request)
-  | ({ type: "stop-session"; sessionName: string } & Request);
+  | ({ type: "save-loop"; sessionId: string; change: LoopChange } & Request)
+  | ({ type: "stop-loop"; sessionId: string } & Request)
+  | ({ type: "stop-session"; sessionId: string } & Request)
+  | ({ type: "rename-session"; sessionId: string; name: string } & Request);
 
 // error: something the owner asked for didn't happen, like an answer to a
 // question that has closed. The server shows it on the owner's pages.
@@ -77,12 +78,12 @@ export type ServerToMachine =
 export type MachineToServer =
   | { type: "pong"; id: string }
   | ({ type: "error"; message: string } & Request)
-  | ({ type: "message-returned"; sessionName: string; text: string } & Request)
+  | ({ type: "message-returned"; sessionId: string; text: string } & Request)
   | PlaceAnswer
   | ImageAnswer
   | { type: "folders"; folders: Folder[]; recentFolders: RecentFolder[] }
   | { type: "sessions"; sessions: SessionSummary[] }
-  | { type: "session-entries"; sessionName: string; entries: SessionEntry[] };
+  | { type: "session-entries"; sessionId: string; entries: SessionEntry[] };
 
 export type CurrentUserResponse = { displayName: string; isAdmin: boolean };
 export type Settings = { allowNewPeople: boolean };
@@ -108,29 +109,30 @@ export type MachineSummary = {
 export type PageToServer =
   | { type: "ping"; machineId?: string }
   | ({ type: "list-subfolders"; machineId: string } & SubfoldersQuery & Answered)
-  | ({ type: "start-session"; machineId: string; place: FolderPlace; sessionName?: string } & Answered)
-  | ({ type: "read-image"; machineId: string; sessionName: string; imageId: string } & Answered)
-  | ({ type: "send-to-session"; machineId: string; sessionName: string; text: string; images?: SentImage[] } & Request)
-  | ({ type: "ask-for-output"; machineId: string; sessionName: string; kind: string } & Request)
-  | ({ type: "answer-output"; machineId: string; sessionName: string; outputId: string; choice: number } & Request)
-  | ({ type: "answer-permission"; machineId: string; sessionName: string; toolUseId: string; isAllowed: boolean } & Request)
-  | ({ type: "answer-questions"; machineId: string; sessionName: string; toolUseId: string; answers: QuestionAnswer[] } & Request)
-  | ({ type: "set-reply-level"; machineId: string; sessionName: string; level: number } & Request)
-  | ({ type: "interrupt-session"; machineId: string; sessionName: string } & Request)
-  | ({ type: "send-waiting-now"; machineId: string; sessionName: string; messageId: string } & Request)
-  | ({ type: "hand-off-session"; machineId: string; sessionName: string } & Request)
+  | ({ type: "start-session"; machineId: string; place: FolderPlace; name?: string } & Answered)
+  | ({ type: "read-image"; machineId: string; sessionId: string; imageId: string } & Answered)
+  | ({ type: "send-to-session"; machineId: string; sessionId: string; text: string; images?: SentImage[] } & Request)
+  | ({ type: "ask-for-output"; machineId: string; sessionId: string; kind: string } & Request)
+  | ({ type: "answer-output"; machineId: string; sessionId: string; outputId: string; choice: number } & Request)
+  | ({ type: "answer-permission"; machineId: string; sessionId: string; toolUseId: string; isAllowed: boolean } & Request)
+  | ({ type: "answer-questions"; machineId: string; sessionId: string; toolUseId: string; answers: QuestionAnswer[] } & Request)
+  | ({ type: "set-reply-level"; machineId: string; sessionId: string; level: number } & Request)
+  | ({ type: "interrupt-session"; machineId: string; sessionId: string } & Request)
+  | ({ type: "send-waiting-now"; machineId: string; sessionId: string; messageId: string } & Request)
+  | ({ type: "hand-off-session"; machineId: string; sessionId: string } & Request)
   | ({ type: "set-handoff-settings"; machineId: string; settings: HandoffSettings } & Request)
-  | ({ type: "save-loop"; machineId: string; sessionName: string; change: LoopChange } & Request)
-  | ({ type: "stop-loop"; machineId: string; sessionName: string } & Request)
-  | ({ type: "stop-session"; machineId: string; sessionName: string } & Request);
+  | ({ type: "save-loop"; machineId: string; sessionId: string; change: LoopChange } & Request)
+  | ({ type: "stop-loop"; machineId: string; sessionId: string } & Request)
+  | ({ type: "stop-session"; machineId: string; sessionId: string } & Request)
+  | ({ type: "rename-session"; machineId: string; sessionId: string; name: string } & Request);
 
 export type ServerToPage =
   | PlaceAnswer
   | ImageAnswer
   | { type: "machines"; machines: MachineSummary[] }
   | { type: "pong"; machineId: string; machineName: string; roundTripMs: number }
-  | { type: "session-entries"; machineId: string; sessionName: string; entries: SessionEntry[] }
-  | ({ type: "message-returned"; machineId: string; sessionName: string; text: string } & Request)
+  | { type: "session-entries"; machineId: string; sessionId: string; entries: SessionEntry[] }
+  | ({ type: "message-returned"; machineId: string; sessionId: string; text: string } & Request)
   | ({ type: "error"; message: string } & Request);
 
 export type Message = ServerToMachine | MachineToServer | PageToServer | ServerToPage;

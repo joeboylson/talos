@@ -3,12 +3,12 @@ import type { Logger } from "talos-shared";
 import type { ServerConfig } from "../../config";
 import { COOKIE_NAMES } from "../../constants";
 import type { SocketData } from "../../connections";
-import { createSessionToken } from "../../session";
 import type { SignInRecord, SignInsTable } from "../../sign-ins-table";
-import { cookieName } from "../../utils/cookies";
+import { cookieName, createSessionToken } from "../../talos-sign-in";
 
 export const quietLog: Logger = { event: () => {}, detail: () => {}, warn: () => {} };
 
+export const TEST_ADDRESS = "203.0.113.7";
 export const TEST_ORIGIN = "https://talos.test";
 export const OTHER_ORIGIN = "https://evil.test";
 export const ADMIN_GITHUB_ID = 1;
@@ -22,7 +22,6 @@ export const testConfig = {
 } as ServerConfig;
 
 const SESSION_LIFETIME_FOR_TESTS_MS = 3_600_000;
-const ISSUED_BEFORE_NOW_MS = 1000;
 
 export const personIdOf = (githubId: number) => `person-${githubId}`;
 export const signInOf = (githubId: number): SignInRecord => ({
@@ -43,16 +42,20 @@ export const fakeSignInsTable = (githubIds: number[], signOutCounts: Map<string,
       const signOutCount = signOutCounts.get(signInId);
       return { ...signInOf(githubId), ...(signOutCount === undefined ? {} : { signOutCount }) };
     },
-    saveSignIn: async () => {},
+    saveSignIn: async () => true,
     endSessions: async (signInId: string) => void endedSignIns.push(signInId),
   } as unknown as SignInsTable;
   return { table, endedSignIns };
 };
 
+// A sign-in that's never signed out, for pages that don't test signing out.
+const STILL_SIGNED_IN = signInOf(0);
+export const stillSignedIn = async () => STILL_SIGNED_IN;
+
 // signOutCount: the sign-in's count when the cookie was made.
 export const sessionCookieFor = (githubId: number, signOutCount = 0) => {
   const { signInId, personId, displayName } = signInOf(githubId);
-  const times = { issuedAtMs: Date.now() - ISSUED_BEFORE_NOW_MS, expiresAtMs: Date.now() + SESSION_LIFETIME_FOR_TESTS_MS, signOutCount };
+  const times = { expiresAtMs: Date.now() + SESSION_LIFETIME_FOR_TESTS_MS, signOutCount };
   return `${cookieName(COOKIE_NAMES.session, true)}=${createSessionToken({ signInId, personId, displayName }, times, testConfig.sessionSecret)}`;
 };
 
@@ -68,20 +71,24 @@ export const testRequest = ({ method = "GET", path = "/x", githubId = null, orig
 };
 
 // A socket that records what the server sends it, whether it was pinged and how it closed.
+// isDropping: it answers sends as Bun does when it drops them (0), as a socket
+// backed up past its limit would.
 export const fakeSocket = (data: SocketData) => {
-  const record = { sent: [] as string[], pinged: false, closedWith: null as number | null };
+  const record = { sent: [] as string[], pinged: false, closedWith: null as number | null, isDropping: false };
   return {
     data,
     record,
-    send: (text: string) => void record.sent.push(text),
+    send: (text: string) => (record.isDropping ? 0 : (record.sent.push(text), 1)),
     ping: () => void (record.pinged = true),
     close: (code: number) => void (record.closedWith = code),
   };
 };
 
-export const pageData = (personId: string, expiresAtMs = Date.now() + SESSION_LIFETIME_FOR_TESTS_MS): SocketData => ({
+export const pageData = (personId: string, expiresAtMs = Date.now() + SESSION_LIFETIME_FOR_TESTS_MS): Extract<SocketData, { role: "page" }> => ({
   role: "page",
   personId,
+  signInId: STILL_SIGNED_IN.signInId,
+  signOutCount: 0,
   displayName: personId,
   expiresAtMs,
   checkedAtMs: Date.now(),

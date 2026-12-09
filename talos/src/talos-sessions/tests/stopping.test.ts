@@ -142,7 +142,7 @@ test(
       await Promise.all([calls.ensureRunning(), other.ensureRunning()]);
       const work = folderIn(home, "work");
       expect(await other.start("one", "work", work)).toEqual({ ok: true });
-      expect((await calls.sessions()).map(({ sessionName }) => sessionName)).toEqual(["one"]);
+      expect((await calls.sessions()).map(({ sessionId }) => sessionId)).toEqual(["one"]);
       // The other one may still be on its way out.
       const runners = () => Bun.spawnSync(["pgrep", "-f", `fake-runner.ts ${home}`]).stdout.toString().trim().split("\n");
       await waitUntil(() => runners().length === 1, "one runner to be left");
@@ -284,7 +284,7 @@ test(
     }
     expect(await calls.start("mute", "mute", folderIn(home, "mute"))).toEqual({ ok: true });
     expect(await calls.send("mute", "sent while starting")).toEqual({ ok: true });
-    const stateOf = async () => (await calls.sessions()).find(({ sessionName }) => sessionName === "mute");
+    const stateOf = async () => (await calls.sessions()).find(({ sessionId }) => sessionId === "mute");
     await waitUntil(async () => (await stateOf())?.state === "needs-you", "the session to need the person");
     expect((await stateOf())?.isTurnOver).toBe(false);
     // What's sent waits: nothing goes in before Claude Code says it's ready.
@@ -329,10 +329,41 @@ test(
     const late = folderIn(home, "late");
     expect(await calls.start("late", "late", late)).toEqual({ ok: true });
     expect(await calls.send("late", "sent while starting")).toEqual({ ok: true });
-    const stateOf = async () => (await calls.sessions()).find(({ sessionName }) => sessionName === "late")?.state;
+    const stateOf = async () => (await calls.sessions()).find(({ sessionId }) => sessionId === "late")?.state;
     await waitUntil(async () => (await stateOf()) === "needs-you", "the session to look stuck");
     await waitUntil(() => readFileSync(join(late, "transcript.jsonl"), "utf8").includes("sent while starting"), "the message to go in", 10_000);
     await waitUntil(async () => (await stateOf()) === "idle", "the session to be ready", 10_000);
+    await calls.stopRunner();
+  },
+  30_000,
+);
+
+test(
+  "a session that hasn't started has no turn to stop: an interrupt is refused, and sending one now only puts it first",
+  async () => {
+    const { home, calls } = newHome();
+    process.env.FAKE_START_WAIT_MS = "500";
+    try {
+      await calls.ensureRunning();
+    } finally {
+      delete process.env.FAKE_START_WAIT_MS;
+    }
+    const late = folderIn(home, "late-stopped");
+    expect(await calls.start("late-stopped", "late-stopped", late)).toEqual({ ok: true });
+    expect(await calls.interrupt("late-stopped")).toMatchObject({ ok: false, code: "not-running" });
+    expect(await calls.send("late-stopped", "first")).toEqual({ ok: true });
+    expect(await calls.send("late-stopped", "second")).toEqual({ ok: true });
+    const summaryOf = async () => (await calls.sessions()).find(({ sessionId }) => sessionId === "late-stopped");
+    // Shown as stuck: it needs the person, but still has no turn.
+    await waitUntil(async () => (await summaryOf())?.state === "needs-you", "the session to look stuck");
+    expect(await calls.interrupt("late-stopped")).toMatchObject({ ok: false, code: "not-running" });
+    const second = (await summaryOf())?.waitingMessages?.[1];
+    expect(second?.text).toBe("second");
+    expect(await calls.sendNow("late-stopped", second!.id)).toEqual({ ok: true });
+    const submits = () => (existsSync(join(late, "submits.log")) ? readFileSync(join(late, "submits.log"), "utf8").trim().split("\n") : []);
+    await waitUntil(() => submits().length === 2, "both to go in", 15_000);
+    expect(submits()).toEqual(["second behind 0", "first behind 0"]);
+    expect(readFileSync(join(late, "input.jsonl"), "utf8")).not.toContain('"subtype":"interrupt"');
     await calls.stopRunner();
   },
   30_000,

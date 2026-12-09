@@ -12,20 +12,20 @@ import type { PermissionAskShown, QuestionAnswer, RunnerEvent, SessionEntry, Ses
 
 type AttachedSessions = Pick<SessionsConnection, "follow" | "send" | "sendNow" | "answer" | "answerPermission" | "answerQuestions" | "interrupt">;
 
-export const leftRunning = (sessionName: string): string => `left ${sessionName} running`;
+export const leftRunning = (name: string): string => `left ${name} running`;
 
 // The app keeps these between visits to a session: what's typed but not sent,
 // and the ids of messages sent, so one given back later isn't lost. signal
 // leaves the session, as going to another page does.
 export type AppPlace = AttachPlace & { signal: AbortSignal; drafts: Drafts; sentIds: Set<string> };
-type AttachOptions = { isColored: boolean; openMenu: (sessionName: string) => Promise<string | null>; place?: AppPlace };
+type AttachOptions = { isColored: boolean; openMenu: (sessionId: string) => Promise<string | null>; place?: AppPlace };
 
 // Runs until the person leaves or the session ends, and says which. Passed
 // its renderer, so a test can read the screen and press keys.
 export const runAttach = async (
   renderer: CliRenderer,
   sessions: AttachedSessions,
-  sessionName: string,
+  sessionId: string,
   { isColored, openMenu, place }: AttachOptions,
 ): Promise<string> => {
   let session: SessionSummary | null = null;
@@ -45,7 +45,7 @@ export const runAttach = async (
   const ended = new Promise<string>((resolve) => {
     leave = resolve;
   });
-  const leaveRunning = () => leave(leftRunning(sessionName));
+  const leaveRunning = () => leave(leftRunning(session?.name ?? sessionId));
   // A signal, like the SSH connection closing, ends the screen by itself.
   renderer.once("destroy", leaveRunning);
   place?.signal.addEventListener("abort", leaveRunning, { once: true });
@@ -68,13 +68,13 @@ export const runAttach = async (
     setSent([...sent, { requestId, text }]);
     place?.sentIds.add(requestId);
     screen.scrollToEnd();
-    const result = await sessions.send(sessionName, text, [], requestId).catch((error: unknown) => ({ ok: false as const, reason: String(error) }));
+    const result = await sessions.send(sessionId, text, [], requestId).catch((error: unknown) => ({ ok: false as const, reason: String(error) }));
     // Left before it failed, so there's no bubble to show it in.
-    if (!result.ok && hasEnded) place?.drafts.giveBack(sessionName, text);
+    if (!result.ok && hasEnded) place?.drafts.giveBack(sessionId, text);
     if (!result.ok) setSent(sent.map((message) => (message.requestId === requestId ? { ...message, problem: result.reason } : message)));
   };
   const sendNow = async (id: string) => {
-    const result = await sessions.sendNow(sessionName, id);
+    const result = await sessions.sendNow(sessionId, id);
     if (!result.ok) problem(result.reason);
   };
   const answeredOf = (id: string | undefined) => (id === answering.id ? answering.answers : []);
@@ -84,7 +84,7 @@ export const runAttach = async (
     showState();
     const questions = session?.permissionAsks?.find((ask) => ask.id === id)?.questions ?? [];
     if (answers.length < questions.length) return;
-    const result = await sessions.answerQuestions(sessionName, id, answers).catch((error: unknown) => ({ ok: false as const, reason: String(error) }));
+    const result = await sessions.answerQuestions(sessionId, id, answers).catch((error: unknown) => ({ ok: false as const, reason: String(error) }));
     if (result.ok) return;
     problem(result.reason);
     // Asked again from the first, since none of them got there.
@@ -97,8 +97,8 @@ export const runAttach = async (
     if (action.do === "answer-question") return answerQuestion(action.id, action.answer);
     const result =
       action.do === "answer"
-        ? await sessions.answer(sessionName, action.outputId, action.choice)
-        : await sessions.answerPermission(sessionName, action.id, action.isAllowed);
+        ? await sessions.answer(sessionId, action.outputId, action.choice)
+        : await sessions.answerPermission(sessionId, action.id, action.isAllowed);
     if (!result.ok) problem(result.reason);
   };
 
@@ -108,7 +108,7 @@ export const runAttach = async (
     if (isMenuOpen) return;
     isMenuOpen = true;
     if (!place) await renderer.suspend();
-    const said = await openMenu(sessionName).catch((error: unknown) => String(error));
+    const said = await openMenu(sessionId).catch((error: unknown) => String(error));
     isMenuOpen = false;
     if (renderer.isDestroyed || hasEnded) return;
     if (!place) await renderer.resume();
@@ -119,7 +119,7 @@ export const runAttach = async (
   // Stops the running turn; false if none is running.
   const halt = () => {
     if (!session || !isTurnRunning(session)) return false;
-    void sessions.interrupt(sessionName).catch((error: unknown) => problem(String(error)));
+    void sessions.interrupt(sessionId).catch((error: unknown) => problem(String(error)));
     return true;
   };
 
@@ -141,7 +141,7 @@ export const runAttach = async (
     isColored,
     place,
   );
-  place?.drafts.open(sessionName, screen.giveBack);
+  place?.drafts.open(sessionId, screen.giveBack);
 
   // Drawn again only for another call, so it stays put while it's read.
   let shownCall: Pick<PermissionAskShown, "id" | "details"> | null = null;
@@ -194,12 +194,13 @@ export const runAttach = async (
   };
   const onEvent = (event: RunnerEvent) => {
     if (renderer.isDestroyed || hasEnded) return;
-    if (event.type === "session-entries" && event.sessionName === sessionName) showEntries(event.entries);
-    if (event.type === "notice" && event.sessionName === sessionName) note(event.message);
-    if (event.type === "message-returned" && event.sessionName === sessionName) takeBack(event.text, event.requestId);
+    if (event.type === "session-entries" && event.sessionId === sessionId) showEntries(event.entries);
+    if (event.type === "notice" && event.sessionId === sessionId) note(event.message);
+    if (event.type === "message-returned" && event.sessionId === sessionId) takeBack(event.text, event.requestId);
     if (event.type !== "sessions") return;
-    session = event.sessions.find((one) => one.sessionName === sessionName) ?? null;
-    if (!session) return leave(`${sessionName} ended`);
+    const shownName = session?.name ?? sessionId;
+    session = event.sessions.find((one) => one.sessionId === sessionId) ?? null;
+    if (!session) return leave(`${shownName} ended`);
     const status = reportedStatus(session);
     if (status && status !== shownStatus) note((shownStatus = status));
     showState();
@@ -222,16 +223,16 @@ export const runAttach = async (
   following.stop();
   renderer.off("destroy", leaveRunning);
   if (place && !renderer.isDestroyed) {
-    place.drafts.close(sessionName, screen.input.plainText);
+    place.drafts.close(sessionId, screen.input.plainText);
     screen.close();
   }
   return why;
 };
 
-export const attachToSession = async (sessions: SessionsConnection, sessionName: string): Promise<void> => {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) throw cliError("attach needs a terminal", `talos sessions ${sessionName} send "<text>"`, 2);
+export const attachToSession = async (sessions: SessionsConnection, sessionId: string): Promise<void> => {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw cliError("attach needs a terminal", `talos sessions ${sessionId} send "<text>"`, 2);
   const renderer = await createCliRenderer({ exitOnCtrlC: false, openConsoleOnError: false });
-  const why = await runAttach(renderer, sessions, sessionName, { isColored: !process.env.NO_COLOR, openMenu: (name) => openPalette(sessions, name) }).finally(async () => {
+  const why = await runAttach(renderer, sessions, sessionId, { isColored: !process.env.NO_COLOR, openMenu: (name) => openPalette(sessions, name) }).finally(async () => {
     renderer.destroy();
     await renderer.closed;
   });

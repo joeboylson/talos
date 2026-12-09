@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { SIGN_IN_CLOSED, SIGN_IN_RESULT_PARAM } from "talos-shared";
 import { createAuthRoutes } from "../../auth-routes";
-import { COOKIE_NAMES, GITHUB_URLS } from "../../constants";
+import { COOKIE_NAMES } from "../../constants";
 import { createRequestChecks } from "../../request-checks";
 import type { SettingsTable } from "../../settings-table";
-import { cookieName } from "../../utils/cookies";
+import { GITHUB_URLS, cookieName } from "../../talos-sign-in";
 import { ADMIN_GITHUB_ID, OTHER_ORIGIN, TEST_ORIGIN, fakeSignInsTable, personIdOf, signInOf, quietLog, testConfig, testRequest } from "../helpers/fakes";
 
 const RETURNING = 2;
@@ -24,8 +24,8 @@ afterEach(() => {
   (globalThis.fetch as unknown as { mockRestore?: () => void }).mockRestore?.();
 });
 
-const setUp = (allowNewPeople = false) => {
-  const signIns = fakeSignInsTable([ADMIN_GITHUB_ID, RETURNING]);
+const setUp = (allowNewPeople = false, knownGithubIds = [ADMIN_GITHUB_ID, RETURNING]) => {
+  const signIns = fakeSignInsTable(knownGithubIds);
   const settingsTable = { readSettings: async () => ({ allowNewPeople }) } as unknown as SettingsTable;
   const signedOut: string[] = [];
   const checks = createRequestChecks(testConfig, signIns.table);
@@ -51,6 +51,18 @@ describe("sign-in callback", () => {
     const response = await setUp(false).routes.signInCallback(callback("ours", "ours"));
     expect(response.headers.get("location")).toContain(`${SIGN_IN_RESULT_PARAM}=${SIGN_IN_CLOSED}`);
     expect(setCookies(response)).not.toContain(`${SESSION_COOKIE}=`);
+  });
+
+  test("a new person gets a session while new people are switched on", async () => {
+    fakeGithubAs(NEWCOMER);
+    const response = await setUp(true).routes.signInCallback(callback("ours", "ours"));
+    expect(setCookies(response)).toContain(`${SESSION_COOKIE}=`);
+  });
+
+  test("the admin gets in on a fresh server with new people switched off", async () => {
+    fakeGithubAs(ADMIN_GITHUB_ID);
+    const response = await setUp(false, []).routes.signInCallback(callback("ours", "ours"));
+    expect(setCookies(response)).toContain(`${SESSION_COOKIE}=`);
   });
 
   test("someone who's been here before gets a session", async () => {

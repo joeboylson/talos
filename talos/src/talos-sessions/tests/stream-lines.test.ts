@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { interruptLine, permissionAnswerLine, readStreamLine, userMessageLine, type StreamEvent } from "../stream/stream-lines";
-import { numberItems, readTranscriptLine, resolveTranscriptItems, type TranscriptItem } from "../transcript/transcript-lines";
+import { numberItems, readTranscriptValue, resolveTranscriptItems, type TranscriptItem } from "../transcript/transcript-lines";
 
 // Recorded from the pinned Claude Code run headless with the stand-in model
 // (ref/mod-test-results.md, "Headless probe"), paths replaced: its output
@@ -19,7 +19,7 @@ describe("the stream gives the conversation the saved file does", () => {
   test("every entry matches, but the slash commands talos sent, which the stream doesn't echo", () => {
     const withoutPlace = (entries: ReturnType<typeof entriesOf>) => entries.map(({ position: _position, ...entry }) => entry);
     const fromStream = withoutPlace(entriesOf(conversationItems));
-    const fromFile = withoutPlace(entriesOf(SAVED.flatMap(readTranscriptLine))).filter((entry) => !(entry.kind === "prompt" && entry.text.startsWith("/")));
+    const fromFile = withoutPlace(entriesOf(SAVED.flatMap((line) => readTranscriptValue(JSON.parse(line))))).filter((entry) => !(entry.kind === "prompt" && entry.text.startsWith("/")));
     // The stream's last entry, /fork's answer, went to a file the probe didn't keep.
     expect(fromStream.slice(0, -1)).toEqual(fromFile);
   });
@@ -35,9 +35,8 @@ describe("reading the stream", () => {
     const asks = streamEvents.filter((event) => event.type === "permission-ask");
     expect(asks).toEqual([{ type: "permission-ask", requestId: expect.any(String), toolUseId: expect.stringMatching(/^toolu_/), tool: "Bash", input: { command: "touch made-by-probe", description: "make a file" } }]);
   });
-  test("the start says the session's id, and /clear the new conversation's", () => {
-    expect(streamEvents[1]).toEqual({ type: "init", sessionId: expect.any(String) });
-    expect(streamEvents.filter((event) => event.type === "reset")).toEqual([{ type: "reset", conversationId: expect.any(String) }]);
+  test("/clear says the conversation was reset", () => {
+    expect(streamEvents.filter((event) => event.type === "reset")).toEqual([{ type: "reset" }]);
   });
   test.each([
     ["a sub-agent's line", JSON.stringify({ type: "assistant", uuid: "u", parent_tool_use_id: "toolu_x", message: { content: [{ type: "text", text: "hi" }] } })],

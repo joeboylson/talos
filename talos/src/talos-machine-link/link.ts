@@ -151,6 +151,9 @@ export const connectToHub = (options: LinkOptions) => {
       clearTimeout(silenceTimer);
       silenceTimer = setTimeout(() => {
         connection.gaveUpOnSilence = true;
+        // Not open from here: the close can take up to closeWaitMs, and a
+        // closing socket drops what's sent on it.
+        connection.isOpen = false;
         socket.close();
         // A close on a dead network may never finish, so it's taken as done.
         setTimeout(() => closed(0, ""), limits.closeWaitMs);

@@ -35,7 +35,7 @@ export const BACKSPACE = "\x7f";
 // The one session an example runs, by name.
 export const SESSION_NAME = "example";
 export const exampleSession = (sessions: readonly SessionSummary[]): SessionSummary | undefined =>
-  sessions.find(({ sessionName }) => sessionName === SESSION_NAME);
+  sessions.find(({ sessionId }) => sessionId === SESSION_NAME);
 
 // What the person types into a draft, as the terminal sends it: a key, or a
 // paste in one piece. Escape sequences (arrow keys) type nothing, line breaks

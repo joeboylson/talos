@@ -6,7 +6,7 @@ import type { Catalog, OutputKind, TurnShape } from "../kinds";
 import { SESSION_LIMITS } from "../limits";
 import type { ReplyLengthInput } from "../reply-length";
 
-export type SessionsLogger = {
+type SessionsLogger = {
   event: (message: string) => void;
   detail: (message: string) => void;
   warn: (message: string) => void;
@@ -17,7 +17,7 @@ export type SessionsLogger = {
 // would stop every session while it waited. It should answer within a time
 // limit of its own: a name stays taken until it does.
 export type FolderCheckResult = { isAllowed: true } | { isAllowed: false; code: FolderRefusalCode; reason: string };
-export type FolderCheck = (folderName: string, path: string) => Promise<FolderCheckResult>;
+type FolderCheck = (folderName: string, path: string) => Promise<FolderCheckResult>;
 
 // kind: the asked-for kind whose fields hold the note. noteOf: the note to
 // save. resumeText: the message that has the cleared session pick up, given
@@ -44,7 +44,7 @@ export type RunnerInputs = {
   replyLength?: ReplyLengthInput;
   // A session ended, so what its kinds saved can go. Its name may be used again
   // once this returns.
-  onSessionEnd?: (sessionName: string) => void;
+  onSessionEnd?: (sessionId: string) => void;
   // The command that runs Claude Code. Tests pass a stand-in.
   claudeCommand?: readonly string[];
   // How long a session may take to report its start (SESSION_LIMITS.startLongestWaitMs),
@@ -85,6 +85,6 @@ export const handoffInput = (): HandoffInput | undefined => given.handoff;
 
 export const replyLengthInput = (): ReplyLengthInput | undefined => given.replyLength;
 
-export const onSessionEnd = (sessionName: string): void => given.onSessionEnd?.(sessionName);
+export const onSessionEnd = (sessionId: string): void => given.onSessionEnd?.(sessionId);
 
 export const catalog = (): Catalog => ({ kinds: given.kinds, proseTurn: given.proseTurn });

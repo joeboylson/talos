@@ -1,0 +1,11 @@
+{
+  "startsAt": "2026-06-08T08:00",
+  "reminders": [
+    { "name": "flashcards", "job": "Review 20 Spanish flashcards", "schedule": "0 19 * * 1-5", "until": "2026-06-12T23:59" },
+    { "name": "mock-exam", "job": "Sit a timed mock paper", "schedule": "0 10 * * 6,0", "runs": 2 },
+    { "name": "vocab-quiz", "job": "Five-minute vocab quiz", "schedule": "*/45 9-11 * * 1", "runs": 4 },
+    { "name": "listening", "job": "Listen to one podcast episode", "schedule": "30 7 1,15 * 3", "runs": 3 },
+    { "name": "cram", "job": "Cram every morning", "schedule": "0 7 * * *", "until": "2026-06-20T07:00" },
+    { "name": "typo", "job": "Read a chapter", "schedule": "every evening", "runs": 5 }
+  ]
+}

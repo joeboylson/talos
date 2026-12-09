@@ -1,0 +1,14 @@
+{
+  "thermostatsByHome": {
+    "parks": ["hall", "bedroom", "attic"],
+    "lees": ["porch"]
+  },
+  "readings": [
+    { "home": "parks", "thermostat": "hall", "tempC": 18.5, "targetC": 19 },
+    { "home": "parks", "thermostat": "bedroom", "tempC": 17.0, "targetC": 18 },
+    { "home": "parks", "thermostat": "attic", "tempC": 12.5, "targetC": 10 },
+    { "home": "lees", "thermostat": "porch", "tempC": 9.0, "targetC": 8 }
+  ],
+  "warmUp": { "thermostat": "hall", "targetC": 21 },
+  "neighboursThermostat": "porch"
+}

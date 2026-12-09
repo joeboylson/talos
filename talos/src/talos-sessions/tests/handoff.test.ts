@@ -17,12 +17,12 @@ let sessions: SessionSummary[] = [];
 let notices: string[] = [];
 let stages: string[] = [];
 const onEvent = (event: RunnerEvent) => {
-  if (event.type === "notice") notices = [...notices, `${event.sessionName}: ${event.message}`];
+  if (event.type === "notice") notices = [...notices, `${event.sessionId}: ${event.message}`];
   if (event.type !== "sessions") return;
   sessions = event.sessions;
-  stages = [...stages, ...event.sessions.flatMap(({ sessionName, handoff }) => (handoff ? [`${sessionName} ${handoff}`] : []))];
+  stages = [...stages, ...event.sessions.flatMap(({ sessionId, handoff }) => (handoff ? [`${sessionId} ${handoff}`] : []))];
 };
-const summaryOf = (name: string) => sessions.find(({ sessionName }) => sessionName === name);
+const summaryOf = (name: string) => sessions.find(({ sessionId }) => sessionId === name);
 const waitUntil = async (isDone: () => boolean, what: string, ms = 10_000): Promise<void> => {
   const giveUpAt = Date.now() + ms;
   while (!isDone()) {
@@ -82,6 +82,9 @@ test("handing off saves the note, then clears, then says where the note is, neve
   expect([...new Set(stages)]).toContain("handed writing");
   // The note isn't in what every page is sent.
   expect(JSON.stringify(sessions)).not.toContain("Note at");
+  // Its notes go when it ends: its id is never used again.
+  expect(await calls.stop("handed")).toEqual({ ok: true });
+  await waitUntil(() => !existsSync(notesFolder("handed")), "its notes to go");
 });
 
 test("messages sent meanwhile wait, and go in after the session picks up; a second handoff is refused", async () => {
@@ -125,6 +128,20 @@ test("mid-task: the turn is stopped at the limit, and the note is still saved be
   expect(submits()).toEqual(["fill-long 85000", ASK, "/clear", `pick up ${note} and carry on`]);
   expect(interrupts()).toBe(1);
 }, 25_000);
+
+test("sent now while a handoff is wanted, a message doesn't stop the turn, and goes in after the handoff", async () => {
+  await calls.setHandoffSettings({ ...MANUAL, isAuto: true });
+  const { submits, interrupts } = await startIn("wanted-send-now");
+  await calls.send("wanted-send-now", "fill-long 85000");
+  await waitUntil(() => summaryOf("wanted-send-now")?.handoff === "wanted", "the handoff to be wanted", 15_000);
+  await calls.send("wanted-send-now", "after");
+  await waitUntil(() => summaryOf("wanted-send-now")?.waitingMessages?.length === 1, "the message to wait");
+  await calls.sendNow("wanted-send-now", summaryOf("wanted-send-now")!.waitingMessages![0]!.id);
+  await Bun.sleep(300);
+  expect(interrupts()).toBe(0);
+  await waitUntil(() => submits().at(-1) === "after" && isReady("wanted-send-now"), "the handoff, then the message", 20_000);
+  expect(submits().slice(0, 3)).toEqual(["fill-long 85000", ASK, "/clear"]);
+}, 35_000);
 
 test("after a task, a long turn over the limit is never stopped", async () => {
   await calls.setHandoffSettings({ ...MANUAL, isAuto: true });

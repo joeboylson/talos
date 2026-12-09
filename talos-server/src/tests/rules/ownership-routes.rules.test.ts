@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import type { Connections } from "../../connections";
-import { createMachineKey, formatMachineKey } from "../../machine-keys";
+import { createDeviceKey, formatDeviceKey } from "../../talos-pairing";
 import { createMachineRoutes } from "../../machine-routes";
 import type { MachineRecord, MachinesTable } from "../../machines-table";
-import { createRequestChecks, isClaimStillValid } from "../../request-checks";
+import { createRequestChecks } from "../../request-checks";
 import { createSettingsRoutes } from "../../settings-routes";
 import type { SettingsTable } from "../../settings-table";
 import { hashSecret } from "../../utils/crypto";
@@ -19,6 +19,7 @@ import {
   signInOf,
   testConfig,
   testRequest,
+  TEST_ADDRESS,
 } from "../helpers/fakes";
 
 // Rules: whatever machines and owners exist, a person can only remove, rename
@@ -54,9 +55,9 @@ test("rule: a person can only remove, rename or rename folders on their own mach
         const touched: string[] = [];
         const table = {
           findMachine: async (machineId: string) => machines.find((machine) => machine.machineId === machineId) ?? null,
-          listMachines: async () => machines,
+          listOwnMachines: async (personId: string) => machines.filter((machine) => machine.ownerPersonId === personId),
           removeMachine: async (machineId: string) => void touched.push(machineId),
-          saveMachine: async (machine: MachineRecord) => void touched.push(machine.machineId),
+          renameMachine: async (machineId: string) => (touched.push(machineId), true),
         } as unknown as MachinesTable;
         const connections = {
           disconnectMachine: (machineId: string) => touched.push(machineId),
@@ -85,15 +86,15 @@ test("rule: a person can only remove, rename or rename folders on their own mach
 test("rule: a machine key gets in only with its own secret", async () => {
   await fc.assert(
     fc.asyncProperty(fc.nat({ max: 4 }), fc.nat({ max: 4 }), fc.boolean(), async (keyIndex, machineIndex, useOwnSecret) => {
-      const keys = Array.from({ length: 5 }, () => createMachineKey());
-      const machines = keys.map((key, index) => ({ machineId: key.machineId, machineName: `m${index}`, ownerPersonId: "p", keyHash: hashSecret(key.secret), pairedAtMs: 0 }));
+      const keys = Array.from({ length: 5 }, () => createDeviceKey());
+      const machines = keys.map((key, index) => ({ machineId: key.deviceId, machineName: `m${index}`, ownerPersonId: "p", keyHash: hashSecret(key.secret), pairedAtMs: 0 }));
       const table = { findMachine: async (machineId: string) => machines.find((machine) => machine.machineId === machineId) ?? null } as unknown as MachinesTable;
       const routes = createMachineRoutes(table, {} as never, {} as never, quietLog);
       const secretFrom = keys[useOwnSecret ? machineIndex : keyIndex];
-      const machineKey = { machineId: keys[machineIndex]?.machineId ?? "", secret: secretFrom?.secret ?? "" };
-      const found = await routes.findMachineForRequest(new Request(ORIGIN, { headers: { authorization: `Bearer ${formatMachineKey(machineKey)}` } }));
+      const machineKey = { deviceId: keys[machineIndex]?.deviceId ?? "", secret: secretFrom?.secret ?? "" };
+      const found = await routes.findMachineForRequest(new Request(ORIGIN, { headers: { authorization: `Bearer ${formatDeviceKey(machineKey)}` } }), TEST_ADDRESS);
       const isRightSecret = useOwnSecret || keyIndex === machineIndex;
-      expect(found?.machineId ?? null).toBe(isRightSecret ? machineKey.machineId : null);
+      expect(typeof found === "object" ? (found?.machineId ?? null) : found).toBe(isRightSecret ? machineKey.deviceId : null);
     }),
     { seed: 20261125, numRuns: 200 },
   );
@@ -114,19 +115,6 @@ test("rule: only the admin reads or changes settings", async () => {
       expect(saved.length).toBe(isAdmin && fromOwnPage ? 1 : 0);
     }),
     { seed: 20261126, numRuns: 200 },
-  );
-});
-
-test("rule: a session counts only under its sign-in's current sign-out count, whatever the times", () => {
-  fc.assert(
-    fc.property(fc.nat(5), fc.nat(5), fc.integer(), (cookieCount, recordCount, issuedAtMs) => {
-      const signIn = signInOf(2);
-      const claim = { personId: signIn.personId, signInId: signIn.signInId, displayName: "u2", issuedAtMs, expiresAtMs: Infinity, signOutCount: cookieCount };
-      const record = recordCount === 0 ? signIn : { ...signIn, signOutCount: recordCount };
-      expect(isClaimStillValid(claim, record)).toBe(cookieCount === recordCount);
-      expect(isClaimStillValid({ ...claim, personId: "someone-else" }, record)).toBe(false);
-    }),
-    { seed: 20261127, numRuns: 1000 },
   );
 });
 

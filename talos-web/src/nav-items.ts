@@ -13,4 +13,4 @@ const ITEMS: NavItem[] = [
 // Sessions first, since that's where the work is. Settings is only for the admin.
 export const buildNavItems = (isAdmin: boolean): NavItem[] => (isAdmin ? [...ITEMS, { view: "settings", icon: SettingsIcon }] : ITEMS);
 
-export const viewLocation = (pageKind: View): PageLocation => ({ pageKind, machineName: null, sessionName: null });
+export const viewLocation = (pageKind: View): PageLocation => ({ pageKind, machineName: null, sessionId: null });

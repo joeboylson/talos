@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RECONNECT_DELAY_MS, SERVER_ROUTES, WS_CLOSE_CODES, decode, encode, type HandoffSettings, type LoopChange, type PageToServer, type QuestionAnswer, type ServerToPage } from "talos-shared";
 import { fetchCurrentUser } from "@/api";
-import { LIST_WAIT_MS, START_ROW_WAIT_MS, START_WAIT_MS } from "@/constants";
+import { LIST_WAIT_MS, LOST_SEND_CHECK_MS, START_ROW_WAIT_MS, START_WAIT_MS } from "@/constants";
 import { NO_FOLDER_LISTS, beginAsk, dropRequests, giveUpAsk, listKey, nextAhead, retryAsk, retryWaitMs, type ListAsk, type PlaceTarget } from "@/folder-lists";
 import { createImageLoader } from "@/image-loader";
 import type { PreparedImage } from "@/images";
 import { beginStart, failUnsent, forgetStart, giveUpStart, loseAnswers, watchStart } from "@/session-starts";
-import { EMPTY_PAGE_STATE, addWaitingPrompt, applyServerMessage, droppedPreviewUrls, forgetReturned, type PageState } from "@/page-state";
+import { EMPTY_PAGE_STATE, addWaitingPrompt, applyServerMessage, droppedPreviewUrls, forgetReturned, markWaitingUnconfirmed, returnLostPrompts, type PageState } from "@/page-state";
 
 // The page's live line to the server: the person's machines as they connect
 // and disconnect, each machine's latest ping reply, and each session's
@@ -47,6 +47,7 @@ export const useServerSocket = () => {
       // The server sends every kept entry again on each new connection; they
       // merge into what's shown, so a reconnect doesn't blank the conversation.
       let hasOpened = false;
+      let hasMachineList = false;
       socket.onopen = () => {
         hasOpened = true;
         setIsConnected(true);
@@ -55,13 +56,16 @@ export const useServerSocket = () => {
         const message = decode<ServerToPage>(event.data);
         if (message?.type === "image") return imageLoader.takeAnswer(message);
         if (message) setPageState((current) => applyServerMessage(current, message));
+        if (message?.type !== "machines" || hasMachineList) return;
+        hasMachineList = true;
+        setTimeout(() => setPageState(returnLostPrompts), LOST_SEND_CHECK_MS);
       };
       socket.onclose = ({ code }) => {
         setIsConnected(false);
         imageLoader.dropAll();
         const isSignedOut = code === WS_CLOSE_CODES.signedOut || code === WS_CLOSE_CODES.sessionExpired;
         setPageState((current) => ({
-          ...current,
+          ...markWaitingUnconfirmed(current),
           folderLists: isSignedOut ? NO_FOLDER_LISTS : dropRequests(current.folderLists),
           starts: loseAnswers(current.starts),
         }));
@@ -142,10 +146,10 @@ export const useServerSocket = () => {
   }, [aheadTargets, askForList, folderLists, isConnected, machines]);
 
   // One press, one request. Its id comes back, to follow how it goes.
-  const startSession = useCallback((target: PlaceTarget, sessionName?: string): string => {
+  const startSession = useCallback((target: PlaceTarget, name?: string): string => {
     const requestId = crypto.randomUUID();
     setPageState((current) => ({ ...current, starts: beginStart(current.starts, requestId, target) }));
-    const isSent = sendIfOpen(socketRef.current, encode<PageToServer>({ type: "start-session", ...target, ...(sessionName && { sessionName }), requestId }));
+    const isSent = sendIfOpen(socketRef.current, encode<PageToServer>({ type: "start-session", ...target, ...(name && { name }), requestId }));
     if (!isSent) setPageState((current) => ({ ...current, starts: failUnsent(current.starts, requestId) }));
     else setTimeout(() => setPageState((current) => ({ ...current, starts: giveUpStart(current.starts, requestId, "starting") })), START_WAIT_MS);
     return requestId;
@@ -168,46 +172,46 @@ export const useServerSocket = () => {
   const forgetSessionStart = useCallback((requestId: string) => setPageState((current) => ({ ...current, starts: forgetStart(current.starts, requestId) })), []);
 
   const sendToSession = useCallback(
-    (machineId: string, sessionName: string, text: string, images: PreparedImage[]) => {
+    (machineId: string, sessionId: string, text: string, images: PreparedImage[]) => {
       const imagePreviewUrls = images.map(({ previewUrl }) => previewUrl);
       const requestId = crypto.randomUUID();
       const sentImages = images.map(({ mediaType, dataBase64 }) => ({ mediaType, dataBase64 }));
-      const isSent = send({ type: "send-to-session", machineId, sessionName, text, images: sentImages }, requestId);
-      if (isSent) setPageState((current) => addWaitingPrompt(current, machineId, sessionName, text, imagePreviewUrls, requestId, sentImages));
+      const isSent = send({ type: "send-to-session", machineId, sessionId, text, images: sentImages }, requestId);
+      if (isSent) setPageState((current) => addWaitingPrompt(current, machineId, sessionId, text, imagePreviewUrls, requestId, sentImages));
       return isSent;
     },
     [send],
   );
 
   const answerPermission = useCallback(
-    (machineId: string, sessionName: string, toolUseId: string, isAllowed: boolean) =>
-      send({ type: "answer-permission", machineId, sessionName, toolUseId, isAllowed }),
+    (machineId: string, sessionId: string, toolUseId: string, isAllowed: boolean) =>
+      send({ type: "answer-permission", machineId, sessionId, toolUseId, isAllowed }),
     [send],
   );
 
   const answerQuestions = useCallback(
-    (machineId: string, sessionName: string, toolUseId: string, answers: QuestionAnswer[]) =>
-      send({ type: "answer-questions", machineId, sessionName, toolUseId, answers }),
+    (machineId: string, sessionId: string, toolUseId: string, answers: QuestionAnswer[]) =>
+      send({ type: "answer-questions", machineId, sessionId, toolUseId, answers }),
     [send],
   );
 
   const setReplyLevel = useCallback(
-    (machineId: string, sessionName: string, level: number) => send({ type: "set-reply-level", machineId, sessionName, level }),
+    (machineId: string, sessionId: string, level: number) => send({ type: "set-reply-level", machineId, sessionId, level }),
     [send],
   );
 
   const interruptSession = useCallback(
-    (machineId: string, sessionName: string) => send({ type: "interrupt-session", machineId, sessionName }),
+    (machineId: string, sessionId: string) => send({ type: "interrupt-session", machineId, sessionId }),
     [send],
   );
 
   const sendWaitingNow = useCallback(
-    (machineId: string, sessionName: string, messageId: string) => send({ type: "send-waiting-now", machineId, sessionName, messageId }),
+    (machineId: string, sessionId: string, messageId: string) => send({ type: "send-waiting-now", machineId, sessionId, messageId }),
     [send],
   );
 
   const handOffSession = useCallback(
-    (machineId: string, sessionName: string) => send({ type: "hand-off-session", machineId, sessionName }),
+    (machineId: string, sessionId: string) => send({ type: "hand-off-session", machineId, sessionId }),
     [send],
   );
 
@@ -217,27 +221,33 @@ export const useServerSocket = () => {
   );
 
   const saveLoop = useCallback(
-    (machineId: string, sessionName: string, change: LoopChange) => send({ type: "save-loop", machineId, sessionName, change }),
+    (machineId: string, sessionId: string, change: LoopChange) => send({ type: "save-loop", machineId, sessionId, change }),
     [send],
   );
 
-  const stopLoop = useCallback((machineId: string, sessionName: string) => send({ type: "stop-loop", machineId, sessionName }), [send]);
+  const stopLoop = useCallback((machineId: string, sessionId: string) => send({ type: "stop-loop", machineId, sessionId }), [send]);
 
   const takeReturned = useCallback((key: string) => setPageState((current) => forgetReturned(current, key)), []);
 
   const stopSession = useCallback(
-    (machineId: string, sessionName: string) => send({ type: "stop-session", machineId, sessionName }),
+    (machineId: string, sessionId: string) => send({ type: "stop-session", machineId, sessionId }),
+    [send],
+  );
+
+  // Returns false if the rename wasn't sent (nothing's connected).
+  const renameSession = useCallback(
+    (machineId: string, sessionId: string, name: string) => send({ type: "rename-session", machineId, sessionId, name }),
     [send],
   );
 
   const askForUpdate = useCallback(
-    (machineId: string, sessionName: string) => send({ type: "ask-for-output", machineId, sessionName, kind: "status" }),
+    (machineId: string, sessionId: string) => send({ type: "ask-for-output", machineId, sessionId, kind: "status" }),
     [send],
   );
 
   const answerOutput = useCallback(
-    (machineId: string, sessionName: string, outputId: string, choice: number) =>
-      send({ type: "answer-output", machineId, sessionName, outputId, choice }),
+    (machineId: string, sessionId: string, outputId: string, choice: number) =>
+      send({ type: "answer-output", machineId, sessionId, outputId, choice }),
     [send],
   );
 
@@ -263,6 +273,7 @@ export const useServerSocket = () => {
     setReplyLevel,
     takeReturned,
     stopSession,
+    renameSession,
     askForUpdate,
     answerOutput,
     loadImage: imageLoader.load,

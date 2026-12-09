@@ -122,12 +122,12 @@ describe("shapes", () => {
   });
   test("an ask's latest answer over the fields cap is left out when reading", () => {
     const asks = { poll: { state: "answered", atMs: 0, latest: { big: "x".repeat(SESSION_LIMITS.maxOutputFieldsBytes) } } };
-    const list = readSessionList([{ sessionName: "s", folderName: "f", path: "/work", state: "idle", asks, openOutputs: [] }]);
+    const list = readSessionList([{ sessionId: "s", name: "s", folderName: "f", path: "/work", state: "idle", asks, openOutputs: [] }]);
     expect(list?.[0].asks.poll).toEqual({ state: "answered", atMs: 0 });
   });
   test("a session's open outputs are capped when read", () => {
     const outputs = Array.from({ length: SESSION_LIMITS.maxOpenOutputs + 1 }, (_, i) => ({ id: `o${i}`, kind: "pick", fields: {}, atMs: 0 }));
-    const list = readSessionList([{ sessionName: "s", folderName: "f", path: "/work", state: "idle", asks: {}, openOutputs: outputs }]);
+    const list = readSessionList([{ sessionId: "s", name: "s", folderName: "f", path: "/work", state: "idle", asks: {}, openOutputs: outputs }]);
     expect(list?.[0].openOutputs.length).toBe(SESSION_LIMITS.maxOpenOutputs);
   });
 });

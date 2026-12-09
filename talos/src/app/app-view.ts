@@ -35,7 +35,7 @@ export const SECTION_TITLES: Record<Section, string> = { sessions: "Sessions", f
 
 export type Page =
   | { kind: Section }
-  | { kind: "session"; sessionName: string }
+  | { kind: "session"; sessionId: string }
   | { kind: "folder"; place: FolderPlace }
   | { kind: "logs"; isRunner: boolean };
 
@@ -53,14 +53,15 @@ export const parentOf = (page: Page): Page | null => {
   return page.kind === "session" || page.kind === "folder" || page.kind === "logs" ? { kind: sectionOf(page) } : null;
 };
 
-export const titleOf = (page: Page): string => {
+// sessions: to show a session's name; without them, its id.
+export const titleOf = (page: Page, sessions: readonly SessionSummary[] = []): string => {
   const section = SECTION_TITLES[sectionOf(page)];
-  if (page.kind === "session") return `${section} / ${page.sessionName}`;
+  if (page.kind === "session") return `${section} / ${sessions.find(({ sessionId }) => sessionId === page.sessionId)?.name ?? page.sessionId}`;
   if (page.kind === "folder") return [section, page.place.folderName, ...page.place.subfolderPath].map(showPath).join(" / ");
   return page.kind === "logs" ? `${section} / ${page.isRunner ? "Session runner log" : "Log"}` : section;
 };
 
-export const MACHINE_ACTIONS = ["logs", "runner-logs", "handoff", "service-start", "service-stop", "update", "open"] as const;
+const MACHINE_ACTIONS = ["logs", "runner-logs", "handoff", "service-start", "service-stop", "update", "open"] as const;
 export type MachineAction = (typeof MACHINE_ACTIONS)[number];
 
 // What choosing a row does.
@@ -85,7 +86,7 @@ const heading = (title: string, count?: number, mark?: { mark: string; color: Pa
   parts: [...(mark ? [{ text: `${mark.mark} `, color: mark.color }] : []), tag(title), ...(count === undefined ? [] : [dim(` ${count}`)])],
 });
 const emptyPage = (text: string): Item => ({ kind: "text", parts: [dim(`${MARKS.none} ${text}`)] });
-export const LOADING: readonly Item[] = [{ kind: "text", parts: [dim(`${MARKS.doing} Loading`)] }];
+const LOADING: readonly Item[] = [{ kind: "text", parts: [dim(`${MARKS.doing} Loading`)] }];
 
 // Where it started: from its folder down, or its path if no folder holds it.
 export const placeText = (folders: readonly Folder[], path: string): string => {
@@ -95,7 +96,7 @@ export const placeText = (folders: readonly Folder[], path: string): string => {
 };
 
 const sessionRow = (session: SessionSummary, folders: readonly Folder[], loop: LoopShown | undefined): Row => {
-  const { sessionName, path, context, handoffSettings, link, isSelfStarted } = session;
+  const { sessionId, name, path, context, handoffSettings, link, isSelfStarted } = session;
   const status = statusOf(session);
   const progress = progressOf(session);
   const overall = progress && overallProgress(progress.bars);
@@ -109,9 +110,9 @@ const sessionRow = (session: SessionSummary, folders: readonly Folder[], loop: L
   ];
   return {
     kind: "row",
-    target: { do: "go", page: { kind: "session", sessionName } },
+    target: { do: "go", page: { kind: "session", sessionId } },
     lines: [
-      [{ text: sessionName, isBold: true }, ...tags.flatMap((shown) => [{ text: "  " }, shown])],
+      [{ text: name, isBold: true }, ...tags.flatMap((shown) => [{ text: "  " }, shown])],
       [dim(placeText(folders, path))],
       ...(status ? [[{ text: status.note ? `${status.state}: ${status.note}` : status.state }]] : []),
       ...(overall ? [[isOld ? dim(barText(overall)) : { text: barText(overall) }, dim(` ${overall.done}/${overall.total} ${progressPercent(overall)}%`)]] : []),
@@ -124,8 +125,8 @@ export const sessionItems = ({ sessions, folders, loops }: SessionsPage): readon
   if (sessions === null) return LOADING;
   if (sessions.length === 0) return [emptyPage("No sessions")];
   const itemsOf = (group: SessionStateGroup): Item[] => {
-    const inGroup = sessions.filter(({ state }) => GROUP_OF_STATE[state] === group).toSorted((a, b) => a.sessionName.localeCompare(b.sessionName));
-    return inGroup.length === 0 ? [] : [heading(group, inGroup.length, GROUP_MARKS[group]), ...inGroup.map((session) => sessionRow(session, folders, loops[session.sessionName]))];
+    const inGroup = sessions.filter(({ state }) => GROUP_OF_STATE[state] === group).toSorted((a, b) => a.name.localeCompare(b.name) || a.sessionId.localeCompare(b.sessionId));
+    return inGroup.length === 0 ? [] : [heading(group, inGroup.length, GROUP_MARKS[group]), ...inGroup.map((session) => sessionRow(session, folders, loops[session.sessionId]))];
   };
   return SESSION_STATE_GROUPS.flatMap(itemsOf);
 };
@@ -219,12 +220,19 @@ export const machineItems = (facts: StatusFacts | null, handoff: HandoffSettings
 };
 
 // What an update may end, before it's asked about. null: they couldn't be read.
-export const updateWarning = (sessionNames: readonly string[] | null, loopNames: readonly string[] | null): string => {
+// By id, since two sessions can share a name; a loop whose session isn't running shows its id.
+export const updateWarning = (
+  sessions: readonly { id: string; name: string }[] | null,
+  loopSessionIds: readonly string[] | null,
+): string => {
   const ends = "If the session runner changed, updating ends every session and loop on this machine, and Talos can't reopen them.";
-  if (sessionNames === null || loopNames === null) return `${ends}\n\nTalos couldn't check what's running, so there may be some.`;
-  if (sessionNames.length === 0 && loopNames.length === 0) return "No sessions or loops are running here.";
-  const names = [...new Set([...sessionNames, ...loopNames])].toSorted();
-  return [ends, "", ...names.map((name) => `  ${name}${loopNames.includes(name) ? " (has a loop)" : ""}`)].join("\n");
+  if (sessions === null || loopSessionIds === null) return `${ends}\n\nTalos couldn't check what's running, so there may be some.`;
+  if (sessions.length === 0 && loopSessionIds.length === 0) return "No sessions or loops are running here.";
+  const loopsAlone = loopSessionIds.filter((id) => !sessions.some((session) => session.id === id)).map((id) => ({ id, name: id }));
+  const lines = [...sessions, ...loopsAlone]
+    .map(({ id, name }) => `  ${name}${loopSessionIds.includes(id) ? " (has a loop)" : ""}`)
+    .toSorted();
+  return [ends, "", ...lines].join("\n");
 };
 
 export const hintsFor = (page: Page): string => {

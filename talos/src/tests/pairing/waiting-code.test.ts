@@ -3,19 +3,6 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SERVER_ROUTES } from "talos-shared";
-import { pickWaitingPairing } from "../../pairing";
-
-const ORIGIN = "https://talos.example.com";
-const waiting = { serverOrigin: ORIGIN, machineName: "laptop", pairingId: "p1", userCode: "ABCD-EFGH", expiresAtMs: 2000 };
-
-test("a saved code is shown again only for the same server and name, while it lasts", () => {
-  expect(pickWaitingPairing(waiting, ORIGIN, "laptop", 1000)).toEqual(waiting);
-  expect(pickWaitingPairing(waiting, ORIGIN, "laptop", 2000)).toBeNull();
-  expect(pickWaitingPairing(waiting, "https://other.example.com", "laptop", 1000)).toBeNull();
-  expect(pickWaitingPairing(waiting, ORIGIN, "atlas", 1000)).toBeNull();
-  expect(pickWaitingPairing({ ...waiting, userCode: 5 }, ORIGIN, "laptop", 1000)).toBeNull();
-  expect(pickWaitingPairing(null, ORIGIN, "laptop", 1000)).toBeNull();
-});
 
 // A stand-in server: each start makes a new code; a code waits until the test
 // approves it.

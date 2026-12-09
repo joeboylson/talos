@@ -1,3 +1,4 @@
+import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
 import { GetCommand, PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import type { DocumentClient } from "./dynamo";
 
@@ -15,9 +16,6 @@ export type SignInRecord = {
   signOutCount?: number;
 };
 
-// By GitHub's permanent account number, never the login, which can change hands.
-export const buildGithubSignInId = (githubId: number): string => `github-id:${githubId}`;
-
 export const createSignInsTable = (documentClient: DocumentClient, tableName: string) => ({
   findSignIn: async (signInId: string): Promise<SignInRecord | null> => {
     const result = await documentClient.send(new GetCommand({ TableName: tableName, Key: { signInId } }));
@@ -25,8 +23,17 @@ export const createSignInsTable = (documentClient: DocumentClient, tableName: st
     return (result.Item as SignInRecord | undefined) ?? null;
   },
 
-  saveSignIn: async (signIn: SignInRecord): Promise<void> => {
-    await documentClient.send(new PutCommand({ TableName: tableName, Item: signIn }));
+  // Only a sign-in not saved yet, so two first sign-ins at once can't make
+  // two people. False when it was already there; that row is left as it was.
+  saveSignIn: async (signIn: SignInRecord): Promise<boolean> => {
+    const save = new PutCommand({ TableName: tableName, Item: signIn, ConditionExpression: "attribute_not_exists(signInId)" });
+    try {
+      await documentClient.send(save);
+      return true;
+    } catch (error) {
+      if (error instanceof ConditionalCheckFailedException) return false;
+      throw error;
+    }
   },
 
   // Added in the table in one step, so two sign-outs at once both count.

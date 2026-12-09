@@ -9,31 +9,31 @@ import { broadcast, broadcastSessions, heldSessions, type HeldSession, type Wait
 // Every message waits its turn in the session's list and goes in once the
 // turn is over (see sendWhenSettled): one written mid-turn would join the
 // turn that's running, and an interrupt gives the waiting ones back to the page.
-export const sendToSession = (sessionName: string, text: string, images: SentImage[], requestId?: string): Response => {
-  const session = heldSessions.get(sessionName);
-  if (!session) return noSuchSession(sessionName);
+export const sendToSession = (sessionId: string, text: string, images: SentImage[], requestId?: string): Response => {
+  const session = heldSessions.get(sessionId);
+  if (!session) return noSuchSession(sessionId);
   if (session.queuedMessages.length >= SESSION_LIMITS.maxQueuedMessages) return refuse("too-many-waiting", "It has as many messages waiting as it takes");
-  setWaitingMessages(sessionName, session, [...session.queuedMessages, { id: crypto.randomUUID(), text: removeControlCharacters(text).trim(), images, ...(requestId && { requestId }) }]);
-  sendWhenSettled(sessionName);
+  setWaitingMessages(sessionId, session, [...session.queuedMessages, { id: crypto.randomUUID(), text: removeControlCharacters(text).trim(), images, ...(requestId && { requestId }) }]);
+  sendWhenSettled(sessionId);
   return new Response(null, { status: 204 });
 };
 
 // The session list shows what waits, so every page sees it. A long message is
 // cut there (readers drop a list with one that's too long), but goes in whole.
-export const setWaitingMessages = (sessionName: string, session: HeldSession, queuedMessages: WaitingMessage[]): void => {
+export const setWaitingMessages = (sessionId: string, session: HeldSession, queuedMessages: WaitingMessage[]): void => {
   const { waitingMessages: _shown, ...summary } = session.summary;
   const waitingMessages = queuedMessages.map(({ id, text }) => ({ id, text: text.slice(0, COPIED_LIMITS.maxEntryTextLength) }));
-  heldSessions.set(sessionName, { ...session, queuedMessages, summary: waitingMessages.length > 0 ? { ...summary, waitingMessages } : summary });
+  heldSessions.set(sessionId, { ...session, queuedMessages, summary: waitingMessages.length > 0 ? { ...summary, waitingMessages } : summary });
   broadcastSessions();
 };
 
 // What waited won't go in (an interrupt): each message goes back to the page
 // that sent it, for its message box.
-export const giveBackWaitingMessages = (sessionName: string): void => {
-  const session = heldSessions.get(sessionName);
+export const giveBackWaitingMessages = (sessionId: string): void => {
+  const session = heldSessions.get(sessionId);
   if (!session || session.queuedMessages.length === 0) return;
-  session.queuedMessages.forEach(({ text, requestId }) => broadcast({ type: "message-returned", sessionName, text, ...(requestId && { requestId }) }));
-  setWaitingMessages(sessionName, session, []);
+  session.queuedMessages.forEach(({ text, requestId }) => broadcast({ type: "message-returned", sessionId, text, ...(requestId && { requestId }) }));
+  setWaitingMessages(sessionId, session, []);
 };
 
 // Its mod is gone, so talos's tools and its asks can't work.

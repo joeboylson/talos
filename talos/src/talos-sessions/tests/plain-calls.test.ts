@@ -14,7 +14,7 @@ const fake = Bun.serve({
   unix: homePaths(home).runnerSocket,
   routes: {
     [RUNNER_ROUTES.health]: new Response("ok"),
-    [RUNNER_ROUTES.sessions]: { GET: () => Response.json([{ sessionName: "fix", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [] }]) },
+    [RUNNER_ROUTES.sessions]: { GET: () => Response.json([{ sessionId: "fix", name: "fix", folderName: "talos", path: "/work", state: "idle", asks: {}, openOutputs: [] }]) },
     [sessionRoute("fix", "send")]: { POST: () => new Response(null, { status: 204 }) },
     [sessionRoute("fix", "answer")]: { POST: () => refused("closed", "That question has closed") },
     [sessionRoute("ghost", "stop")]: { POST: () => refused("no-such-session", "no session ghost", 404) },
@@ -26,7 +26,7 @@ const fake = Bun.serve({
         new Response(
           new ReadableStream({
             start(controller) {
-              controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ type: "notice", sessionName: "fix", message: "hi" })}\n`));
+              controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ type: "notice", sessionId: "fix", message: "hi" })}\n`));
               controller.close();
             },
           }),
@@ -56,13 +56,13 @@ describe("the plain calls", () => {
     await expect(call()).rejects.toThrow();
   });
   test("the session list is read and checked", async () => {
-    expect((await calls.sessions()).map(({ sessionName }) => sessionName)).toEqual(["fix"]);
+    expect((await calls.sessions()).map(({ sessionId }) => sessionId)).toEqual(["fix"]);
   });
   test("following gives every event, and says when the stream ended", async () => {
     const seen: unknown[] = [];
     const { ended } = calls.follow((event) => seen.push(event));
     await ended;
-    expect(seen).toEqual([{ type: "notice", sessionName: "fix", message: "hi" }]);
+    expect(seen).toEqual([{ type: "notice", sessionId: "fix", message: "hi" }]);
   });
   test("following ends, with no error, when the session runner goes away mid-stream", async () => {
     const goneHome = mkdtempSync(join(tmpdir(), "talos-calls-gone-"));
@@ -74,7 +74,7 @@ describe("the plain calls", () => {
             new Response(
               new ReadableStream({
                 start(controller) {
-                  controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ type: "notice", sessionName: "fix", message: "bye" })}\n`));
+                  controller.enqueue(new TextEncoder().encode(`${JSON.stringify({ type: "notice", sessionId: "fix", message: "bye" })}\n`));
                   setTimeout(() => controller.error(new Error("gone")), 50);
                 },
               }),
@@ -85,7 +85,7 @@ describe("the plain calls", () => {
     const seen: unknown[] = [];
     const { ended } = connectToSessions({ home: goneHome, runnerScript: "/nowhere.ts" }).follow((event) => seen.push(event));
     await expect(ended).resolves.toBeUndefined();
-    expect(seen).toEqual([{ type: "notice", sessionName: "fix", message: "bye" }]);
+    expect(seen).toEqual([{ type: "notice", sessionId: "fix", message: "bye" }]);
     gone.stop(true);
     rmSync(goneHome, { recursive: true, force: true });
   });

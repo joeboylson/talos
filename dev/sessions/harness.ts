@@ -39,41 +39,41 @@ export const allowFolder = (folderName: string, path: string) => {
 export const startRunner = () => calls.ensureRunning();
 export const stopRunner = () => calls.stopRunner().catch(() => {});
 
-export const rawSession = async (sessionName: string): Promise<SessionSummary | undefined> =>
-  (await calls.sessions()).find((session) => session.sessionName === sessionName);
+export const rawSession = async (sessionId: string): Promise<SessionSummary | undefined> =>
+  (await calls.sessions()).find((session) => session.sessionId === sessionId);
 
-export const sessionView = async (sessionName: string) => {
-  const session = await rawSession(sessionName);
+export const sessionView = async (sessionId: string) => {
+  const session = await rawSession(sessionId);
   return session && { ...session, status: statusOf(session), decision: openDecisionOf(session) };
 };
 
 export type SessionView = NonNullable<Awaited<ReturnType<typeof sessionView>>>;
 
-export const waitFor = async (sessionName: string, check: (session: SessionView) => boolean, ms = 120_000): Promise<SessionView | null> => {
+export const waitFor = async (sessionId: string, check: (session: SessionView) => boolean, ms = 120_000): Promise<SessionView | null> => {
   const giveUpAt = Date.now() + ms;
   while (Date.now() < giveUpAt) {
-    const session = await sessionView(sessionName);
+    const session = await sessionView(sessionId);
     if (session && check(session)) return session;
     await Bun.sleep(500);
   }
   return null;
 };
 
-export const startSession = async (sessionName: string, folderName: string, path: string) => {
-  const result = await calls.start(sessionName, folderName, path);
-  if (!result.ok) throw new Error(`couldn't start ${sessionName}: ${result.reason}`);
-  return waitFor(sessionName, (session) => session.state === "idle", 60_000);
+export const startSession = async (sessionId: string, folderName: string, path: string) => {
+  const result = await calls.start(sessionId, folderName, path);
+  if (!result.ok) throw new Error(`couldn't start ${sessionId}: ${result.reason}`);
+  return waitFor(sessionId, (session) => session.state === "idle", 60_000);
 };
 
-export const send = (sessionName: string, text: string) => calls.send(sessionName, text);
+export const send = (sessionId: string, text: string) => calls.send(sessionId, text);
 // Answers the permission question the session waits on, as the page would.
-export const answerPrompt = async (sessionName: string, isAllowed: boolean) => {
-  const ask = (await rawSession(sessionName))?.permissionAsks?.[0];
-  return ask ? calls.answerPermission(sessionName, ask.id, isAllowed) : { ok: false as const };
+export const answerPrompt = async (sessionId: string, isAllowed: boolean) => {
+  const ask = (await rawSession(sessionId))?.permissionAsks?.[0];
+  return ask ? calls.answerPermission(sessionId, ask.id, isAllowed) : { ok: false as const };
 };
-export const ask = (sessionName: string, kind: string) => calls.ask(sessionName, kind);
-export const answer = (sessionName: string, outputId: string, choice: number) => calls.answer(sessionName, outputId, choice);
-export const stopSession = (sessionName: string) => calls.stop(sessionName);
+export const ask = (sessionId: string, kind: string) => calls.ask(sessionId, kind);
+export const answer = (sessionId: string, outputId: string, choice: number) => calls.answer(sessionId, outputId, choice);
+export const stopSession = (sessionId: string) => calls.stop(sessionId);
 
 // What the session itself saw: Claude Code's saved conversation for the folder,
 // which holds each tool's reply (the screen folds those away).
@@ -85,11 +85,11 @@ export const savedConversation = async (folderPath: string): Promise<string> => 
 
 // A session's link secret, as if it had leaked (see runner.ts). Its mod may
 // check in a moment after the session is ready.
-export const secretOf = async (sessionName: string): Promise<string> => {
+export const secretOf = async (sessionId: string): Promise<string> => {
   const giveUpAt = Date.now() + 10_000;
   while (Date.now() < giveUpAt) {
     const secrets = await Bun.file(join(HOME, "link-secrets.json")).json().catch(() => null);
-    if (secrets?.[sessionName]) return secrets[sessionName];
+    if (secrets?.[sessionId]) return secrets[sessionId];
     await Bun.sleep(200);
   }
   throw new Error("no link secret found");

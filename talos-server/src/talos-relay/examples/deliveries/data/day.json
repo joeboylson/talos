@@ -1,0 +1,19 @@
+{
+  "couriersByCompany": {
+    "swift": ["ana", "ben"],
+    "pedal": ["cy"]
+  },
+  "morning": [
+    { "company": "swift", "courier": "ana", "route": "north", "stop": "12 Elm St", "status": "on the way" },
+    { "company": "swift", "courier": "ana", "route": "north", "stop": "12 Elm St", "status": "delivered" },
+    { "company": "swift", "courier": "ana", "route": "north", "stop": "4 Oak Ave", "status": "on the way" },
+    { "company": "swift", "courier": "ben", "route": "harbour", "stop": "Pier 3", "status": "on the way" },
+    { "company": "pedal", "courier": "cy", "route": "old-town", "stop": "7 Mill Ln", "status": "delivered" }
+  ],
+  "afternoon": [
+    { "company": "swift", "courier": "ana", "route": "north", "stop": "4 Oak Ave", "status": "delivered" },
+    { "company": "swift", "courier": "ben", "route": "harbour", "stop": "Pier 3", "status": "nobody home" },
+    { "company": "swift", "courier": "ben", "route": "harbour", "stop": "Dock Rd 9", "status": "on the way" }
+  ],
+  "finished": { "courier": "ana", "route": "north" }
+}

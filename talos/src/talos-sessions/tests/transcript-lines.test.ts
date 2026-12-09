@@ -2,30 +2,24 @@ import { describe, expect, test } from "bun:test";
 import {
   readCommandPrompt,
   numberItems,
-  readTranscriptLine,
+  readTranscriptValue,
   resolveTranscriptItems,
   summarizeToolInput,
 } from "../transcript/transcript-lines";
 import { SESSION_LIMITS } from "../limits";
 
-describe("readTranscriptLine", () => {
-  const line = (entry: object) => JSON.stringify({ uuid: "u1", ...entry });
+describe("readTranscriptValue", () => {
+  const line = (entry: object) => ({ uuid: "u1", ...entry });
   test("what Claude Code wrote into the conversation itself isn't a message: a skill's instructions, a task notice", () => {
-    expect(readTranscriptLine(line({ type: "user", isSynthetic: true, message: { content: [{ type: "text", text: "Base directory for this skill: /x" }] } }))).toEqual([]);
-    expect(readTranscriptLine(line({ type: "user", message: { content: "<task-notification>\nits hook was skipped\n</task-notification>" } }))).toEqual([]);
-  });
-  test("a message typed while Claude works, saved as a queued command, is a prompt", () => {
-    const queued = { type: "attachment", attachment: { type: "queued_command", prompt: "Also tell me 2+2.", commandMode: "prompt", humanTurn: true } };
-    expect(readTranscriptLine(line(queued))).toEqual([{ kind: "prompt", entryId: "u1", text: "Also tell me 2+2.", imageCount: 0 }]);
-    expect(readTranscriptLine(line({ ...queued, attachment: { ...queued.attachment, commandMode: "bash" } }))).toEqual([]);
-    expect(readTranscriptLine(line({ type: "attachment", attachment: { type: "file" } }))).toEqual([]);
+    expect(readTranscriptValue(line({ type: "user", isSynthetic: true, message: { content: [{ type: "text", text: "Base directory for this skill: /x" }] } }))).toEqual([]);
+    expect(readTranscriptValue(line({ type: "user", message: { content: "<task-notification>\nits hook was skipped\n</task-notification>" } }))).toEqual([]);
   });
   test("what a session wrote can't act on a terminal: control characters go, line breaks stay", () => {
     const painted = "\x1b]52;c;aGk=\x07\x1b[2Jcleared\nnext";
     const entries = [
-      ...readTranscriptLine(line({ type: "assistant", message: { content: [{ type: "text", text: painted }, { type: "tool_use", id: "t1", name: "Bash\x1b[2J", input: { command: `echo ${painted}` } }] } })),
-      ...readTranscriptLine(line({ type: "user", message: { content: painted } })),
-      ...readTranscriptLine(line({ type: "user", message: { content: `<local-command-stdout>${painted}</local-command-stdout>` } })),
+      ...readTranscriptValue(line({ type: "assistant", message: { content: [{ type: "text", text: painted }, { type: "tool_use", id: "t1", name: "Bash\x1b[2J", input: { command: `echo ${painted}` } }] } })),
+      ...readTranscriptValue(line({ type: "user", message: { content: painted } })),
+      ...readTranscriptValue(line({ type: "user", message: { content: `<local-command-stdout>${painted}</local-command-stdout>` } })),
     ];
     expect(entries).toHaveLength(4);
     expect(JSON.stringify(entries)).not.toMatch(/\\u001b|\\u0007/);
@@ -33,14 +27,14 @@ describe("readTranscriptLine", () => {
   });
 
   test("a typed message is a prompt", () => {
-    expect(readTranscriptLine(line({ type: "user", message: { content: "fix the login" } }))).toEqual([
+    expect(readTranscriptValue(line({ type: "user", message: { content: "fix the login" } }))).toEqual([
       { kind: "prompt", entryId: "u1", text: "fix the login", imageCount: 0 },
     ]);
   });
 
   test("a slash command shows the way it was typed", () => {
     const content = "<command-message>s</command-message>\n<command-name>/s</command-name>\n<command-args>anything to commit?</command-args>";
-    expect(readTranscriptLine(line({ type: "user", message: { content } }))).toEqual([
+    expect(readTranscriptValue(line({ type: "user", message: { content } }))).toEqual([
       { kind: "prompt", entryId: "u1", text: "/s anything to commit?", imageCount: 0 },
     ]);
   });
@@ -50,7 +44,7 @@ describe("readTranscriptLine", () => {
       { type: "text", text: "[Image #1]What's this?" },
       { type: "image", source: { type: "base64", data: "AAAA" } },
     ];
-    expect(readTranscriptLine(line({ type: "user", message: { content } }))).toEqual([
+    expect(readTranscriptValue(line({ type: "user", message: { content } }))).toEqual([
       { kind: "prompt", entryId: "u1", text: "What's this?", imageCount: 1 },
     ]);
   });
@@ -61,7 +55,7 @@ describe("readTranscriptLine", () => {
       { type: "text", text: "Looking." },
       { type: "tool_use", id: "t1", name: "Bash", input: { command: "git   status", description: "Show status" } },
     ];
-    expect(readTranscriptLine(line({ type: "assistant", message: { content } }))).toEqual([
+    expect(readTranscriptValue(line({ type: "assistant", message: { content } }))).toEqual([
       { kind: "text", entryId: "u1:1", text: "Looking." },
       { kind: "tool", entryId: "t1", toolName: "Bash", summary: "Show status", outcome: "running" },
     ]);
@@ -69,14 +63,14 @@ describe("readTranscriptLine", () => {
 
   test("a tool's result says it ended", () => {
     const content = [{ type: "tool_result", tool_use_id: "t1", is_error: true, content: "boom" }];
-    expect(readTranscriptLine(line({ type: "user", message: { content } }))).toEqual([
+    expect(readTranscriptValue(line({ type: "user", message: { content } }))).toEqual([
       { kind: "tool-end", toolUseId: "t1", isFailed: true },
     ]);
   });
 
   test("a built-in command's output is text", () => {
     const content = "<local-command-stdout>Compacted</local-command-stdout>";
-    expect(readTranscriptLine(line({ type: "user", message: { content } }))).toEqual([
+    expect(readTranscriptValue(line({ type: "user", message: { content } }))).toEqual([
       { kind: "text", entryId: "u1", text: "Compacted" },
     ]);
   });
@@ -87,10 +81,10 @@ describe("readTranscriptLine", () => {
     ["Claude Code's own notes", line({ type: "user", message: { content: "<local-command-caveat>Caveat</local-command-caveat>" } })],
     ["other kinds of line", line({ type: "file-history-snapshot" })],
     ["a system line, even with content", line({ type: "system", message: { content: "Conversation compacted" } })],
-    ["a line with no id", JSON.stringify({ type: "user", message: { content: "hi" } })],
-    ["not JSON", "not json"],
+    ["a line with no id", { type: "user", message: { content: "hi" } }],
+    ["not an object", "not json"],
   ])("skips %s", (_name, lineText) => {
-    expect(readTranscriptLine(lineText)).toEqual([]);
+    expect(readTranscriptValue(lineText)).toEqual([]);
   });
 });
 
@@ -183,8 +177,8 @@ describe("running tools", () => {
 });
 
 describe("transcript edges", () => {
-  const line = (entry: object) => JSON.stringify({ uuid: "u1", ...entry });
-  const userLine = (content: unknown) => readTranscriptLine(line({ type: "user", message: { content } }));
+  const line = (entry: object) => ({ uuid: "u1", ...entry });
+  const userLine = (content: unknown) => readTranscriptValue(line({ type: "user", message: { content } }));
   test("a command's output tag partway through a message is a prompt", () => {
     expect(userLine("see <local-command-stdout>x</local-command-stdout>")).toEqual([
       { kind: "prompt", entryId: "u1", text: "see <local-command-stdout>x</local-command-stdout>", imageCount: 0 },
@@ -201,7 +195,7 @@ describe("transcript edges", () => {
   });
   test("a tool whose id isn't text isn't an entry", () => {
     const content = [{ type: "tool_use", id: 7, name: "Bash", input: {} }];
-    expect(readTranscriptLine(line({ type: "assistant", message: { content } }))).toEqual([]);
+    expect(readTranscriptValue(line({ type: "assistant", message: { content } }))).toEqual([]);
   });
 });
 
@@ -223,6 +217,6 @@ describe("numbering in conversation order", () => {
   });
   test("a structured tool's call holds its place instead of showing", () => {
     const content = [{ type: "tool_use", id: "s1", name: "mcp__talos__ask_decision", input: {} }];
-    expect(readTranscriptLine(JSON.stringify({ uuid: "u1", type: "assistant", message: { content } }))).toEqual([{ kind: "structured-call", toolUseId: "s1" }]);
+    expect(readTranscriptValue({ uuid: "u1", type: "assistant", message: { content } })).toEqual([{ kind: "structured-call", toolUseId: "s1" }]);
   });
 });

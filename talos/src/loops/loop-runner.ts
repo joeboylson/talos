@@ -1,19 +1,18 @@
-// Runs inside the session runner. Every check reads each loop file again, so
-// an edit counts from the next run.
-import type { Logger, LoopMessage, LoopRun } from "talos-shared";
+// Runs inside the session runner: talos-loops checks the loops, and a run
+// sends its session the loop's message.
+import type { Logger, LoopMessage } from "talos-shared";
 import { readPageFile } from "../subfolders";
+import { checkLoops as checkKeptLoops, repeatChecks, type LoopReport, type Readiness, type RunResult } from "../talos-loops";
 import type { SessionsConnection, SessionSummary } from "../talos-sessions";
-import { LOOP_CHECK_MS } from "./constants";
-import { addToHistory, loopSessionNames, readHistory, readLoop, removeAllLoops, removeLoop } from "./loop-files";
-import { checkLoop } from "./loop";
+import { loopStore, removeAllLoops } from "./loop-files";
 
 // Free means no turn running, no question open and no message waiting.
 const isFree = (session: SessionSummary): boolean => session.state === "idle" && !session.handoff && (session.waitingMessages ?? []).length === 0;
 
-const describeRun = (sessionName: string, run: LoopRun): string | null => {
-  if (run.outcome === "ended") return `loops: ${sessionName}'s loop reached its limit`;
-  if (run.outcome === "skipped" && run.reason === "machine-off") return `loops: ${sessionName}'s loop missed ${run.missedRuns} run(s) while the machine was off`;
-  return null;
+const readinessOf = (running: readonly SessionSummary[], sessionId: string): Readiness => {
+  const session = running.find((candidate) => candidate.sessionId === sessionId);
+  if (!session) return "gone";
+  return isFree(session) ? "ready" : "busy";
 };
 
 // The text to send: the loop's own, or its file's as it is now. Null when the
@@ -34,29 +33,20 @@ const messageText = async (message: LoopMessage, log: Logger): Promise<string | 
   return text?.trim() ? text : null;
 };
 
-const checkOneLoop = async (sessions: SessionsConnection, running: readonly SessionSummary[], sessionName: string, lastCheckMs: number, nowMs: number, log: Logger): Promise<void> => {
-  const session = running.find((candidate) => candidate.sessionName === sessionName);
-  if (!session) {
-    log.event(`loops: ${sessionName} ended, so its loop did too`);
-    return removeLoop(sessionName);
-  }
-  const loop = await readLoop(sessionName);
-  if (!loop) return;
-  const history = await readHistory(sessionName);
-  const check = { loop, history, lastCheckMs, nowMs };
-  const runs = checkLoop({ ...check, skipReason: isFree(session) ? null : "busy" });
-  const isSending = runs.some((run) => run.outcome === "sent");
-  const text = isSending ? await messageText(loop.message, log) : null;
-  const isSent = text !== null && (await sessions.send(sessionName, text)).ok;
-  // A file with nothing to send is an unreadable-file skip. A send the runner
-  // refuses (the session got busy) is a busy skip.
-  const skipReason = text === null ? "unreadable-file" : "busy";
-  const recorded = isSending && !isSent ? checkLoop({ ...check, skipReason }) : runs;
-  await addToHistory(sessionName, recorded);
-  recorded.forEach((run) => {
-    const line = describeRun(sessionName, run);
-    if (line && run.outcome === "skipped") log.warn(line);
-    else if (line) log.event(line);
+// A file with nothing to send is an unreadable skip. A send the runner
+// refuses (the session got busy) is a busy skip.
+const sendMessage = async (sessions: SessionsConnection, sessionId: string, message: LoopMessage, log: Logger): Promise<RunResult> => {
+  const text = await messageText(message, log);
+  if (text === null) return "unreadable";
+  return (await sessions.send(sessionId, text)).ok ? "ran" : "busy";
+};
+
+const logReport = (report: LoopReport, log: Logger): void => {
+  if ("error" in report) return log.warn(`loops: ${String(report.error)}`);
+  if ("isGone" in report) return log.event(`loops: ${report.name} ended, so its loop did too`);
+  report.runs.forEach((run) => {
+    if (run.outcome === "ended") log.event(`loops: ${report.name}'s loop reached its limit`);
+    if (run.outcome === "skipped" && run.reason === "missed") log.warn(`loops: ${report.name}'s loop missed ${run.missedRuns} run(s) while the machine was off`);
   });
 };
 
@@ -65,11 +55,14 @@ const checkOneLoop = async (sessions: SessionsConnection, running: readonly Sess
 export const checkLoops = async (sessions: SessionsConnection, lastCheckMs: number, nowMs: number, log: Logger): Promise<void> => {
   try {
     const running = await sessions.sessions();
-    const names = await loopSessionNames();
-    const results = await Promise.allSettled(names.map((sessionName) => checkOneLoop(sessions, running, sessionName, lastCheckMs, nowMs, log)));
-    results.forEach((result) => {
-      if (result.status === "rejected") log.warn(`loops: ${String(result.reason)}`);
+    const reports = await checkKeptLoops({
+      store: loopStore,
+      lastCheckMs,
+      nowMs,
+      canRun: (sessionId) => readinessOf(running, sessionId),
+      run: (loop) => sendMessage(sessions, loop.name, loop.job, log),
     });
+    reports.forEach((report) => logReport(report, log));
   } catch (error) {
     log.warn(`loops: couldn't check the loops: ${String(error)}`);
   }
@@ -77,15 +70,5 @@ export const checkLoops = async (sessions: SessionsConnection, lastCheckMs: numb
 
 export const runLoops = async (sessions: SessionsConnection, log: Logger): Promise<void> => {
   await removeAllLoops();
-  // Each check starts after the last one ends, so a slow send can't go out
-  // twice. The last check's time only needs to live in memory, because the
-  // loops end with the session runner. After the machine sleeps, the gap since
-  // that time is how checkLoop finds the runs it missed.
-  const checkThenWait = async (lastCheckMs: number): Promise<void> => {
-    const nowMs = Date.now();
-    await checkLoops(sessions, lastCheckMs, nowMs, log);
-    setTimeout(() => void checkThenWait(nowMs), LOOP_CHECK_MS);
-  };
-  const startedMs = Date.now();
-  setTimeout(() => void checkThenWait(startedMs), LOOP_CHECK_MS);
+  repeatChecks({ check: (lastCheckMs, nowMs) => checkLoops(sessions, lastCheckMs, nowMs, log) });
 };

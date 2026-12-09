@@ -47,14 +47,14 @@ export type AppMachine = {
   readFolders: () => Promise<Folder[]>;
   readRecentFolders: () => Promise<RecentFolder[]>;
   readLoops: () => Promise<Record<string, LoopShown>>;
-  loopNames: () => Promise<string[]>;
+  loopSessionIds: () => Promise<string[]>;
   readStatus: () => Promise<StatusFacts>;
   listPlace: (place: FolderPlace, after?: string) => Promise<Listing>;
   // The lines so far, then each new one, until it's stopped.
   followLog: (isRunner: boolean, onLines: (lines: string[]) => void) => () => void;
   startSession: (path: string, name: string | undefined) => Promise<string>;
   changeFolder: (command: FolderCommand) => Promise<void>;
-  openSessionMenu: (sessionName: string) => Promise<string | null>;
+  openSessionMenu: (sessionId: string) => Promise<string | null>;
   openHandoffMenu: () => Promise<string | null>;
   startService: () => void;
   stopService: () => void;
@@ -72,6 +72,7 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
 
   let page: Page = { kind: "sessions" };
   let sessions: SessionSummary[] | null = null;
+  const nameOf = (sessionId: string): string => sessions?.find((session) => session.sessionId === sessionId)?.name ?? sessionId;
   let folders: Folder[] | null = null;
   let recent: RecentFolder[] = [];
   let loops: Record<string, LoopShown> = {};
@@ -118,7 +119,7 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
     const chosen = chosenRow(rowsOf(items));
     screen.show({
       section: sectionOf(page),
-      title: titleOf(page),
+      title: titleOf(page, sessions ?? []),
       machineName: facts?.machineName ?? "",
       connection: facts ? connectionParts(facts) : [],
       view: page.kind === "session" ? "chat" : page.kind === "logs" ? "log" : "list",
@@ -231,7 +232,7 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
     screen.clearLog();
     leavePage = machine.followLog(isRunner, (lines) => !hasEnded && screen.addLogLines(lines));
   };
-  const openChat = async (sessionName: string) => {
+  const openChat = async (sessionId: string) => {
     const controller = new AbortController();
     leavePage = () => controller.abort();
     const openMenu = async (name: string) => {
@@ -239,10 +240,10 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
       return null;
     };
     const place = { parent: screen.chat, isPaused: () => dialog.isOpen(), signal: controller.signal, drafts, sentIds };
-    const why = await runAttach(renderer, connection, sessionName, { isColored, openMenu, place });
+    const why = await runAttach(renderer, connection, sessionId, { isColored, openMenu, place });
     if (controller.signal.aborted || hasEnded) return;
     go({ kind: "sessions" });
-    if (why !== leftRunning(sessionName)) show(why);
+    if (why !== leftRunning(nameOf(sessionId))) show(why);
   };
 
   const go = (next: Page): void => {
@@ -255,7 +256,7 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
     draw();
     if (next.kind === "folder") void listPlace(next.place);
     if (next.kind === "logs") openLog(next.isRunner);
-    if (next.kind === "session") void openChat(next.sessionName);
+    if (next.kind === "session") void openChat(next.sessionId);
     if (next.kind === "machine") void refresh();
   };
 
@@ -263,10 +264,10 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
     act(async () => {
       const name = await askText("Name (empty: its folder's name)", "", (typed) => (typed.length <= LIMITS.maxNameTextLength ? null : "a shorter name"));
       if (name === null) return;
-      const sessionName = await machine.startSession(path, name.trim() || undefined);
+      const sessionId = await machine.startSession(path, name.trim() || undefined);
       // Its page says it started.
       said = [];
-      go({ kind: "session", sessionName });
+      go({ kind: "session", sessionId });
     });
 
   // Where to start: recent folders first, as on the page, or any other path.
@@ -314,8 +315,9 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
     if (problem) return problem;
     // Read now, not from the list on screen, which may be behind.
     const isRunning = await connection.isRunning();
-    const names = isRunning ? await connection.sessions().then((running) => running.map(({ sessionName }) => sessionName), () => null) : [];
-    tell(updateWarning(names, await machine.loopNames().catch(() => null)));
+    const running = isRunning ? await connection.sessions().catch(() => null) : [];
+    const loopSessionIds = await machine.loopSessionIds().catch(() => null);
+    tell(updateWarning(running && running.map(({ sessionId, name }) => ({ id: sessionId, name })), loopSessionIds));
     if (await askYesNo("Update talos? This app closes first.", false, { active: "Update", inactive: "Cancel" })) end("update");
     return null;
   };
@@ -343,8 +345,8 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
   };
   const openActions = (row: Row | undefined): void => {
     if (row?.target.do === "go" && row.target.page.kind === "session") {
-      const { sessionName } = row.target.page;
-      return void act(() => machine.openSessionMenu(sessionName));
+      const { sessionId } = row.target.page;
+      return void act(() => machine.openSessionMenu(sessionId));
     }
     const folder = folders?.find(({ folderName }) => folderName === row?.folderName);
     if (folder) void openFolderMenu(folder);
@@ -405,11 +407,11 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
       return draw();
     }
     // An open chat shows its own.
-    if (!("sessionName" in event) || (page.kind === "session" && page.sessionName === event.sessionName)) return;
-    if (event.type === "notice") show(`${event.sessionName}: ${event.message}`);
+    if (!("sessionId" in event) || (page.kind === "session" && page.sessionId === event.sessionId)) return;
+    if (event.type === "notice") show(`${nameOf(event.sessionId)}: ${event.message}`);
     if (event.type !== "message-returned" || !event.requestId || !sentIds.has(event.requestId)) return;
-    drafts.giveBack(event.sessionName, event.text);
-    show(`${event.sessionName}: a message wasn't sent, so it's back in its message box`);
+    drafts.giveBack(event.sessionId, event.text);
+    show(`${nameOf(event.sessionId)}: a message wasn't sent, so it's back in its message box`);
   };
   // Follows the session runner while there is one, and looks again when there
   // isn't. Only one that isn't running means there are no sessions.

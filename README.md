@@ -49,12 +49,12 @@ outputs and its own tests. Each is a folder in the app for now. Why and how:
 | --- | --- | --- |
 | `talos-sessions` | Run Claude Code and get its conversation and structured answers back | Created: `talos/src/talos-sessions/` |
 | `talos-machine-link` | Keep a machine connected to the server | Created: `talos/src/talos-machine-link/` |
-| `talos-relay` | The server's live hub between machines and pages | Not created |
-| `talos-pairing` | Give a new machine its key | Not created |
-| `talos-sign-in` | Sign people in | Not created |
-| `talos-loops` | Run something on a schedule until a limit, skipping runs when it's busy or the machine was off | Not created (built inside talos for now: `talos/src/loops/`) |
+| `talos-relay` | The server's live hub between machines and pages | Created: `talos-server/src/talos-relay/` |
+| `talos-pairing` | Give a new machine its key | Created: `talos-server/src/talos-pairing/` and `talos/src/talos-pairing/` |
+| `talos-sign-in` | Sign people in | Created: `talos-server/src/talos-sign-in/` |
+| `talos-loops` | Run something on a schedule until a limit, skipping runs when it's busy or the machine was off | Created: `talos/src/talos-loops/` |
 | `talos-assignments` | Move tasks through a pipeline's steps, give out each step's work as an assignment (a FHIR R5 Task), and check the reports that come back | Created: `talos/src/talos-assignments/` (not used by talos yet) |
-| `talos-accounts` | Keep several Claude logins, watch each one's usage, and say which a session should use; replaces janus | Not created |
+| `talos-accounts` | Keep several Claude logins, watch each one's usage, and say which a session should use; replaces janus | Created: `talos/src/talos-accounts/` (not used by talos yet) |
 | `talos-utils` | General helpers more than one module needs; knows nothing about talos | Not created (only once a second module needs a helper) |
 
 Each module stands on its own: it depends on nothing else in talos, except
@@ -93,12 +93,13 @@ talos service install
 ```
 
 The script downloads main from GitHub into `~/.talos/app` (only talos and
-`talos-shared`), puts talos's own Bun 1.4.4 in `~/.talos/bun` (checked against
-Bun's checksums), saves the server's address in
-`~/.talos/talos.env`, and puts a `talos` command in `~/.local/bin`.
+`talos-shared`, with the packages `bun.lock` pins), puts talos's own Bun 1.4.4
+in `~/.talos/bun` (checked against Bun's checksums), saves the server's address
+in `~/.talos/talos.env` (keeping any other settings there), and puts a `talos`
+command in `~/.local/bin`.
 `talos service install` pairs the machine (the code shows in the terminal),
-then runs talos in the background and at every login, and again if it stops: a
-launch agent on macOS, a systemd user service on Linux. Its log is
+then runs talos in the background and at every login, and again if it crashes
+(not when a `talos connect` in a terminal takes over): a launch agent on macOS, a systemd user service on Linux. Its log is
 `~/.talos/talos.log`. On macOS, if you put a launcher first in the launch
 agent's `ProgramArguments` (like one with access to an external disk),
 `talos service install` and `talos update` keep it there. `talos status` says whether the machine is paired, the
@@ -143,18 +144,19 @@ Every command lives here. Names follow the glossary
 | `talos folders remove <folder\|path>` | Stops allowing a folder. Its name shows the path and asks first; its full saved path doesn't ask. Its running sessions (and their loops) keep going, and are listed with how to stop each one. |
 | `talos folders rename <folder> <new-name>` | Gives a folder a new name. Its path never changes. |
 | `talos folders files <folder\|path> on\|off [--confirm-path <path>]` | Turns a folder's file access on or off: whether loops set on the page can use files in it and its subfolders. It's off for every folder to start with, and another folder on the list inside it keeps its own setting. Turning it on warns and asks first (a broad folder also takes typing its full path); without a terminal it changes nothing, unless a script gives `--confirm-path` with the folder's exact real path. Turning it off stops those files from the next run. Files can be 100 KB at most. Links, and files in talos's own folder, are always refused. Files chosen with `-f` on the machine don't need it. |
-| `talos sessions [--json]` | Lists this machine's Claude sessions, and how full each one's conversation is. |
-| `talos sessions start [<folder>] [--name <name>] [--confirm-path <path>]` | Starts a session in a folder or any subfolder of one, given by the folder's name or a path (the current folder if none). It's named after the folder it starts in unless `--name` says otherwise. Anywhere else has to be allowed first, with the same warning and questions as `talos folders add`. Prints its identifier and its page. |
+| `talos sessions [--json]` | Lists this machine's Claude sessions by name, with each one's id and how full its conversation is. Wherever a command below takes `<session>`, it's the id, or the name if only one session has it. |
+| `talos sessions start [<folder>] [--name <name>] [--confirm-path <path>]` | Starts a session in a folder or any subfolder of one, given by the folder's name or a path (the current folder if none). It's named after the folder it starts in unless `--name` gives a name (any text), and gets a new id. Anywhere else has to be allowed first, with the same warning and questions as `talos folders add`. Prints its identifier and its page. |
 | `talos sessions <session> send "<text>"` | Sends a session a message, as from the page; with no text, sends what's piped in. |
 | `talos sessions [<session>] attach` | Shows a session's conversation as a full-screen chat in your terminal (with no session named, the only one running, or one you choose from a list). Each message shows at once, marked `░` until the session has it. Type a message (Enter sends it; Shift+Enter, Ctrl+J or `\` then Enter starts a new line; up and down bring back earlier ones), `y`/`n` for a permission question, a number for a question's choice; Claude's own questions come one at a time, each answered by number (like `1,3` when it takes several) or in your own words; Page Up, Page Down or the mouse wheel scroll, and selecting text with the mouse copies it, if your terminal allows that. With a message waiting for a turn to end, Tab picks it and Enter (or a click on `send now`) stops the turn and sends that message next; the others still wait. Messages are drawn as Markdown. Esc or Ctrl-C stops its turn (with none running, Ctrl-C leaves), Ctrl-D leaves it running; Ctrl+P opens the command list, where Loop shows, starts, changes, restarts or stops the session's loop, and you can hand the session off, set when sessions do, or set how long this session's replies may be. |
 | `talos sessions <session> open` | Prints the session's page address and opens it in the browser. |
 | `talos sessions <session> stop` | Ends a session. |
+| `talos sessions <session> rename "<name>"` | Gives a session a new name: any text without line breaks or hidden characters. Its id, page address and loop stay. The page's session menu and the chat's command list (Ctrl+P) rename it too. |
 | `talos sessions <session> loop "<text>"\|-f <file> --cron "<schedule>" --runs <n>\|--until <date>` | Starts a loop: sends the session that message (or, with `-f`/`--file`, the file's text, read again before every run) on a cron schedule, in the machine's own time, until it has sent it `--runs` times (999 at most) or until `--until` (7 days at most; a date alone means the end of that day). A run due while the session is busy, while the machine is off, or when its file is missing or empty, is skipped. A session has one loop at most, and it ends with the session. The session's loop button on the page starts, shows, changes, restarts and stops it too. There, a file has to be in a folder with file access (`talos folders files`), checked when it's saved and before every run. |
 | `talos sessions <session> loop [--json]` | Shows the session's loop: its message, schedule, limit, runs sent, next run and its latest runs. |
 | `talos sessions <session> loop edit ["<text>"\|-f <file>] [--cron ...] [--runs ...\|--until ...]` | Changes a running loop; the change counts from its next run. |
 | `talos sessions <session> loop restart [--runs ...\|--until ...]` | Starts a loop again, counting its runs from now, as after it reaches its limit. |
 | `talos sessions <session> loop stop` | Ends the loop; the session keeps running. |
-| `talos sessions <session> handoff` | Hands a session off once its turn is over (or stops the turn first, with `mid-task` timing): it writes a note, its conversation is cleared, and it picks up from the note. Nothing is cleared until the note is saved (in `~/.talos/handoffs/<session>/`, newest 50 kept), and the note never counts as your approval. |
+| `talos sessions <session> handoff` | Hands a session off once its turn is over (or stops the turn first, with `mid-task` timing): it writes a note, its conversation is cleared, and it picks up from the note. Nothing is cleared until the note is saved (in `~/.talos/handoffs/<session>/`, newest 50 kept, removed when the session ends), and the note never counts as your approval. |
 | `talos handoff [--auto on\|off] [--warn <percent>] [--at <percent>] [--timing after-task\|mid-task] [--json]` | Shows or changes when this machine's sessions hand off: by themselves or only when asked, how full a conversation is at the warning (60%) and at the handoff (80%), and whether to wait for the running turn (`after-task`) or stop it and go on with it afterwards (`mid-task`). Talos turns off Claude Code's automatic compacting, so with auto off, or a very long turn, a conversation can fill up and stop with an error. |
 | `talos runner stop` | Ends the session runner and every session in it. |
 

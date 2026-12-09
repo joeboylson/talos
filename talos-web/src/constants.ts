@@ -32,6 +32,11 @@ export const MAX_AHEAD_PLACES = 40;
 export const MAX_AHEAD_AT_ONCE = 2;
 export const MAX_REMEMBERED_LISTS = 300;
 
+// After a reconnect, how long to wait before calling a message sent just
+// before the drop lost: the server sends the machine list first, then every
+// saved entry, and a message saved meanwhile shows up among those.
+export const LOST_SEND_CHECK_MS = 5000;
+
 // How long a start may take to answer, and then for its session to show up.
 export const START_WAIT_MS = 30_000;
 export const START_ROW_WAIT_MS = 5000;

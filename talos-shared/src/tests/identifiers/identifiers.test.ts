@@ -1,25 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { buildIdentifier, buildPagePath, isIdentifierName, parseIdentifier, pickUniqueName, toIdentifierName } from "../../identifiers";
+import { buildIdentifier, buildPagePath, isIdentifierName, isSessionNameText, pickUniqueName, toIdentifierName, toSessionName } from "../../identifiers";
 import { LIMITS } from "../../limits";
 
 describe("identifiers", () => {
-  test("build and parse are opposites", () => {
-    const parts = ["machines", "work-mac", "sessions", "fix-login"];
-    expect(buildIdentifier(parts)).toBe("talos:machines:work-mac:sessions:fix-login");
-    expect(parseIdentifier(buildIdentifier(parts))).toEqual(parts);
-  });
-
-  test("the bare root has no parts", () => {
+  test("build joins the parts after the root", () => {
+    expect(buildIdentifier(["machines", "work-mac", "sessions", "fix-login"])).toBe("talos:machines:work-mac:sessions:fix-login");
     expect(buildIdentifier([])).toBe("talos");
-    expect(parseIdentifier("talos")).toEqual([]);
   });
-
-  test.each([["omicron:machines"], ["machines:work-mac"], ["talos::work-mac"], ["talos:machines:"], [""]])(
-    "%p isn't a Talos identifier",
-    (identifier) => {
-      expect(parseIdentifier(identifier)).toBeNull();
-    },
-  );
 
   test("page paths use the same parts", () => {
     expect(buildPagePath(["machines", "work-mac"])).toBe("/machines/work-mac");
@@ -84,4 +71,22 @@ test.each([
   [5, false],
 ])("isIdentifierName %p", (value, expected) => {
   expect(isIdentifierName(value)).toBe(expected);
+});
+
+describe("session names", () => {
+  test.each([
+    ["fix login @ work", true],
+    ["a\nb", false],
+    ["a\u200bb", false],
+    ["a\u202eb", false],
+    ["a\u2028b", false],
+    ["a\u2029b", false],
+    ["\ufeffa", false],
+  ])("isSessionNameText %p", (value, expected) => {
+    expect(isSessionNameText(value)).toBe(expected);
+  });
+
+  test("toSessionName turns runs of unshown characters into one space, then trims", () => {
+    expect(toSessionName("\u200bfix\u200b\u202e\nlogin\u2028")).toBe("fix login");
+  });
 });

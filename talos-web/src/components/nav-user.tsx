@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { buildInitials } from "@/describe";
+import { useProgressShown } from "@/progress-shown";
 import { THEME_CHOICES, THEME_LABELS, type ThemeChoice } from "@/theme";
 
 type AccountProps = { currentUser: CurrentUserResponse; onSignOut: () => void };
@@ -28,6 +30,7 @@ const Initials = ({ currentUser }: Pick<AccountProps, "currentUser">) => (
 
 const AccountMenu = ({ currentUser, onSignOut, side, children }: AccountProps & { side: "top" | "bottom"; children: ReactNode }) => {
   const { themeChoice, setThemeChoice } = useTheme();
+  const { shown, setIsShown } = useProgressShown();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
@@ -44,6 +47,10 @@ const AccountMenu = ({ currentUser, onSignOut, side, children }: AccountProps & 
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem className="min-h-11 md:min-h-8" checked={shown.isShown} onCheckedChange={(checked) => setIsShown(checked === true)}>
+          Progress bars
+        </DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="min-h-11 md:min-h-8" onClick={onSignOut}>
           <LogOutIcon />

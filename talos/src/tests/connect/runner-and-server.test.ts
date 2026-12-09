@@ -30,16 +30,23 @@ const startRunner = (home: string, endAfterMs: number, keepsRunning = false) => 
       if (path === "/sessions") return Response.json([web]);
       if (path !== "/events") return new Response("?", { status: 404 });
       const lineOf = (event: object) => new TextEncoder().encode(`${JSON.stringify(event)}\n`);
+      // talos can drop the stream before the timers fire; writing to it then
+      // throws later, inside whichever test file runs next.
+      let isOpen = true;
       return new Response(
         new ReadableStream({
           start(controller) {
             controller.enqueue(lineOf({ type: "sessions", sessions: [web] }));
             // Halfway, so talos is connected to the server by then.
-            setTimeout(() => controller.enqueue(lineOf({ type: "notice", sessionId: "web", message: "out of room" })), endAfterMs / 2);
+            setTimeout(() => isOpen && controller.enqueue(lineOf({ type: "notice", sessionId: "web", message: "out of room" })), endAfterMs / 2);
             setTimeout(() => {
-              controller.close();
+              if (isOpen) controller.close();
+              isOpen = false;
               if (!keepsRunning) runner.stop(true);
             }, endAfterMs);
+          },
+          cancel() {
+            isOpen = false;
           },
         }),
       );

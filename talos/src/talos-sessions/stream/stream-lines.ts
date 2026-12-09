@@ -17,8 +17,14 @@ export type StreamEvent =
   | { type: "permission-cancel"; requestId: string }
   | { type: "control-answer"; requestId: string; isOk: boolean }
   | { type: "context-use"; usedTokens: number; maxTokens: number }
+  | { type: "usage-limits"; limits: UsageLimits }
   // conversationId: the id Claude Code now saves the conversation under.
   | { type: "reset"; conversationId: string | null };
+
+// What Claude Code reported about its account's usage limits, by its own
+// names for them (five_hour, seven_day): how full each is, 0–100, and when
+// it resets.
+export type UsageLimits = Record<string, { percent: number; resetsAtMs: number | null }>;
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const textField = (value: Record<string, unknown>, field: string): string | null => (typeof value[field] === "string" ? (value[field] as string) : null);
@@ -49,6 +55,24 @@ const readControlAnswer = (line: Record<string, unknown>): StreamEvent | null =>
   return requestId && isPlainObject(response) ? { type: "control-answer", requestId, isOk: response.subtype === "success" } : null;
 };
 
+const MAX_PERCENT = 100;
+const MS_PER_SECOND = 1000;
+
+// { type: "rate_limit_event", rate_limit_info: { unifiedWindows: { five_hour:
+// { utilization: 0.15, resetsAt: <unix seconds> }, ... } } }. A window that
+// can't be read is left out; with none, the line says nothing.
+const readUsageLimits = (line: Record<string, unknown>): StreamEvent | null => {
+  const info = line.rate_limit_info;
+  const windows = isPlainObject(info) ? info.unifiedWindows : null;
+  if (!isPlainObject(windows)) return null;
+  const limits = Object.entries(windows).flatMap(([name, window]) => {
+    if (!isPlainObject(window) || typeof window.utilization !== "number" || !Number.isFinite(window.utilization)) return [];
+    const resetsAtMs = typeof window.resetsAt === "number" && Number.isFinite(window.resetsAt) ? window.resetsAt * MS_PER_SECOND : null;
+    return [[name, { percent: window.utilization * MAX_PERCENT, resetsAtMs }] as const];
+  });
+  return limits.length === 0 ? null : { type: "usage-limits", limits: Object.fromEntries(limits) };
+};
+
 // A line a sub-agent's work made (parent_tool_use_id set) isn't the session's
 // own conversation, as a sub-agent's lines in the saved file aren't.
 export const readStreamLine = (lineText: string): StreamEvent | null => {
@@ -67,6 +91,7 @@ export const readStreamLine = (lineText: string): StreamEvent | null => {
     return requestId ? { type: "permission-cancel", requestId } : null;
   }
   if (type === "control_response") return readControlAnswer(line);
+  if (type === "rate_limit_event") return readUsageLimits(line);
   if (type === "conversation_reset") return { type: "reset", conversationId: textField(line, "new_conversation_id") };
   return null;
 };

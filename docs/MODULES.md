@@ -84,7 +84,10 @@ Each block below is listed as what goes in → what comes out.
     stream), the path of the folder it started in, whether its mod's link is up or lost, whether its running
     turn was started by Claude Code on its own, its asks
     (state and latest answer per kind), its open outputs, the newest output
-    of each kind that keeps it, its conversation as
+    of each kind that keeps it, what its Claude Code reported about its
+    usage limits (a `usage-limits` event: each limit by Claude Code's own
+    name, like `five_hour` and `seven_day`, with its percent used, 0–100,
+    and when it resets, from Claude Code's `rate_limit_event`), its conversation as
     entries in conversation order (outputs and dropped markers included),
     how full its conversation is and how far a handoff has got, the handoff
     settings, its waiting messages (each with its id), the permission questions it waits on (each with
@@ -92,6 +95,11 @@ Each block below is listed as what goes in → what comes out.
     options), notices like a dropped answer, and each
     waiting message given back (with the request id it was sent with) when
     an interrupt means it won't go in.
+  - Also, for a program that runs Claude Code itself (talos: its small
+    check of an account's usage): `findPinnedClaudeCode(home)` (the pinned
+    Claude Code's path, pinned first if need be; null when the machine
+    hasn't that version) and `buildSessionEnv(env, extra)` (an environment
+    without Claude Code's session marks, plus the extra).
   - Refusal codes: `no-such-session`, `already-running`, `too-many-sessions`,
     `folder-not-allowed`, `folder-missing`, `folder-unreadable`,
     `folder-slow`, `folder-busy` and `folder-failed` (the folder check's own
@@ -327,19 +335,36 @@ Each block below is listed as what goes in → what comes out.
     choice; the start settings for an account (its login in
     `CLAUDE_CODE_OAUTH_TOKEN`, for the environment only, never the command
     line).
-  - Holds: the switching rules and reading them, reset handling, and
-    Claude's usage reader: the endpoint Claude Code's `/usage` reads
-    (undocumented, so it may change), with `fetch` passed in.
+  - Holds: the switching rules and reading them, reset handling, and two
+    Claude usage readers. `claudeCodeUsageReader({ run })` runs Claude Code
+    on the account's login (`run(env)` is the program's: which Claude Code,
+    a tiny prompt with `--output-format stream-json --verbose`, a time
+    limit; it returns the stdout lines) and takes the last usage it reports
+    (its `rate_limit_event`, read by `readClaudeCodeRateLimit`: utilization
+    0–1 as a percent, `resetsAt` in seconds, `five_hour` and `seven_day` as
+    `five-hour` and `weekly` per `CLAUDE_CODE_LIMIT_NAMES`, other windows
+    left out); a result marked as an error with a 401 or authentication
+    message is a refused login. It works with any login, and each read uses
+    a little of the account's allowance. `claudeUsageReader({ fetch })`
+    asks the endpoint Claude Code's `/usage` reads (undocumented, so it may
+    change); it needs a login with the profile and usage scopes, which a
+    `claude setup-token` login hasn't (it answers 429), so it suits only
+    logins made another way.
   - Calls: `chooseAccount`, `newHits`, `checkUsage`, `readRules`,
+    `claudeCodeUsageReader`, `readClaudeCodeRateLimit`,
     `claudeUsageReader`, `readClaudeUsageAnswer`, `startSettings`,
-    `limitsHit`, `windowAt`, `hideLogins`.
+    `limitsHit`, `windowAt`, `hideLogins`, plus `CLAUDE_LIMITS` and
+    `CLAUDE_CODE_LIMIT_NAMES`.
   - Needs from `talos-sessions`: extra env for one session when it starts
     (done: `start(..., { env })`), and restarting a session with new env
     while keeping its conversation, between turns (done:
     `restart(sessionId, { env })`).
   - Used by talos: `talos accounts` keeps the accounts and the machine's
     switching rules (`talos/src/accounts/`), and the running talos chooses
-    the current account and moves sessions to it.
+    the current account and moves sessions to it. Talos reads usage from
+    its sessions' reports (talos-sessions' `usage-limits` event) and, for an
+    account none has reported for in 15 minutes, a small check through
+    `claudeCodeUsageReader`.
   - Shown by: `examples/night-batch`, `examples/usage-board`,
     `examples/ci-runners`.
   - Lives in: `talos/src/talos-accounts/`, tests in its own `tests/` and each

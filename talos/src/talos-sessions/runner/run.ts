@@ -6,17 +6,15 @@ import { uptime } from "node:os";
 import { chmod, lstat, mkdir, rm } from "node:fs/promises";
 import { checkCatalog } from "../kinds";
 import { parseJsonOrNull } from "../json";
-import { join } from "node:path";
 import {
   ASK_CHECK_MS,
   CLAUDE_COMMAND,
-  CLAUDE_VERSIONS_FOLDER,
   HOME_MODE,
   MOD_FOLDER,
   PINNED_CLAUDE_CODE_VERSION,
   RUNNER_SOCKET_MODE,
 } from "../constants";
-import { pinClaudeCode } from "../claude/pinned-claude";
+import { findPinnedClaudeCode } from "../claude/pinned-claude";
 import { checkLinkSilence, linkServeOptions } from "./link-server";
 import { snapshotMod } from "./mod-snapshot";
 import { controlServeOptions, stopRunner } from "./control-server";
@@ -70,13 +68,11 @@ const endLeftSessionGroups = async (file: string): Promise<void> => {
   await rm(file, { force: true });
 };
 
-// The Claude Code every session runs: the pinned copy, made from `claude` on
-// the path or the installer's folder for that version. Without one, sessions
+// The Claude Code every session runs (the pinned copy). Without one, sessions
 // are refused: the mod loads only in that version, and a session without it
 // would never report its start.
-const pinClaudeCodeOrRefuse = (pinnedFolder: string): readonly string[] => {
-  const candidates = [Bun.which(CLAUDE_COMMAND), join(CLAUDE_VERSIONS_FOLDER, PINNED_CLAUDE_CODE_VERSION)];
-  const pinned = pinClaudeCode(pinnedFolder, PINNED_CLAUDE_CODE_VERSION, candidates);
+const pinClaudeCodeOrRefuse = (home: string): readonly string[] => {
+  const pinned = findPinnedClaudeCode(home);
   if (pinned) {
     runnerState.expectedClaudeVersion = PINNED_CLAUDE_CODE_VERSION;
     return [pinned];
@@ -94,7 +90,7 @@ export const runSessionRunner = async (inputs: RunnerInputs): Promise<void> => {
   const lengthProblem = inputs.replyLength && replyLengthProblem(inputs.replyLength);
   if (lengthProblem) throw new Error(lengthProblem);
   useRunnerInputs(inputs);
-  const { home, runnerSocket, linkSocket, runnerLock, modSnapshots, pinnedClaudeCode } = paths();
+  const { home, runnerSocket, linkSocket, runnerLock, modSnapshots } = paths();
   await claimHome(home);
   if (!takeRunnerLock(runnerLock)) {
     log.event("runner: another session runner holds this home; leaving it be");
@@ -103,7 +99,7 @@ export const runSessionRunner = async (inputs: RunnerInputs): Promise<void> => {
   loadHandoffSettings();
   await endLeftSessionGroups(paths().sessionGroups);
   // Tests pass their own Claude Code (a stand-in), which isn't pinned.
-  if (!inputs.claudeCommand) useRunnerInputs({ ...inputs, claudeCommand: pinClaudeCodeOrRefuse(pinnedClaudeCode) });
+  if (!inputs.claudeCommand) useRunnerInputs({ ...inputs, claudeCommand: pinClaudeCodeOrRefuse(home) });
   runnerState.modSnapshotFolder = snapshotMod(MOD_FOLDER, modSnapshots, PINNED_CLAUDE_CODE_VERSION).folder;
   // A stop from the system (logout, kill) ends the sessions, the same as stopRunner.
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => void stopRunner());

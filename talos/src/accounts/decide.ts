@@ -1,7 +1,9 @@
 // Which account the machine's sessions run on, and what changes when that
 // choice does. Pure: the watcher (watcher.ts) reads usage and runs sessions.
 import { LIMITS, type AccountShown, type AccountsShown } from "talos-shared";
-import { chooseAccount, newHits, windowAt, type LimitHit, type UsageCheck } from "../talos-accounts";
+import { CLAUDE_CODE_LIMIT_NAMES, chooseAccount, newHits, windowAt, type LimitHit, type Usage, type UsageCheck } from "../talos-accounts";
+import type { UsageLimits } from "../talos-sessions";
+import { USAGE_FRESH_MS } from "./constants";
 import type { AccountState, SavedAccounts, SwitchRules } from "./store";
 
 export type MachineChoice = { current: string | null; reason: string; hits: LimitHit[] };
@@ -11,13 +13,71 @@ const MINUTES_PER_HOUR = 60;
 const HOURS_PER_DAY = 24;
 const HOURS_SHOWN_UP_TO = 48;
 
-// "in 40m", "in 5h", "in 3d": how long until a limit resets.
-export const resetsIn = (resetsAtMs: number | null, nowMs: number): string | null => {
-  if (resetsAtMs === null) return null;
-  const minutes = Math.max(1, Math.round((resetsAtMs - nowMs) / MS_PER_MINUTE));
+// "40m", "5h", "3d".
+const durationText = (ms: number): string => {
+  const minutes = Math.max(1, Math.round(ms / MS_PER_MINUTE));
   const hours = Math.round(minutes / MINUTES_PER_HOUR);
-  if (minutes < MINUTES_PER_HOUR) return `in ${minutes}m`;
-  return hours <= HOURS_SHOWN_UP_TO ? `in ${hours}h` : `in ${Math.round(hours / HOURS_PER_DAY)}d`;
+  if (minutes < MINUTES_PER_HOUR) return `${minutes}m`;
+  return hours <= HOURS_SHOWN_UP_TO ? `${hours}h` : `${Math.round(hours / HOURS_PER_DAY)}d`;
+};
+
+// "in 40m", "in 5h", "in 3d": how long until a limit resets.
+export const resetsIn = (resetsAtMs: number | null, nowMs: number): string | null =>
+  resetsAtMs === null ? null : `in ${durationText(resetsAtMs - nowMs)}`;
+
+// "5m ago": how old a usage read is.
+export const readAgo = (readAtMs: number | null, nowMs: number): string | null =>
+  readAtMs === null ? null : `${durationText(nowMs - readAtMs)} ago`;
+
+// What a session's Claude Code reported, under talos-accounts' limit names.
+export const usageFromSession = (limits: UsageLimits, readAtMs: number): Usage | null => {
+  const named = Object.entries(limits).flatMap(([claudeCodeName, window]) => {
+    const name = CLAUDE_CODE_LIMIT_NAMES[claudeCodeName];
+    return name ? [[name, window] as const] : [];
+  });
+  return named.length === 0 ? null : { readAtMs, limits: Object.fromEntries(named) };
+};
+
+const newerUsage = (first: Usage | undefined, second: Usage | undefined): Usage | undefined =>
+  !first || (second && second.readAtMs > first.readAtMs) ? second : first;
+
+// Each account's newest usage: the last saved, or what a session reported since.
+export const newestUsage = (names: readonly string[], saved: Readonly<Record<string, Usage>>, reported: Readonly<Record<string, Usage>>): Record<string, Usage> =>
+  Object.fromEntries(names.flatMap((name) => {
+    const usage = newerUsage(saved[name], reported[name]);
+    return usage ? [[name, usage]] : [];
+  }));
+
+// The accounts to read with a small check: usage unknown or older than
+// USAGE_FRESH_MS (a session reporting keeps it fresh), and no small check
+// tried in that time.
+export const accountsDue = (names: readonly string[], known: Readonly<Record<string, Usage>>, triedAtMs: Readonly<Record<string, number>>, nowMs: number): string[] =>
+  names.filter((name) => {
+    const isStale = nowMs - (known[name]?.readAtMs ?? -Infinity) >= USAGE_FRESH_MS;
+    const isTryDue = nowMs - (triedAtMs[name] ?? -Infinity) >= USAGE_FRESH_MS;
+    return isStale && isTryDue;
+  });
+
+// The usage check after this round: the small checks' results for the
+// accounts checked, the newest known usage for the rest. An account a session
+// has reported for since `before` works, so its problem and refusal go.
+export const combineUsage = ({ names, before, reported, checked, fresh }: {
+  names: readonly string[];
+  before: UsageCheck;
+  reported: Readonly<Record<string, Usage>>;
+  checked: readonly string[];
+  fresh: UsageCheck;
+}): UsageCheck => {
+  const isHeardFrom = (name: string) => (reported[name]?.readAtMs ?? -Infinity) > (before.usage[name]?.readAtMs ?? -Infinity);
+  const isKept = (name: string) => !checked.includes(name) && !isHeardFrom(name);
+  return {
+    usage: { ...newestUsage(names, before.usage, reported), ...fresh.usage },
+    problems: Object.fromEntries(names.flatMap((name) => {
+      const problem = fresh.problems[name] ?? (isKept(name) ? before.problems[name] : undefined);
+      return problem ? [[name, problem]] : [];
+    })),
+    refused: names.filter((name) => fresh.refused.includes(name) || (isKept(name) && before.refused.includes(name))),
+  };
 };
 
 // A held account wins. Next come switching's rules. With switching off, it

@@ -24,6 +24,8 @@
 //   ends on an error instead, and in one named slow-note… it takes 2 s.
 // - "go-compact": a question, then Claude Code compacting the conversation.
 // - "env NAME": says NAME=<its value in this Claude's environment>.
+// - "usage 15 73": reports its usage limits as Claude Code does: five_hour
+//   15% and seven_day 73% full.
 // - "say-long 12000000": says a text that long, as one stream line.
 // Anything else is a message it answers by ending its turn.
 // A message that arrives while a turn runs joins it, as in Claude Code: it's
@@ -103,6 +105,12 @@ const runTurnSteps = async (text: string): Promise<boolean> => {
   }
   const sayLong = /^say-long (\d+)$/.exec(text);
   if (sayLong) saveText("x".repeat(Number(sayLong[1])));
+  const usage = /^usage (\d+) (\d+)$/.exec(text);
+  if (usage) {
+    const window = (percent: string, resetsAt: number) => ({ utilization: Number(percent) / 100, resetsAt, status: "allowed" });
+    const unifiedWindows = { five_hour: window(usage[1]!, 1796855400), seven_day: window(usage[2]!, 1796922000) };
+    emit({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt: 1796855400, rateLimitType: "five_hour", isUsingOverage: false, unifiedWindows } });
+  }
   if (text.startsWith("env ")) saveText(`${text.slice(4)}=${process.env[text.slice(4)] ?? ""}`);
   if (text.startsWith("keep ")) await callTool("mcp__talos__send_kept", { text: text.slice(5) });
   if (text === "go2") {

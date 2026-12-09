@@ -169,6 +169,10 @@ docs. Use these and no others.
   accounts saved, sessions use the machine's own Claude login.
 - **usage limit**: how much of an account Claude lets it use in a while: the
   **five-hour** and the **weekly** limit, each a percent used and when it resets.
+- **small check**: a one-word reply from the cheapest model, run on an
+  account's login only to read its usage, which Claude Code reports as it
+  runs. For an account no session has reported usage for in 15 minutes; it
+  uses a little of the account's allowance.
 - **current account**: the account a machine's new sessions start on, and
   the one switching moves its running sessions to (each **restarts** between
   turns on it, keeping its conversation).

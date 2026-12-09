@@ -35,6 +35,15 @@ describe("reading the stream", () => {
     const asks = streamEvents.filter((event) => event.type === "permission-ask");
     expect(asks).toEqual([{ type: "permission-ask", requestId: expect.any(String), toolUseId: expect.stringMatching(/^toolu_/), tool: "Bash", input: { command: "touch made-by-probe", description: "make a file" } }]);
   });
+  test("a rate_limit_event gives the usage limits Claude Code reported, by its own names", () => {
+    const line = (unifiedWindows: unknown) => JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt: 1796855400, unifiedWindows }, uuid: "u", session_id: "s" });
+    expect(readStreamLine(line({ five_hour: { utilization: 0.15, resetsAt: 1796855400, status: "allowed" }, seven_day: { utilization: 0.73 }, odd: { utilization: "x" } }))).toEqual({
+      type: "usage-limits",
+      limits: { five_hour: { percent: 15, resetsAtMs: 1796855400000 }, seven_day: { percent: 73, resetsAtMs: null } },
+    });
+    expect(readStreamLine(line({ five_hour: null }))).toBeNull();
+    expect(readStreamLine(line(undefined))).toBeNull();
+  });
   test("/clear says the conversation was reset", () => {
     expect(streamEvents.filter((event) => event.type === "reset")).toEqual([{ type: "reset", conversationId: "33889d64-ba43-4c5e-b1f5-41045794d5da" }]);
   });

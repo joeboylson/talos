@@ -159,8 +159,8 @@ Every command lives here. Names follow the glossary
 | `talos sessions <session> handoff` | Hands a session off once its turn is over (or stops the turn first, with `mid-task` timing): it writes a note, its conversation is cleared, and it picks up from the note. Nothing is cleared until the note is saved (in `~/.talos/handoffs/<session>/`, newest 50 kept, removed when the session ends), and the note never counts as your approval. |
 | `talos handoff [--auto on\|off] [--warn <percent>] [--at <percent>] [--timing after-task\|mid-task] [--json]` | Shows or changes when this machine's sessions hand off: by themselves or only when asked, how full a conversation is at the warning (60%) and at the handoff (80%), and whether to wait for the running turn (`after-task`) or stop it and go on with it afterwards (`mid-task`). Talos turns off Claude Code's automatic compacting, so with auto off, or a very long turn, a conversation can fill up and stop with an error. |
 | `talos runner stop` | Ends the session runner and every session in it. |
-| `talos accounts [--json]` | Lists the Claude accounts saved on this machine: each one's five-hour and weekly usage (percent, and when it resets) and any problem reading it, the account new sessions start on and why, switching's rules, and which session is on which account. |
-| `talos accounts add <name> [--from-stdin]` | Saves a long-lived login for an account, as `janus run` does the first time: it runs `claude setup-token`, which opens your browser (sign in there as that account), and asks for the token it prints, hidden. A script pipes the token in with `--from-stdin` instead. It checks the login with one usage read before saving it. Adding a name again replaces its login. |
+| `talos accounts [--json]` | Lists the Claude accounts saved on this machine: each one's last known five-hour and weekly usage (percent, and when it resets), how long ago it was read, and any problem reading it (an account with no usage known yet gets a small check), the account new sessions start on and why, switching's rules, and which session is on which account. |
+| `talos accounts add <name> [--from-stdin]` | Saves a long-lived login for an account, as `janus run` does the first time: it runs `claude setup-token`, which opens your browser (sign in there as that account), and asks for the token it prints, hidden. A script pipes the token in with `--from-stdin` instead. It checks the login with one small check before saving it: a login Claude refuses isn't saved; if the usage can't be read for another reason (like a rate limit), it's saved anyway with a warning. Adding a name again replaces its login. |
 | `talos accounts remove <name>` | Forgets an account's login (asks first in a terminal). Its sessions move to another account after their turns. |
 | `talos accounts auto on\|off [--order <a,b>] [--weekly <percent>\|off] [--five-hour <percent>\|off] [--notify-only on\|off] [--move-back on\|off]` | Turns switching on or off. On, once an account reaches a limit's percent (99% of both to start, as janus), every session moves to the next account in order with room, and back once the earlier one resets; `--notify-only on` only says so. Off, sessions stay on the account they're on. Flags change one setting at a time; `--order` starts as every account in the order added. |
 | `talos accounts use <name>` | Holds every session on one account, as `janus use` does: nothing switches until `talos accounts resume`. |
@@ -192,9 +192,15 @@ folders whose contents you trust, now and later.
 **Accounts.** With no accounts saved, sessions use the machine's own Claude
 login, as always. Once there are some, each session runs on one account's
 long-lived login, passed only in its environment (`CLAUDE_CODE_OAUTH_TOKEN`,
-never its command line). The running `talos` reads every account's usage
-every 2 minutes (and as soon as a `talos accounts` command changes them),
-chooses the current account by the rules, and has the session runner restart
+never its command line). A long-lived login can't read Claude's usage
+page, so usage comes from Claude Code itself, which reports it as it runs:
+each session's report counts for the account it's on, at no cost. An
+account no session has reported for in 15 minutes gets a **small check**:
+the pinned Claude Code asked for a one-word reply from the cheapest model
+(haiku), at most once every 15 minutes per account. Each small check uses a
+little of that account's allowance. Every 2 minutes (and as soon as a
+`talos accounts` command changes them) the running `talos` takes the newest
+usage, chooses the current account by the rules, and has the session runner restart
 each session that isn't on it after its turn, keeping its conversation. New
 sessions start on the current account. Each switch, limit reached and
 refused login is logged and shown on the page as a notice (janus's macOS
@@ -202,7 +208,7 @@ notifications aren't used). The page only shows accounts: they change with
 `talos accounts`. The logins are kept in `~/.talos/accounts.json` (only you
 can read it), what was last read in `~/.talos/account-state.json`, and which
 session is on which account in `~/.talos/session-accounts.json`. They go
-nowhere but Anthropic, for the usage check.
+nowhere but Anthropic, through Claude Code.
 
 Sessions run in the session runner, a background program `talos` starts on
 each machine. It holds the Claude Code sessions, so they keep running

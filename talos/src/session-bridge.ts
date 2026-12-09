@@ -2,13 +2,15 @@
 // to the server and the page. The module knows nothing of talos-shared, so this
 // is the one place the two meet.
 import type { SessionEntry, SessionSummary } from "talos-shared";
-import type { RunnerEvent, SessionEntry as RunnerEntry, SessionSummary as RunnerSummary } from "./talos-sessions";
+import type { RunnerEvent, SessionEntry as RunnerEntry, SessionSummary as RunnerSummary, UsageLimits } from "./talos-sessions";
 
 export type SharedRunnerEvent =
   | { type: "sessions"; sessions: SessionSummary[] }
   | { type: "session-entries"; sessionId: string; entries: SessionEntry[] }
   | { type: "notice"; sessionId: string; message: string }
-  | { type: "message-returned"; sessionId: string; text: string; requestId?: string };
+  | { type: "message-returned"; sessionId: string; text: string; requestId?: string }
+  // Only for the accounts watcher on this machine; never sent on.
+  | { type: "usage-limits"; sessionId: string; limits: UsageLimits };
 
 // The module's summary is the shared one's general shape; its kinds' fields are
 // checked where they're read (talos-shared's statusOf and openDecisionOf).
@@ -37,6 +39,6 @@ const toSharedEntry = (entry: RunnerEntry): SessionEntry => entry;
 
 export const toSharedEvent = (runnerEvent: RunnerEvent): SharedRunnerEvent => {
   if (runnerEvent.type === "sessions") return { type: "sessions", sessions: runnerEvent.sessions.map(toSharedSummary) };
-  if (runnerEvent.type === "notice" || runnerEvent.type === "message-returned") return runnerEvent;
+  if (runnerEvent.type === "notice" || runnerEvent.type === "message-returned" || runnerEvent.type === "usage-limits") return runnerEvent;
   return { type: "session-entries", sessionId: runnerEvent.sessionId, entries: runnerEvent.entries.map(toSharedEntry) };
 };

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // The accounts commands as a script runs them, each in a process of its own
-// with a scratch TALOS_HOME, a fake Anthropic and the login piped in. No
+// with a scratch TALOS_HOME, a fake Claude Code and the login piped in. No
 // login may show anywhere but the accounts file.
 const root = mkdtempSync(join(tmpdir(), "talos-accounts-"));
 const home = join(root, "talos");
@@ -21,20 +21,25 @@ writeFileSync(
   import { parseCommand } from ${JSON.stringify(join(src, "commands.ts"))};
   import { runAccountsCommand } from ${JSON.stringify(join(src, "accounts/accounts-commands.ts"))};
   const [answer, stdinText, ...argv] = process.argv.slice(2);
-  // The fake Anthropic: answers usage for any login, or refuses it.
-  const fetch = async (_url, init) => {
-    if (answer === "refuse") return new Response("no", { status: 401 });
-    if (answer === "fail") throw new Error("fetch failed for " + init.headers.Authorization);
-    return Response.json({ five_hour: { utilization: 40, resets_at: new Date(Date.now() + 3_600_000).toISOString() }, seven_day: { utilization: 10, resets_at: null } });
+  // The fake Claude Code's small check: reports usage for any login, refuses
+  // it, or fails another way. It notes each run, so a test can count them.
+  const runClaudeCode = async (env) => {
+    require("node:fs").appendFileSync(${JSON.stringify(join(root, "checks.log"))}, "check\\n");
+    if (answer === "refuse") return [JSON.stringify({ type: "result", is_error: true, result: "Failed to authenticate. API Error: 401 authentication_error" })];
+    if (answer === "fail") throw new Error("rate limited for " + env.CLAUDE_CODE_OAUTH_TOKEN);
+    const unifiedWindows = { five_hour: { utilization: 0.4, resetsAt: Math.round(Date.now() / 1000) + 3600 }, seven_day: { utilization: 0.1 } };
+    return [JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "allowed", unifiedWindows } })];
   };
   const { words, flags } = parseArgs(argv);
-  await runAccountsCommand(parseCommand(words), flags, { fetch, readStdin: async () => stdinText }).catch((error) => {
+  await runAccountsCommand(parseCommand(words), flags, { runClaudeCode, readStdin: async () => stdinText }).catch((error) => {
     const { text, exitCode } = describeError(error, false);
     console.error(text);
     process.exit(exitCode);
   });
 `,
 );
+
+const checksRun = () => readFileSync(join(root, "checks.log"), "utf8").split("\n").filter(Boolean).length;
 
 const talos = (answer: "ok" | "refuse" | "fail", ...argv: string[]) => {
   const ran = Bun.spawnSync([process.execPath, script, answer, `${LOGIN}\n`, ...argv], { env: { ...process.env, TALOS_HOME: home }, stdin: "ignore" });
@@ -54,21 +59,34 @@ test("add, list, hold, switch and remove accounts, without a login ever shown", 
 
   const refused = talos("refuse", "accounts", "add", "home", "--from-stdin");
   expect(refused).toMatchObject({ exitCode: 1, stderr: expect.stringContaining("refused that login") });
-  const failed = talos("fail", "accounts", "add", "home", "--from-stdin");
-  expect(failed.stderr).toContain("couldn't check that login (fetch failed for Bearer [login])");
   expect(() => statSync(join(home, "accounts.json"))).toThrow();
 
+  // A read that fails another way (like a rate limit) doesn't stop a login being saved.
+  const failed = talos("fail", "accounts", "add", "home", "--from-stdin");
+  expect(failed).toMatchObject({ exitCode: 0, stdout: "saved home\n" });
+  expect(failed.stderr).toContain("couldn't read home's usage yet (rate limited for [login]); saving it anyway");
+
   const added = talos("ok", "accounts", "add", "home", "--from-stdin");
-  expect(added).toMatchObject({ exitCode: 0, stdout: "saved home: five-hour 40% (resets in 1h), weekly 10%\n" });
+  expect(added).toMatchObject({ exitCode: 0, stdout: "replaced the login of home: five-hour 40% (resets in 1h), weekly 10%\n" });
   expect(statSync(join(home, "accounts.json")).mode & 0o777).toBe(0o600);
   const file = JSON.parse(readFileSync(join(home, "accounts.json"), "utf8"));
   expect(file).toMatchObject({ accounts: [{ name: "home", token: LOGIN }], auto: null, held: null });
   expect(talos("ok", "accounts", "add", "work", "--from-stdin").exitCode).toBe(0);
+  // One with no usage known gets a small check when listed, once.
+  expect(talos("fail", "accounts", "add", "play", "--from-stdin").exitCode).toBe(0);
+  const checksBeforePlay = checksRun();
+  expect(talos("ok", "accounts").stdout).toMatch(/^play\s+40%/m);
+  expect(checksRun()).toBe(checksBeforePlay + 1);
+  expect(talos("ok", "accounts", "remove", "play").exitCode).toBe(0);
 
+  // The list shows the usage read when each was added, with no check of its own.
+  const checksBeforeList = checksRun();
   const listed = JSON.parse(talos("ok", "accounts", "--json").stdout);
+  expect(checksRun()).toBe(checksBeforeList);
   expect(listed).toMatchObject({ current: "home", reason: "pinned", rules: null, sessions: [] });
   expect(listed.accounts.map((account: { name: string }) => account.name)).toEqual(["home", "work"]);
   expect(listed.accounts[0].limits).toContainEqual(expect.objectContaining({ name: "five-hour", percent: 40 }));
+  expect(listed.accounts[0].readAtMs).toBeNumber();
 
   expect(talos("ok", "accounts", "auto", "on", "--weekly", "150").exitCode).toBe(2);
   expect(talos("ok", "accounts", "auto", "on", "--five-hour", "95").stdout).toBe("switching on: home, work; moves at weekly 99%, five-hour 95%; moves back\n");
@@ -93,14 +111,14 @@ test("the watcher restarts a session on no account onto the current one", () => 
     `
     import { watchAccounts } from ${JSON.stringify(join(src, "accounts/watcher.ts"))};
     const restarts = [];
-    const fetch = async () => Response.json({ five_hour: { utilization: 1, resets_at: null }, seven_day: { utilization: 2, resets_at: null } });
+    const runClaudeCode = async () => [JSON.stringify({ type: "rate_limit_event", rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.01 }, seven_day: { utilization: 0.02 } } } })];
     const sessions = {
       isRunning: async () => true,
       sessions: async () => [{ sessionId: "s1", name: "website" }],
       restart: async (sessionId, { env }) => (restarts.push({ sessionId, env }), { ok: true }),
     };
     const log = { event: console.log, detail: console.log, warn: console.log };
-    watchAccounts({ sessions, log, fetch, tellPage: (notice) => console.log("page: " + notice), onChange: (shown, byId) => {
+    watchAccounts({ sessions, log, runClaudeCode, tellPage: (notice) => console.log("page: " + notice), onChange: (shown, byId) => {
       console.log(JSON.stringify({ restarts: restarts.map(({ sessionId, env }) => ({ sessionId, isHome: env.CLAUDE_CODE_OAUTH_TOKEN === ${JSON.stringify(LOGIN)} })), byId, current: shown.current }));
       process.exit(0);
     } });

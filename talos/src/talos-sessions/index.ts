@@ -10,5 +10,8 @@ export type { HandoffInput, FolderCheckResult, RunnerInputs } from "./runner/inp
 export type { AskedQuestion, QuestionAnswer } from "./questions";
 export type { CallDetail, PermissionAskShown } from "./shapes";
 export type { ReplyLengthInput, ReplyLevel } from "./reply-length";
+export type { UsageLimits } from "./stream/stream-lines";
+export { findPinnedClaudeCode } from "./claude/pinned-claude";
+export { buildSessionEnv } from "./claude/session-env";
 export { cleanLine, saysSomething } from "./clean";
 export { PROSE, catalogProblems, type OutputKind, type TurnShape } from "./kinds";

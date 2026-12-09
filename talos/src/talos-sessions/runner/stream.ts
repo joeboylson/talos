@@ -10,7 +10,7 @@ import { askContextUse, noteReset, noteTurnFailed, takeContextUse } from "./hand
 import { log } from "./inputs";
 import { hideReply, settleReply } from "./reply";
 import { applyOutputsEvent, setSessionState } from "./session-state";
-import { broadcastSessions, heldSessions, updateHeldSession, type HeldSession, type WaitingPermission } from "./store";
+import { broadcast, broadcastSessions, heldSessions, updateHeldSession, type HeldSession, type WaitingPermission } from "./store";
 
 // The control request a session's start is, answered once Claude Code is ready.
 export const START_REQUEST_ID = "talos-start";
@@ -68,6 +68,7 @@ const applyStreamEvent = (sessionId: string, session: HeldSession, event: Stream
   }
   if (event.type === "context-use") takeContextUse(sessionId, { usedTokens: event.usedTokens, maxTokens: event.maxTokens });
   if (event.type === "reply-sent-back") hideReply(sessionId);
+  if (event.type === "usage-limits") broadcast({ type: "usage-limits", sessionId, limits: event.limits });
   if (event.type === "reset") noteReset(sessionId, event.conversationId);
   if (event.type === "turn-over") endTurn(sessionId, session, event.isError);
   if (event.type === "permission-ask") {

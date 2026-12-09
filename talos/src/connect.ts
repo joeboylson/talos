@@ -195,7 +195,7 @@ export const runConnect = async (): Promise<void> => {
       .finally(() => setTimeout(reportLoopsThenWait, LOOPS_REPORT_MS));
   };
 
-  const keepLatest = (runnerEvent: Exclude<SharedRunnerEvent, { type: "notice" | "message-returned" }>) => {
+  const keepLatest = (runnerEvent: Exclude<SharedRunnerEvent, { type: "notice" | "message-returned" | "usage-limits" }>) => {
     if (runnerEvent.type === "sessions") {
       latestSessions = runnerEvent.sessions;
       const liveSessionIds = new Set(latestSessions.map(({ sessionId }) => sessionId));
@@ -228,6 +228,7 @@ export const runConnect = async (): Promise<void> => {
       const { sessionId, text, requestId } = runnerEvent;
       return sendToServer({ type: "message-returned", sessionId, text, ...(requestId && { requestId }) });
     }
+    if (runnerEvent.type === "usage-limits") return accounts.noteUsageLimits(runnerEvent.sessionId, runnerEvent.limits);
     if (runnerEvent.type === "notice") {
       const sessionName = latestSessions.find(({ sessionId }) => sessionId === runnerEvent.sessionId)?.name ?? runnerEvent.sessionId;
       return sendToServer({ type: "error", message: `${sessionName}: ${runnerEvent.message}`.slice(0, LIMITS.maxMachineErrorLength) });
@@ -365,7 +366,9 @@ export const runConnect = async (): Promise<void> => {
   sendFoldersOrWarn();
   followRunnerWithRetry();
   reportLoopsThenWait();
-  watchAccounts({
+  // Sessions' usage reports reach it through forwardRunnerEvent, which only
+  // runs once the runner is followed, after this.
+  const accounts = watchAccounts({
     sessions,
     log,
     tellPage: (notice) => tellPage(notice),

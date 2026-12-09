@@ -5,10 +5,12 @@ import {
   CLAUDE_USAGE_URL,
   checkUsage,
   chooseAccount,
+  claudeCodeUsageReader,
   claudeUsageReader,
   limitsHit,
   LoginRefused,
   newHits,
+  readClaudeCodeRateLimit,
   readClaudeUsageAnswer,
   readRules,
   startSettings,
@@ -150,6 +152,64 @@ describe("reading usage", () => {
     await expect(garbled(accounts[0]!)).rejects.toThrow("couldn't read");
     const empty = claudeUsageReader({ fetch: async () => Response.json({ error: "busy" }) });
     await expect(empty(accounts[0]!)).rejects.toThrow("couldn't read");
+  });
+
+  // As Claude Code 2.1.330 writes it, with a setup-token login.
+  const RESETS_AT_S = 1796855400;
+  const rateLimitEvent = (fiveHour: unknown, sevenDay: unknown) => ({
+    type: "rate_limit_event",
+    rate_limit_info: {
+      status: "allowed",
+      resetsAt: RESETS_AT_S,
+      rateLimitType: "five_hour",
+      unifiedWindows: { five_hour: fiveHour, seven_day: sevenDay, seven_day_opus: { utilization: 0.5, resetsAt: RESETS_AT_S } },
+    },
+    uuid: "u",
+    session_id: "s",
+  });
+
+  test("reads the usage Claude Code reports, leaving out windows it can't read or doesn't know", () => {
+    const event = rateLimitEvent({ utilization: 0.15, resetsAt: RESETS_AT_S, status: "allowed" }, { utilization: 0.73, resetsAt: 1796922000 });
+    expect(readClaudeCodeRateLimit(event, NOW)).toEqual({
+      readAtMs: NOW,
+      limits: { "five-hour": { percent: 15, resetsAtMs: RESETS_AT_S * 1000 }, weekly: { percent: 73, resetsAtMs: 1796922000 * 1000 } },
+    });
+    expect(readClaudeCodeRateLimit(rateLimitEvent({ utilization: "lots" }, { utilization: 0 }), NOW)?.limits).toEqual({ weekly: { percent: 0, resetsAtMs: null } });
+    expect(readClaudeCodeRateLimit(rateLimitEvent(null, null), NOW)).toBeNull();
+    expect(readClaudeCodeRateLimit({ type: "rate_limit_event", rate_limit_info: { status: "allowed" } }, NOW)).toBeNull();
+    expect(readClaudeCodeRateLimit({ type: "result", unifiedWindows: {} }, NOW)).toBeNull();
+    expect(readClaudeCodeRateLimit("nope", NOW)).toBeNull();
+  });
+
+  test("the Claude Code reader runs Claude Code on the account's login and takes the last usage it reports", async () => {
+    const envs: Record<string, string>[] = [];
+    const reader = claudeCodeUsageReader({
+      run: async (env) => (
+        envs.push(env),
+        [
+          JSON.stringify({ type: "system", subtype: "init", apiKeySource: "none" }),
+          JSON.stringify(rateLimitEvent({ utilization: 0.1, resetsAt: RESETS_AT_S }, null)),
+          "not json",
+          JSON.stringify(rateLimitEvent({ utilization: 0.2, resetsAt: RESETS_AT_S }, null)),
+          JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "ok" }),
+        ]
+      ),
+      now: () => NOW,
+    });
+    expect(await reader(accounts[0]!)).toEqual({ readAtMs: NOW, limits: { "five-hour": { percent: 20, resetsAtMs: RESETS_AT_S * 1000 } } });
+    expect(envs).toEqual([{ [CLAUDE_TOKEN_ENV]: TOKEN }]);
+  });
+
+  test("the Claude Code reader tells a refused login from other failures", async () => {
+    // Made up in the shape of Claude Code's result for a bad login.
+    const refusedLine = JSON.stringify({ type: "result", subtype: "success", is_error: true, result: 'Failed to authenticate. API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"Invalid bearer token"}}' });
+    await expect(claudeCodeUsageReader({ run: async () => [refusedLine] })(accounts[0]!)).rejects.toBeInstanceOf(LoginRefused);
+    const overloaded = JSON.stringify({ type: "result", subtype: "success", is_error: true, result: "API Error: 529 overloaded" });
+    const busy = claudeCodeUsageReader({ run: async () => [overloaded] })(accounts[0]!);
+    await expect(busy).rejects.toThrow("reported no usage");
+    await expect(busy).rejects.not.toBeInstanceOf(LoginRefused);
+    await expect(claudeCodeUsageReader({ run: async () => [] })(accounts[0]!)).rejects.toThrow("reported no usage");
+    await expect(claudeCodeUsageReader({ run: async () => Promise.reject(new Error("timed out")) })(accounts[0]!)).rejects.toThrow("timed out");
   });
 
   test("a failed read keeps the last known usage, and its problem never shows a login", async () => {

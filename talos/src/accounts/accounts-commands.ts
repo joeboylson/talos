@@ -5,16 +5,17 @@ import { askSecret, askYesNo, isPersonThere, say, tell } from "../ask";
 import { cliError, formatTable, usageError, type Flags } from "../cli";
 import type { AccountsCommand } from "../commands";
 import { RUNNER_SCRIPT, TALOS_FOLDER } from "../constants";
-import { CLAUDE_LIMITS, LoginRefused, checkUsage, claudeUsageReader, hideLogins, readRules, type FetchLike, type RulesRead, type Usage } from "../talos-accounts";
+import { CLAUDE_LIMITS, LoginRefused, checkUsage, claudeCodeUsageReader, hideLogins, readRules, type RulesRead, type RunClaudeCode, type Usage } from "../talos-accounts";
 import { connectToSessions } from "../talos-sessions";
 import { DEFAULT_MOVE_AT_PERCENT, LOGIN_SHAPE } from "./constants";
-import { chooseMachineAccount, resetsIn, shownRules, toAccountsShown } from "./decide";
-import { LIMIT_NAMES, changeAccounts, loadAccountState, loadAccounts, loadSessionAccounts, type SavedAccounts, type SwitchRules } from "./store";
+import { chooseMachineAccount, combineUsage, readAgo, resetsIn, shownRules, toAccountsShown } from "./decide";
+import { runSmallCheck } from "./small-check";
+import { LIMIT_NAMES, changeAccounts, loadAccountState, loadAccounts, loadSessionAccounts, saveAccountState, type SavedAccounts, type SwitchRules } from "./store";
 
-// What the commands reach outside talos for, passed in so a test never
-// reaches Anthropic or waits on a real stdin.
-export type AccountsEdges = { fetch: FetchLike; readStdin: () => Promise<string> };
-const REAL_EDGES: AccountsEdges = { fetch: globalThis.fetch, readStdin: () => Bun.stdin.text() };
+// What the commands reach outside talos for, passed in so a test never runs
+// Claude Code or waits on a real stdin.
+export type AccountsEdges = { runClaudeCode: RunClaudeCode; readStdin: () => Promise<string> };
+const REAL_EDGES: AccountsEdges = { runClaudeCode: runSmallCheck, readStdin: () => Bun.stdin.text() };
 
 const REASON_TEXT: Record<string, string> = {
   held: "held by hand; talos accounts resume lets it switch",
@@ -53,14 +54,21 @@ const runningSessions = async () => ((await sessions.isRunning()) ? sessions.ses
 
 const NONE_SHOWN: AccountsShown = { accounts: [], current: null, reason: "no-account", rules: null };
 
+// Shows the last usage known (the running talos keeps it fresh). Only an
+// account with none at all gets a small check here, to keep this cheap.
 const listAccounts = async (flags: Flags, edges: AccountsEdges): Promise<void> => {
   const saved = await loadAccounts();
   const running = await runningSessions();
   const byId = saved.accounts.length === 0 ? {} : await loadSessionAccounts();
   const nowMs = Date.now();
   const state = await loadAccountState();
-  const check = saved.accounts.length === 0 ? null : await checkUsage({ accounts: saved.accounts, readUsage: claudeUsageReader({ fetch: edges.fetch }), lastKnown: state.usage });
-  const shown = check ? toAccountsShown(saved, check, chooseMachineAccount(saved, check, state.current, nowMs), nowMs) : NONE_SHOWN;
+  const names = saved.accounts.map(({ name }) => name);
+  const unread = saved.accounts.filter(({ name }) => !state.usage[name] && !state.refused.includes(name));
+  const before = { usage: state.usage, problems: state.problems, refused: state.refused };
+  const fresh = unread.length === 0 ? null : await checkUsage({ accounts: unread, readUsage: claudeCodeUsageReader({ run: edges.runClaudeCode }) });
+  const check = fresh ? combineUsage({ names, before, reported: {}, checked: unread.map(({ name }) => name), fresh }) : before;
+  if (fresh) await saveAccountState({ ...state, ...check });
+  const shown = saved.accounts.length === 0 ? NONE_SHOWN : toAccountsShown(saved, check, chooseMachineAccount(saved, check, state.current, nowMs), nowMs);
   const sessionsShown = running.map(({ sessionId, name }) => ({ sessionId, name, account: byId[sessionId] ?? null }));
   if (flags.json) return say(JSON.stringify({ ...shown, sessions: sessionsShown }, null, 2));
   if (shown.accounts.length === 0) return tell("talos: no accounts; sessions use this machine's own Claude login (talos accounts add <name>)");
@@ -72,10 +80,11 @@ const listAccounts = async (flags: Flags, edges: AccountsEdges): Promise<void> =
     account.name,
     limitText(account, CLAUDE_LIMITS.fiveHour, nowMs),
     limitText(account, CLAUDE_LIMITS.weekly, nowMs),
+    readAgo(account.readAtMs, nowMs) ?? "-",
     sessionsOn(account.name).join(", ") || "-",
     noteOf(account),
   ]);
-  say(formatTable(["account", "five-hour", "weekly", "sessions", "note"], rows, process.stdout.isTTY === true));
+  say(formatTable(["account", "five-hour", "weekly", "read", "sessions", "note"], rows, process.stdout.isTTY === true));
   tell(shown.current ? `talos: new sessions start on ${shown.current}: ${describeReason(shown.reason)}` : "talos: no account can be used; new sessions use this machine's own Claude login");
   tell(`talos: switching ${describeRules(shown.rules)}`);
   const onNone = sessionsOn(null);
@@ -101,15 +110,18 @@ const readLogin = async (name: string, flags: Flags, edges: AccountsEdges): Prom
   return token;
 };
 
-// One usage read, so a login that doesn't work is never saved.
-const checkLogin = async (name: string, token: string, edges: AccountsEdges): Promise<Usage> => {
+// One small check, so a login Claude refuses is never saved. Any other failure
+// (like a rate-limited read) still saves it: the login may well work, and the
+// running talos reads its usage later. Null when the usage couldn't be read.
+const checkLogin = async (name: string, token: string, edges: AccountsEdges): Promise<Usage | null> => {
   const account = { name, token };
   try {
-    return await claudeUsageReader({ fetch: edges.fetch })(account);
+    return await claudeCodeUsageReader({ run: edges.runClaudeCode })(account);
   } catch (error) {
     if (error instanceof LoginRefused) throw cliError(`Claude refused that login for ${name}, so nothing was saved`, "claude setup-token");
     const problem = hideLogins(error instanceof Error ? error.message : String(error), [account]);
-    throw cliError(`couldn't check that login (${problem}), so nothing was saved`, `talos accounts add ${name}`);
+    tell(`talos: couldn't read ${name}'s usage yet (${problem}); saving it anyway`);
+    return null;
   }
 };
 
@@ -140,7 +152,12 @@ const addAccount = async (name: string, flags: Flags, edges: AccountsEdges): Pro
   if (!LOGIN_SHAPE.test(token)) throw cliError("that isn't a login (what claude setup-token prints is one line with no spaces), so nothing was saved", `talos accounts add ${name}`);
   const usage = await checkLogin(name, token, edges);
   await changeAccounts((current) => withAccount(current, name, token, Date.now()));
-  say(`${isNew ? "saved" : "replaced the login of"} ${name}: ${usageText(usage, Date.now())}`);
+  // A new login's usage replaces what was known for the name, or forgets it.
+  const state = await loadAccountState();
+  const { [name]: _old, ...otherUsage } = state.usage;
+  const { [name]: _problem, ...otherProblems } = state.problems;
+  await saveAccountState({ ...state, usage: usage ? { ...otherUsage, [name]: usage } : otherUsage, problems: otherProblems, refused: state.refused.filter((known) => known !== name) });
+  say(`${isNew ? "saved" : "replaced the login of"} ${name}${usage ? `: ${usageText(usage, Date.now())}` : ""}`);
   if (saved.accounts.length === 0) tell("talos: running sessions move to it after their turns, and new ones start on it (talos accounts)");
 };
 

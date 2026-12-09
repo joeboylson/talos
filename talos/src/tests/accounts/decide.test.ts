@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readAccountsShown } from "talos-shared";
 import { rulesFromFlags, withAccount, withoutAccount } from "../../accounts/accounts-commands";
-import { accountForNewSession, chooseMachineAccount, decideAccounts, toAccountsShown } from "../../accounts/decide";
+import { accountForNewSession, accountsDue, chooseMachineAccount, combineUsage, decideAccounts, readAgo, toAccountsShown, usageFromSession } from "../../accounts/decide";
+import { USAGE_FRESH_MS } from "../../accounts/constants";
 import { NO_STATE, readSavedAccounts, type SavedAccounts, type SwitchRules } from "../../accounts/store";
 import { parseCommand } from "../../commands";
 import type { UsageCheck } from "../../talos-accounts";
@@ -136,5 +137,38 @@ describe("accounts commands", () => {
     expect(parseCommand(["accounts", "auto", "maybe"]).name).toBe("unknown");
     expect(parseCommand(["accounts", "add"]).name).toBe("unknown");
     expect(parseCommand(["accounts", "add", "work", "now"]).name).toBe("unknown");
+  });
+});
+
+describe("where usage comes from", () => {
+  const readAt = (readAtMs: number) => ({ ...usedAt(10), readAtMs });
+
+  test("a session's report is put under talos-accounts' limit names, unknown windows left out", () => {
+    const limits = { five_hour: { percent: 15, resetsAtMs: NOW + HOUR }, seven_day: { percent: 73, resetsAtMs: null }, seven_day_opus: { percent: 1, resetsAtMs: null } };
+    expect(usageFromSession(limits, NOW)).toEqual({ readAtMs: NOW, limits: { "five-hour": { percent: 15, resetsAtMs: NOW + HOUR }, weekly: { percent: 73, resetsAtMs: null } } });
+    expect(usageFromSession({ other: { percent: 1, resetsAtMs: null } }, NOW)).toBeNull();
+  });
+
+  test("a small check is due only for usage unknown or stale, and not tried within the same time", () => {
+    const known = { home: readAt(NOW - USAGE_FRESH_MS + 1), work: readAt(NOW - USAGE_FRESH_MS) };
+    expect(accountsDue(["home", "work", "play"], known, {}, NOW)).toEqual(["work", "play"]);
+    expect(accountsDue(["home", "work", "play"], known, { play: NOW - 60_000 }, NOW)).toEqual(["work"]);
+    expect(accountsDue(["play"], {}, { play: NOW - USAGE_FRESH_MS }, NOW)).toEqual(["play"]);
+  });
+
+  test("checked accounts take the check's result; the rest keep the newest known, and a session's report clears a refusal", () => {
+    const before: UsageCheck = { usage: { home: readAt(NOW - HOUR), work: readAt(NOW - HOUR), gone: readAt(NOW) }, problems: { home: "old", work: "old" }, refused: ["home", "work"] };
+    const reported = { home: readAt(NOW) };
+    const fresh: UsageCheck = { usage: { play: readAt(NOW) }, problems: { play: "slow" }, refused: [] };
+    expect(combineUsage({ names: ["home", "work", "play"], before, reported, checked: ["play"], fresh })).toEqual({
+      usage: { home: readAt(NOW), work: readAt(NOW - HOUR), play: readAt(NOW) },
+      problems: { work: "old", play: "slow" },
+      refused: ["work"],
+    });
+  });
+
+  test("how old a read is", () => {
+    expect(readAgo(NOW - 5 * 60_000, NOW)).toBe("5m ago");
+    expect(readAgo(null, NOW)).toBeNull();
   });
 });

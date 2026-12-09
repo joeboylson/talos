@@ -120,7 +120,7 @@ const HELP_GROUPS: readonly HelpGroup[] = [
     title: "Claude accounts sessions run on",
     topics: ["accounts"],
     commands: [
-      ["talos accounts [--json]", "each account's usage limits, the one new sessions start on and why, switching's rules, and which session is on which"],
+      ["talos accounts [--json]", "each account's last known usage limits and how old they are, the one new sessions start on and why, switching's rules, and which session is on which"],
       ["talos accounts add <name> [--from-stdin]", "save a long-lived login for an account: runs claude setup-token, then asks for the token it prints (a script pipes the token in with --from-stdin); checks it, then saves it"],
       ["talos accounts remove <name>", "forget an account (asks first); its sessions move to another"],
       ["talos accounts auto on|off [--order <a,b>] [--weekly <percent>|off] [--five-hour <percent>|off] [--notify-only on|off] [--move-back on|off]", "switch accounts by themselves: move every session to the next account in order once a limit reaches its percent (99 to start), or only say so, and back once the earlier one resets"],

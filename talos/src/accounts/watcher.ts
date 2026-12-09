@@ -1,13 +1,16 @@
-// Switching, in the running talos (`talos connect`): reads every account's
-// usage every 2 minutes and right after a talos command changes accounts,
-// chooses the current account, and has the session runner restart every
-// session that isn't on it, between turns. Its notices go to the log and the page.
+// Switching, in the running talos (`talos connect`): every 2 minutes, and
+// right after a talos command changes accounts, it takes the usage sessions
+// reported for their accounts, reads the rest with a small check (at most
+// every 15 minutes each, see accountsDue), chooses the current account, and
+// has the session runner restart every session that isn't on it, between
+// turns. Its notices go to the log and the page.
 import { watchFile } from "node:fs";
 import type { AccountsShown, Logger } from "talos-shared";
-import { checkUsage, claudeUsageReader, hideLogins, startSettings, type Account, type FetchLike, type UsageCheck } from "../talos-accounts";
-import type { Result, SessionsConnection } from "../talos-sessions";
+import { checkUsage, claudeCodeUsageReader, hideLogins, startSettings, type Account, type RunClaudeCode, type Usage, type UsageCheck } from "../talos-accounts";
+import type { Result, SessionsConnection, UsageLimits } from "../talos-sessions";
 import { ACCOUNTS_CHECK_MS, ACCOUNTS_FILE, ACCOUNTS_FILE_CHECK_MS, SESSION_ACCOUNTS_FILE } from "./constants";
-import { decideAccounts, toAccountsShown } from "./decide";
+import { accountsDue, combineUsage, decideAccounts, newestUsage, toAccountsShown, usageFromSession } from "./decide";
+import { runSmallCheck } from "./small-check";
 import { keepSessionAccounts, loadAccountState, loadAccounts, loadSessionAccounts, saveAccountState, setSessionAccount, type AccountState } from "./store";
 
 // restart is the runner's: it answers at once and restarts once the turn ends.
@@ -20,13 +23,20 @@ export type AccountsWatch = {
   tellPage: (notice: string) => void;
   // What to show, and which account each session is on, after every check.
   onChange: (shown: AccountsShown, sessionAccounts: Record<string, string>) => void;
-  fetch?: FetchLike;
+  // Defaults to the real small check. Tests pass a fake, so none runs Claude Code.
+  runClaudeCode?: RunClaudeCode;
 };
+// noteUsageLimits: what a session's Claude Code reported about its usage.
+export type AccountsWatcher = { noteUsageLimits: (sessionId: string, limits: UsageLimits) => void };
 
 const NOTHING_READ: UsageCheck = { usage: {}, problems: {}, refused: [] };
 
-export const watchAccounts = ({ sessions, log, tellPage, onChange, fetch = globalThis.fetch }: AccountsWatch): void => {
-  const readUsage = claudeUsageReader({ fetch });
+export const watchAccounts = ({ sessions, log, tellPage, onChange, runClaudeCode = runSmallCheck }: AccountsWatch): AccountsWatcher => {
+  const readUsage = claudeCodeUsageReader({ run: runClaudeCode });
+  // By account: the newest usage a session reported, and when a small check
+  // was last tried. Only in memory: a restarted talos starts over.
+  let reported: Record<string, Usage> = {};
+  let triedAtMs: Record<string, number> = {};
   // Kept for hiding logins in a failed check's error, and for showing a
   // session's account as soon as a talos command records it.
   let knownAccounts: readonly Account[] = [];
@@ -42,8 +52,13 @@ export const watchAccounts = ({ sessions, log, tellPage, onChange, fetch = globa
     const nowMs = Date.now();
     if (saved.accounts.length === 0) return report(toAccountsShown(saved, NOTHING_READ, { current: null, reason: "no-account" }, nowMs), {});
     const before = await loadAccountState();
-    const usageCheck = await checkUsage({ accounts: saved.accounts, readUsage, lastKnown: before.usage });
-    Object.entries(usageCheck.problems).forEach(([name, problem]) => log.detail(`talos: couldn't read ${name}'s usage (${problem})`));
+    const names = saved.accounts.map(({ name }) => name);
+    const known = newestUsage(names, before.usage, reported);
+    const checked = accountsDue(names, known, triedAtMs, nowMs);
+    triedAtMs = { ...triedAtMs, ...Object.fromEntries(checked.map((name) => [name, nowMs])) };
+    const fresh = await checkUsage({ accounts: saved.accounts.filter(({ name }) => checked.includes(name)), readUsage, lastKnown: known });
+    Object.entries(fresh.problems).forEach(([name, problem]) => log.detail(`talos: couldn't read ${name}'s usage (${problem})`));
+    const usageCheck = combineUsage({ names, before, reported, checked, fresh });
     const running = (await sessions.isRunning()) ? await sessions.sessions() : [];
     const liveSessionIds = running.map(({ sessionId }) => sessionId);
     const sessionAccounts = await keepSessionAccounts(liveSessionIds);
@@ -99,4 +114,14 @@ export const watchAccounts = ({ sessions, log, tellPage, onChange, fetch = globa
     );
   });
   checkThenWait();
+
+  const noteUsageLimits = async (sessionId: string, limits: UsageLimits): Promise<void> => {
+    const account = (await loadSessionAccounts())[sessionId];
+    const usage = usageFromSession(limits, Date.now());
+    if (account && usage) reported = { ...reported, [account]: usage };
+  };
+  return {
+    noteUsageLimits: (sessionId, limits) =>
+      void noteUsageLimits(sessionId, limits).catch((error: unknown) => log.warn(`talos: couldn't note a session's usage (${error})`)),
+  };
 };

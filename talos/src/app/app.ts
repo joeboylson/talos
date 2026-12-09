@@ -2,7 +2,7 @@
 // and what each key and row does. It changes nothing on its own: every action
 // is the talos command's own code, asking its questions in here.
 import type { CliRenderer, KeyEvent } from "@opentui/core";
-import { LIMITS, type Folder, type FolderPlace, type HandoffSettings, type LoopShown, type RecentFolder } from "talos-shared";
+import { LIMITS, type AccountsShown, type Folder, type FolderPlace, type HandoffSettings, type LoopShown, type RecentFolder } from "talos-shared";
 import { askChoice, askText, askYesNo, talkThrough, tell, type Choice, type Talk } from "../ask";
 import { leftRunning, runAttach } from "../attach";
 import { describeError } from "../cli";
@@ -47,6 +47,8 @@ export type AppMachine = {
   readFolders: () => Promise<Folder[]>;
   readRecentFolders: () => Promise<RecentFolder[]>;
   readLoops: () => Promise<Record<string, LoopShown>>;
+  // Null with no accounts saved.
+  readAccounts: () => Promise<{ shown: AccountsShown; sessionAccounts: Record<string, string> } | null>;
   loopSessionIds: () => Promise<string[]>;
   readStatus: () => Promise<StatusFacts>;
   listPlace: (place: FolderPlace, after?: string) => Promise<Listing>;
@@ -78,6 +80,7 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
   let loops: Record<string, LoopShown> = {};
   let facts: StatusFacts | null = null;
   let handoff: HandoffSettings | null = null;
+  let accounts: Awaited<ReturnType<AppMachine["readAccounts"]>> = null;
   let listing: Listing | null = null;
   let notice: { text: string; isProblem: boolean } | null = null;
   // Why the last read failed. It goes once one works.
@@ -98,10 +101,10 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
   renderer.once("destroy", () => end("quit"));
 
   const itemsOfPage = (): readonly Item[] => {
-    if (page.kind === "sessions") return sessionItems({ sessions, folders: folders ?? [], loops });
+    if (page.kind === "sessions") return sessionItems({ sessions, folders: folders ?? [], loops, ...(accounts && { sessionAccounts: accounts.sessionAccounts }) });
     if (page.kind === "folders") return folderItems(folders, recent);
     if (page.kind === "folder") return placeItems(page.place, listing);
-    return page.kind === "machine" ? machineItems(facts, handoff) : [];
+    return page.kind === "machine" ? machineItems(facts, handoff, accounts?.shown ?? null, Date.now()) : [];
   };
   const rowsOf = (items: readonly Item[]): Row[] => items.filter((item): item is Row => item.kind === "row");
   // The row chosen before, or the first if it's gone.
@@ -211,6 +214,7 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
       keep(machine.readFolders(), (read) => void (folders = read)),
       keep(machine.readRecentFolders(), (read) => void (recent = read)),
       keep(machine.readLoops(), (read) => void (loops = read)),
+      keep(machine.readAccounts(), (read) => void (accounts = read)),
       keep(machine.readStatus(), (read) => void (facts = read)),
       ...(page.kind === "machine" && sessions !== null && facts?.sessionCount !== null && facts !== null
         ? [keep(connection.handoffSettings(), (read) => void (handoff = read))]

@@ -15,6 +15,7 @@ const machine = (folders: { folderName: string; path: string }[] | null, isConne
   folders,
   recentFolders: [],
   sessions: [],
+  accounts: null,
 });
 
 test("a folder is a top folder unless another on its machine holds it", () => {

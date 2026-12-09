@@ -63,6 +63,8 @@ export type SessionSummary = {
   handoffSettings?: HandoffSettings;
   // Its loop. talos adds it: the session runner's own summary has none.
   loop?: LoopShown;
+  // The Claude account it runs on, when the machine has accounts saved. talos adds it too.
+  account?: string;
   // Permission prompts showing in its terminal, oldest first: each can be
   // answered from the page too, by its id.
   permissionAsks?: PermissionAsk[];
@@ -261,6 +263,7 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
     const handoff = fieldOf(item as object, "handoff");
     const handoffSettings = readHandoffSettings(fieldOf(item as object, "handoffSettings"));
     const loop = readLoopShown(fieldOf(item as object, "loop"));
+    const account = fieldOf(item as object, "account");
     const isWaitingList =
       Array.isArray(waitingMessages) &&
       waitingMessages.length <= LIMITS.maxQueuedMessages &&
@@ -284,6 +287,7 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
       ...(isOneOf(HANDOFF_STAGES, handoff) && { handoff }),
       ...(handoffSettings && { handoffSettings }),
       ...(loop && { loop }),
+      ...(isIdentifierName(account) && { account }),
     };
   });
 };

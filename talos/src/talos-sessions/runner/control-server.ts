@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import type { BunRequest } from "bun";
 import { isIdentifierName, isSessionNameText, readSentImages } from "../shapes";
 import { RUNNER_ROUTES, encodeRunnerEvent, readSessionEnv, sessionIdOf } from "../client/runner-protocol";
-import { endSession, startSession, waitForStart } from "./lifecycle";
+import { endSession, restartSession, startSession, waitForStart } from "./lifecycle";
 import { noSuchSession } from "./refuse";
 import { handOffSession, setHandoffSettings } from "./handoff";
 import { setReplyLevel } from "./reply";
@@ -170,6 +170,13 @@ export const controlServeOptions = (runnerSocket: string) => ({
         if (!session) return noSuchSession(sessionIdOf(request));
         await endSession(session);
         return new Response(null, { status: 204 });
+      },
+    },
+    [`${RUNNER_ROUTES.sessions}/:sessionId/restart`]: {
+      POST: async (request: BunRequest) => {
+        const env = readSessionEnv((await readJson(request)).env);
+        if (!env) return new Response("expected env as names to strings", { status: 400 });
+        return restartSession(sessionIdOf(request), env);
       },
     },
     [`${RUNNER_ROUTES.sessions}/:sessionId/ask`]: {

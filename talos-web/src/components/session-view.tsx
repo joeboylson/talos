@@ -10,6 +10,7 @@ import {
   type QuestionAnswer,
   type SessionEntry,
 } from "talos-shared";
+import { AccountTag } from "@/components/account-usage";
 import { ActionMenu } from "@/components/action-menu";
 import { Loading } from "@/components/blocks";
 import { ImageSourceContext, type ImageSource } from "@/components/chat-image";
@@ -173,6 +174,7 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
         >
           {sessionRow.path}
         </bdi>
+        {sessionRow.account && <AccountTag account={sessionRow.account} />}
         <ChatSizePopover size={chatSize} onChange={setChatSize} />
         <HandoffPopover
           sessionRow={sessionRow}

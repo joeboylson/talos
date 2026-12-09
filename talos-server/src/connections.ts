@@ -10,6 +10,7 @@ import {
   toSessionName,
   readMachineToServer,
   readPageToServer,
+  type AccountsShown,
   type Folder,
   type ImageAnswer,
   type ListingProblem,
@@ -50,8 +51,8 @@ type MachineData = Extract<SocketData, { role: "machine" }>;
 // instead of vanishing every time its connection drops.
 // Each is null until it's reported: an empty list would look like a machine
 // whose folders were all removed.
-export type MachineReport = { folders: Folder[] | null; recentFolders: RecentFolder[] | null; sessions: SessionSummary[] | null };
-const NOTHING_REPORTED: MachineReport = { folders: null, recentFolders: null, sessions: null };
+export type MachineReport = { folders: Folder[] | null; recentFolders: RecentFolder[] | null; sessions: SessionSummary[] | null; accounts: AccountsShown | null };
+const NOTHING_REPORTED: MachineReport = { folders: null, recentFolders: null, sessions: null, accounts: null };
 
 // What a page is waiting to hear back about. An answer has to come from the
 // machine it went to, and be for what was asked.
@@ -78,6 +79,7 @@ export const buildMachineSummaries = (
         folders: report?.folders ?? null,
         recentFolders: report?.recentFolders ?? null,
         sessions: report?.sessions ?? null,
+        accounts: report?.accounts ?? null,
       };
     })
     .sort((first, second) => first.machineName.localeCompare(second.machineName));
@@ -510,6 +512,11 @@ export const createConnections = (
     if (message.type === "pong") return handlePong(machine, message.id);
     if (message.type === "sessions") return handleSessions(machine, socket, message.sessions);
     if (message.type === "session-entries") return handleSessionEntries(machine, message.sessionId, message.entries);
+    if (message.type === "accounts") {
+      // Only a count: usage and account names stay off the log.
+      log.detail(`"${machine.machineName}" has ${message.accounts.accounts.length} account(s)`);
+      return relay.keepReport(socket, { accounts: message.accounts });
+    }
     if (message.type === "message-returned") {
       // Back to the page that sent it, for its message box; with no request
       // to go by, to all the owner's pages.

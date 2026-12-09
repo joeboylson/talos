@@ -61,6 +61,7 @@ const openApp = async ({ width = 110, height = 34, running = [], machine = {}, c
     readFolders: async () => [CODE],
     readRecentFolders: async () => [{ path: "/work/code/apps", startedAtMs: 1 }],
     readLoops: async () => ({}),
+    readAccounts: async () => null,
     loopSessionIds: async () => [],
     readStatus: async () => FACTS,
     listPlace: async () => ({ names: ["apps", "docs"], hasMore: false }),

@@ -17,6 +17,7 @@ import {
   requireEnv,
   toIdentifierName,
   WS_CLOSE_CODES,
+  type AccountsShown,
   type LoopShown,
   type MachineToServer,
   type ServerToMachine,
@@ -33,6 +34,7 @@ import {
   RUNNER_SCRIPT,
   TALOS_FOLDER,
 } from "./constants";
+import { accountToStartOn, recordSessionAccount, watchAccounts } from "./accounts";
 import { LOOPS_REPORT_MS, changeLoopFromPage, readShownLoops, removeLoop } from "./loops";
 import { createStatusLine } from "./status-line";
 import { readCredentials, saveCredentials } from "./credentials";
@@ -74,6 +76,7 @@ const isRunnerProblem = (error: unknown): boolean =>
 
 const SESSIONS_LATEST = "sessions";
 const FOLDERS_LATEST = "folders";
+const ACCOUNTS_LATEST = "accounts";
 
 // `talos connect`: pair this machine if it isn't yet, connect to the server
 // through talos-machine-link, and stay connected. This is the wiring: the link
@@ -107,6 +110,9 @@ export const runConnect = async (): Promise<void> => {
   let machineName = wantedMachineName;
   let latestSessions: SessionSummary[] = [];
   let shownLoops: Record<string, LoopShown> = {};
+  let sessionAccounts: Record<string, string> = {};
+  // Null until accounts are first saved: with none, nothing is sent, as before accounts.
+  let shownAccounts: AccountsShown | null = null;
   let entriesBySession: Record<string, SessionEntry[]> = {};
 
   // The server's name for the machine is kept too, for folder identifiers.
@@ -170,7 +176,8 @@ export const runConnect = async (): Promise<void> => {
   const keepSessions = () => {
     const withLoops = latestSessions.map((session) => {
       const loop = shownLoops[session.sessionId];
-      return loop ? { ...session, loop } : session;
+      const account = sessionAccounts[session.sessionId];
+      return { ...session, ...(loop && { loop }), ...(account && { account }) };
     });
     link.keepLatest(SESSIONS_LATEST, { type: "sessions", sessions: withLoops });
   };
@@ -270,7 +277,10 @@ export const runConnect = async (): Promise<void> => {
   const startSession = async ({ place, sessionId, name, requestId }: Extract<ServerToMachine, { type: "start-session" }>) => {
     const checked = await checkPlace(place);
     if ("problem" in checked) return sendToServer({ type: "start-failed", requestId, problem: checked.problem });
-    const result = await sessions.start(sessionId, place.folderName, checked.path, { name }).catch((error: unknown) => {
+    // Recorded first, so switching never takes it for one on no account.
+    const account = await accountToStartOn();
+    await recordSessionAccount(sessionId, account);
+    const result = await sessions.start(sessionId, place.folderName, checked.path, { name, ...(account && { env: account.env }) }).catch((error: unknown) => {
       log.warn(`talos: couldn't tell whether ${sessionId} started (${error})`);
       return null;
     });
@@ -355,4 +365,19 @@ export const runConnect = async (): Promise<void> => {
   sendFoldersOrWarn();
   followRunnerWithRetry();
   reportLoopsThenWait();
+  watchAccounts({
+    sessions,
+    log,
+    tellPage: (notice) => tellPage(notice),
+    onChange: (shown, byId) => {
+      if (!Bun.deepEquals(byId, sessionAccounts)) {
+        sessionAccounts = byId;
+        keepSessions();
+      }
+      const isNothingToSay = shownAccounts === null && shown.accounts.length === 0;
+      if (isNothingToSay || Bun.deepEquals(shown, shownAccounts)) return;
+      shownAccounts = shown;
+      link.keepLatest(ACCOUNTS_LATEST, { type: "accounts", accounts: shown });
+    },
+  });
 };

@@ -1,0 +1,102 @@
+// Switching, in the running talos (`talos connect`): reads every account's
+// usage every 2 minutes and right after a talos command changes accounts,
+// chooses the current account, and has the session runner restart every
+// session that isn't on it, between turns. Its notices go to the log and the page.
+import { watchFile } from "node:fs";
+import type { AccountsShown, Logger } from "talos-shared";
+import { checkUsage, claudeUsageReader, hideLogins, startSettings, type Account, type FetchLike, type UsageCheck } from "../talos-accounts";
+import type { Result, SessionsConnection } from "../talos-sessions";
+import { ACCOUNTS_CHECK_MS, ACCOUNTS_FILE, ACCOUNTS_FILE_CHECK_MS, SESSION_ACCOUNTS_FILE } from "./constants";
+import { decideAccounts, toAccountsShown } from "./decide";
+import { keepSessionAccounts, loadAccountState, loadAccounts, loadSessionAccounts, saveAccountState, setSessionAccount, type AccountState } from "./store";
+
+// restart is the runner's: it answers at once and restarts once the turn ends.
+type WatchedSessions = Pick<SessionsConnection, "isRunning" | "sessions"> & {
+  restart: (sessionId: string, { env }: { env: Record<string, string> }) => Promise<Result>;
+};
+export type AccountsWatch = {
+  sessions: WatchedSessions;
+  log: Logger;
+  tellPage: (notice: string) => void;
+  // What to show, and which account each session is on, after every check.
+  onChange: (shown: AccountsShown, sessionAccounts: Record<string, string>) => void;
+  fetch?: FetchLike;
+};
+
+const NOTHING_READ: UsageCheck = { usage: {}, problems: {}, refused: [] };
+
+export const watchAccounts = ({ sessions, log, tellPage, onChange, fetch = globalThis.fetch }: AccountsWatch): void => {
+  const readUsage = claudeUsageReader({ fetch });
+  // Kept for hiding logins in a failed check's error, and for showing a
+  // session's account as soon as a talos command records it.
+  let knownAccounts: readonly Account[] = [];
+  let lastShown: AccountsShown | null = null;
+  const report = (shown: AccountsShown, sessionAccounts: Record<string, string>) => {
+    lastShown = shown;
+    onChange(shown, shown.accounts.length === 0 ? {} : sessionAccounts);
+  };
+
+  const check = async (): Promise<void> => {
+    const saved = await loadAccounts();
+    knownAccounts = saved.accounts;
+    const nowMs = Date.now();
+    if (saved.accounts.length === 0) return report(toAccountsShown(saved, NOTHING_READ, { current: null, reason: "no-account" }, nowMs), {});
+    const before = await loadAccountState();
+    const usageCheck = await checkUsage({ accounts: saved.accounts, readUsage, lastKnown: before.usage });
+    Object.entries(usageCheck.problems).forEach(([name, problem]) => log.detail(`talos: couldn't read ${name}'s usage (${problem})`));
+    const running = (await sessions.isRunning()) ? await sessions.sessions() : [];
+    const liveSessionIds = running.map(({ sessionId }) => sessionId);
+    const sessionAccounts = await keepSessionAccounts(liveSessionIds);
+    const decision = decideAccounts({ saved, check: usageCheck, before, liveSessionIds, sessionAccounts, nowMs });
+    const { current, reason, hits, restart, notices } = decision;
+
+    // Saved before anything is said or restarted, so a check that fails
+    // partway doesn't say it all again; the restarts are tried again next time.
+    const after: AccountState = { current, reason, hits, ...usageCheck };
+    if (!Bun.deepEquals(after, before)) await saveAccountState(after);
+    notices.forEach((notice) => {
+      log.event(`talos: accounts: ${notice}`);
+      tellPage(`Accounts: ${notice}`);
+    });
+    const account = saved.accounts.find(({ name }) => name === current);
+    for (const sessionId of account ? restart : []) {
+      const nameOf = running.find((session) => session.sessionId === sessionId)?.name ?? sessionId;
+      const result = await sessions.restart(sessionId, startSettings(account!));
+      if (!result.ok) {
+        log.warn(`talos: couldn't move ${nameOf} to ${account!.name} (${result.reason})`);
+        continue;
+      }
+      await setSessionAccount(sessionId, account!.name);
+      log.event(`talos: ${nameOf} restarts on ${account!.name} after its turn`);
+    }
+    report(toAccountsShown(saved, usageCheck, decision, nowMs), await loadSessionAccounts());
+  };
+
+  // One check at a time; a failed one is logged, never thrown, since Bun
+  // quits on an unhandled rejection and that would take the machine offline.
+  let checking = Promise.resolve();
+  const checkSoon = (): void => {
+    checking = checking.then(check).catch((error: unknown) => {
+      const problem = hideLogins(error instanceof Error ? error.message : String(error), knownAccounts);
+      log.warn(`talos: couldn't check the accounts (${problem})`);
+    });
+  };
+  const checkThenWait = (): void => {
+    checkSoon();
+    void checking.finally(() => setTimeout(checkThenWait, ACCOUNTS_CHECK_MS));
+  };
+
+  watchFile(ACCOUNTS_FILE, { interval: ACCOUNTS_FILE_CHECK_MS }, (now, earlier) => {
+    if (now.mtimeMs !== earlier.mtimeMs) checkSoon();
+  });
+  // `talos sessions start` records the account of the session it starts.
+  watchFile(SESSION_ACCOUNTS_FILE, { interval: ACCOUNTS_FILE_CHECK_MS }, (now, earlier) => {
+    if (now.mtimeMs === earlier.mtimeMs || !lastShown) return;
+    const shown = lastShown;
+    void loadSessionAccounts().then(
+      (sessionAccounts) => report(shown, sessionAccounts),
+      (error: unknown) => log.warn(`talos: couldn't read which account each session is on (${error})`),
+    );
+  });
+  checkThenWait();
+};

@@ -27,7 +27,7 @@ test("signing out clears every session's draft and nothing else", () => {
 test("an ended session's draft goes; a running one's, and an offline machine's, stay", () => {
   const stored = new Map([["talos:draft:m1:web", "a"], ["talos:draft:m1:ended", "b"], ["talos:draft:m2:web", "c"], ["talos:theme", "dark"]]);
   const session = { sessionId: "web", name: "web", folderName: "talos", path: "/work", state: "idle" as const, asks: {}, openOutputs: [] };
-  const machine = (machineId: string, sessions: (typeof session)[] | null) => ({ machineId, machineName: machineId, isConnected: sessions !== null, areFoldersReady: false, folders: null, recentFolders: null, sessions });
+  const machine = (machineId: string, sessions: (typeof session)[] | null) => ({ machineId, machineName: machineId, isConnected: sessions !== null, areFoldersReady: false, folders: null, recentFolders: null, sessions, accounts: null });
   withFakeStorage(stored, () => clearDrafts(isStillThere([machine("m1", [session]), machine("m2", null)])));
   expect([...stored.keys()]).toEqual(["talos:draft:m1:web", "talos:draft:m2:web", "talos:theme"]);
 });

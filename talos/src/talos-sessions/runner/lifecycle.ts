@@ -8,17 +8,17 @@ import { NO_OUTPUTS, NO_PLACING } from "../lanes/outputs";
 import { checkFolder, claudeCommand, handoffInput, log, onSessionEnd, paths, replyLengthInput, startLongestWaitMs } from "./inputs";
 import { maxRewrites } from "../reply-length";
 import { NO_REPLY } from "./reply";
-import { refuse } from "./refuse";
+import { noSuchSession, refuse } from "./refuse";
 
 const SESSION_EXIT_WAIT_MS = 5000;
 const SPARE_STOP_BLOCKS = 3;
 import { giveBackWaitingMessages } from "./messages";
 import { removeNotes } from "./handoff";
-import { setSessionState } from "./session-state";
+import { sendWhenSettled, setSessionState } from "./session-state";
 import { START_REQUEST_ID, followErrors, followStream } from "./stream";
 import { writeLine } from "./submit";
 import { writeWhole } from "./write-whole";
-import { broadcastSessions, heldSessions, runnerState, startingSessions, type HeldSession } from "./store";
+import { broadcastSessions, heldSessions, runnerState, startingSessions, updateHeldSession, type HeldSession } from "./store";
 import { SESSION_LIMITS } from "../limits";
 
 // Written on every start and end, so it lists the groups of the sessions held now.
@@ -70,18 +70,9 @@ export const waitForStart = async (sessionId: string): Promise<void> => {
   await startingSessions.get(sessionId)?.catch(() => {});
 };
 
-const startHeldSession = async ({ sessionId, name, folderName, path, env = {} }: StartSessionRequest): Promise<Response> => {
-  // The session runner checks the folder itself, so nothing that reaches its
-  // socket can start Claude anywhere else.
-  const folder = await checkFolder(folderName, path);
-  if (!folder.isAllowed) return refuse(folder.code, folder.reason, 403);
-  // Nothing from here until the session is held waits for anything, so a stop
-  // either finds it held or is seen here. It never has to wait for the check.
-  // Known gap: if the disk goes bad right now, the spawn below can hang, and
-  // every session with it.
-  if (runnerState.isStopping) return STOPPING();
-
-  const heldId = crypto.randomUUID();
+// Spawns Claude Code in the session's folder. conversationArgs: a new
+// conversation (--session-id) or the one a restart carries on (--resume).
+const spawnClaude = (path: string, env: Record<string, string>, conversationArgs: string[]) => {
   const replyLength = replyLengthInput();
   // The mod reads these from its env to reach the session runner; pinned in
   // --settings (below) as well as the spawn env so a project's own settings
@@ -113,8 +104,7 @@ const startHeldSession = async ({ sessionId, name, folderName, path, env = {} }:
     "--replay-user-messages",
     "--permission-prompt-tool",
     "stdio",
-    "--session-id",
-    crypto.randomUUID(),
+    ...conversationArgs,
     "--settings",
     buildSessionSettings(sessionEnv, handoffInput() !== undefined),
     "--plugin-dir",
@@ -138,10 +128,40 @@ const startHeldSession = async ({ sessionId, name, folderName, path, env = {} }:
       detached: true,
     },
   );
+  return { child, link: { token: linkToken, isCheckedIn: false, secret: null, lastHeardAtMs: 0 }, startedAtMs: Date.now() };
+};
 
+// Reads the held session's new Claude Code and asks it to start.
+const followClaude = (sessionId: string, heldId: string): void => {
+  const { child } = heldSessions.get(sessionId)!;
+  saveSessionGroups();
+  void followStream(sessionId, heldId, child.stdout).catch((error: unknown) => log.warn(`runner: couldn't read ${sessionId}'s stream: ${error}`));
+  void followErrors(sessionId, child.stderr).catch(() => {});
+  // The Agent SDK's first line too: Claude Code answers it once it's ready.
+  writeLine(heldSessions.get(sessionId)!, `${JSON.stringify({ type: "control_request", request_id: START_REQUEST_ID, request: { subtype: "initialize" } })}\n`);
+  setTimeout(() => showStuckStart(sessionId, heldId), startLongestWaitMs()).unref();
+  void child.exited.then(() => forgetSession(sessionId, heldId)).catch((error: unknown) => log.warn(`runner: couldn't clean up ${sessionId}: ${error}`));
+  broadcastSessions();
+};
+
+const startHeldSession = async ({ sessionId, name, folderName, path, env = {} }: StartSessionRequest): Promise<Response> => {
+  // The session runner checks the folder itself, so nothing that reaches its
+  // socket can start Claude anywhere else.
+  const folder = await checkFolder(folderName, path);
+  if (!folder.isAllowed) return refuse(folder.code, folder.reason, 403);
+  // Nothing from here until the session is held waits for anything, so a stop
+  // either finds it held or is seen here. It never has to wait for the check.
+  // Known gap: if the disk goes bad right now, the spawn below can hang, and
+  // every session with it.
+  if (runnerState.isStopping) return STOPPING();
+
+  const heldId = crypto.randomUUID();
+  const conversationId = crypto.randomUUID();
+  const replyLength = replyLengthInput();
+  const spawned = spawnClaude(path, env, ["--session-id", conversationId]);
   heldSessions.set(sessionId, {
+    ...spawned,
     summary: { sessionId, name, folderName, path, state: "starting", asks: {}, openOutputs: [], ...(replyLength && { replyLevel: replyLength.defaultLevel }) },
-    child,
     queuedMessages: [],
     entries: [],
     runningTools: new Map(),
@@ -152,8 +172,6 @@ const startHeldSession = async ({ sessionId, name, folderName, path, env = {} }:
     placing: NO_PLACING,
     heldAnswers: [],
     heldId,
-    link: { token: linkToken, isCheckedIn: false, secret: null, lastHeardAtMs: 0 },
-    startedAtMs: Date.now(),
     isTurnOver: false,
     isInterrupting: false,
     reply: NO_REPLY,
@@ -162,17 +180,50 @@ const startHeldSession = async ({ sessionId, name, folderName, path, env = {} }:
     hasConversation: false,
     freshTokens: null,
     contextAskedAtMs: 0,
+    conversationId,
+    restartEnv: null,
   });
-  saveSessionGroups();
-  void followStream(sessionId, heldId, child.stdout).catch((error: unknown) => log.warn(`runner: couldn't read ${sessionId}'s stream: ${error}`));
-  void followErrors(sessionId, child.stderr).catch(() => {});
-  // The Agent SDK's first line too: Claude Code answers it once it's ready.
-  writeLine(heldSessions.get(sessionId)!, `${JSON.stringify({ type: "control_request", request_id: START_REQUEST_ID, request: { subtype: "initialize" } })}\n`);
-  setTimeout(() => showStuckStart(sessionId, heldId), startLongestWaitMs()).unref();
-  void child.exited.then(() => forgetSession(sessionId, heldId)).catch((error: unknown) => log.warn(`runner: couldn't clean up ${sessionId}: ${error}`));
+  followClaude(sessionId, heldId);
   log.event(`runner: started session ${sessionId} in ${path}`);
-  broadcastSessions();
   return new Response(null, { status: 201 });
+};
+
+// Asks for a new Claude Code with this extra env, on the same conversation.
+// Answers at once: the restart waits until the turn (and any handoff) is over.
+export const restartSession = async (sessionId: string, env: Record<string, string>): Promise<Response> => {
+  await waitForStart(sessionId);
+  const session = heldSessions.get(sessionId);
+  if (!session) return noSuchSession(sessionId);
+  updateHeldSession(sessionId, session.heldId, { restartEnv: env });
+  sendWhenSettled(sessionId);
+  return new Response(null, { status: 204 });
+};
+
+// Swaps the session's Claude Code for a new one on the same conversation. It
+// sets a new heldId first, so the old one's stream, link and exit are ignored
+// and its exit doesn't end the session. It counts as a start, so a stop waits for it.
+export const restartClaude = (sessionId: string, session: HeldSession, env: Record<string, string>): void => {
+  const heldId = crypto.randomUUID();
+  const { link: _linkShown, ...summary } = session.summary;
+  heldSessions.set(sessionId, { ...session, heldId, restartEnv: null, isTurnOver: false, summary: { ...summary, state: "starting", isTurnOver: false } });
+  broadcastSessions();
+  log.event(`runner: restarting ${sessionId}`);
+  const restarting = (async () => {
+    await endSession(session);
+    const current = heldSessions.get(sessionId);
+    if (runnerState.isStopping || current?.heldId !== heldId) return forgetSession(sessionId, heldId);
+    // The old Claude Code had no tool or permission question left: its turn was over.
+    const spawned = spawnClaude(current.summary.path, env, ["--resume", current.conversationId]);
+    heldSessions.set(sessionId, { ...current, ...spawned, runningTools: new Map(), waitingPermissions: [], isInterrupting: false });
+    followClaude(sessionId, heldId);
+  })()
+    .catch((error: unknown) => {
+      log.warn(`runner: couldn't restart ${sessionId}: ${error}`);
+      forgetSession(sessionId, heldId);
+    })
+    .then(() => new Response(null, { status: 204 }))
+    .finally(() => startingSessions.delete(sessionId));
+  startingSessions.set(sessionId, restarting);
 };
 
 // A session whose Claude Code never said it's ready is stuck: it needs the

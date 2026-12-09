@@ -130,6 +130,10 @@ docs. Use these and no others.
 - **interrupt**: stopping a session's running turn, from the page, Esc or Ctrl-C
   in attach. The session goes on taking messages. Waiting messages go back
   to the message box of the page that sent them.
+- **restart**: running a session on a new Claude Code with new env (like
+  another login), carrying on the same conversation. It waits for the
+  running turn (and any handoff) to end; the session keeps its id, name and
+  entries, and waiting messages go in after it.
 - **context**: how much of what a session's Claude can hold its conversation
   fills, in tokens and as a percent.
 - **handoff**: making room in a session without compacting it. It writes a
@@ -159,6 +163,20 @@ docs. Use these and no others.
   the page, its file has to be in a folder with **file access**, checked when
   it's saved and before every run. See [TASKS.md](TASKS.md) for where
   loops go next.
+- **account**: a Claude login saved on a machine (`talos accounts add`), by
+  name, that talos can run sessions on. It's a **long-lived login** from
+  `claude setup-token`, handed to a session only in its environment. With no
+  accounts saved, sessions use the machine's own Claude login.
+- **usage limit**: how much of an account Claude lets it use in a while: the
+  **five-hour** and the **weekly** limit, each a percent used and when it resets.
+- **current account**: the account a machine's new sessions start on, and
+  the one switching moves its running sessions to (each **restarts** between
+  turns on it, keeping its conversation).
+- **switching**: the machine's rules for changing the current account by
+  itself (`talos accounts auto`): the accounts in **order**, the percent of
+  each usage limit that counts as reached, whether it only **notifies**, and
+  whether it **moves back** once an earlier account's limit resets. An
+  account picked by hand is **held**: nothing switches until resumed.
 - **run**: one time a loop's schedule comes due. It's **sent**, or
   **skipped**: the session was busy, its file couldn't be read, or the
   machine was off (the last two logged as warnings). Its **history** lists every run.

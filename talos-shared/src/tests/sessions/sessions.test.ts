@@ -373,3 +373,11 @@ test("whether a session's turn is over is kept when sent, and left out when not"
   expect(readSessionList([{ ...session, isTurnOver: false }])?.[0]?.isTurnOver).toBe(false);
   expect(readSessionList([session])?.[0]).not.toHaveProperty("isTurnOver");
 });
+
+test("the account a session runs on is kept when it's an identifier, and left out otherwise", () => {
+  const session = { sessionId: "fix", name: "fix", folderName: "talos", path: "/work", state: "idle" };
+  expect(readSessionList([{ ...session, account: "work" }])?.[0]?.account).toBe("work");
+  expect(readSessionList([session])?.[0]).not.toHaveProperty("account");
+  expect(readSessionList([{ ...session, account: "../work" }])?.[0]).not.toHaveProperty("account");
+  expect(readSessionList([{ ...session, account: 7 }])?.[0]).not.toHaveProperty("account");
+});

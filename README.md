@@ -54,7 +54,7 @@ outputs and its own tests. Each is a folder in the app for now. Why and how:
 | `talos-sign-in` | Sign people in | Created: `talos-server/src/talos-sign-in/` |
 | `talos-loops` | Run something on a schedule until a limit, skipping runs when it's busy or the machine was off | Created: `talos/src/talos-loops/` |
 | `talos-assignments` | Move tasks through a pipeline's steps, give out each step's work as an assignment (a FHIR R5 Task), and check the reports that come back | Created: `talos/src/talos-assignments/` (not used by talos yet) |
-| `talos-accounts` | Keep several Claude logins, watch each one's usage, and say which a session should use; replaces janus | Created: `talos/src/talos-accounts/` (not used by talos yet) |
+| `talos-accounts` | Keep several Claude logins, watch each one's usage, and say which a session should use; replaces janus | Created: `talos/src/talos-accounts/`, used by talos (`talos accounts`) |
 | `talos-utils` | General helpers more than one module needs; knows nothing about talos | Not created (only once a second module needs a helper) |
 
 Each module stands on its own: it depends on nothing else in talos, except
@@ -128,7 +128,7 @@ Every command lives here. Names follow the glossary
 
 | Command | What it does |
 | --- | --- |
-| `talos` | Opens the app: the page for this machine alone, full-screen in your terminal. **Sessions** are grouped as on the page, and each opens as its chat. **Folders** goes through allowed folders, and adds, renames and removes them. **Machine** shows this machine's connection, follows its logs, changes the handoff settings, starts or stops talos in the background, and updates talos after naming the sessions and loops that may end. Its keys are on its last line. In a script or a pipe, `talos` alone prints the help. |
+| `talos` | Opens the app: the page for this machine alone, full-screen in your terminal. **Sessions** are grouped as on the page, and each opens as its chat. **Folders** goes through allowed folders, and adds, renames and removes them. **Machine** shows this machine's connection and its Claude accounts, follows its logs, changes the handoff settings, starts or stops talos in the background, and updates talos after naming the sessions and loops that may end. Its keys are on its last line. In a script or a pipe, `talos` alone prints the help. |
 | `talos help [<thing>]` | Lists these commands, or one group of them (like `talos help sessions`). |
 | `talos connect [--owner <login>]` | Pairs this machine if it isn't yet, then connects here and stays connected until stopped. `--owner` answers pairing's "is that you?" ahead of time. |
 | `talos service install [--owner <login>]` | Pairs this machine if it isn't yet, then runs talos in the background, at every login and again if it stops (macOS and Linux). |
@@ -159,6 +159,12 @@ Every command lives here. Names follow the glossary
 | `talos sessions <session> handoff` | Hands a session off once its turn is over (or stops the turn first, with `mid-task` timing): it writes a note, its conversation is cleared, and it picks up from the note. Nothing is cleared until the note is saved (in `~/.talos/handoffs/<session>/`, newest 50 kept, removed when the session ends), and the note never counts as your approval. |
 | `talos handoff [--auto on\|off] [--warn <percent>] [--at <percent>] [--timing after-task\|mid-task] [--json]` | Shows or changes when this machine's sessions hand off: by themselves or only when asked, how full a conversation is at the warning (60%) and at the handoff (80%), and whether to wait for the running turn (`after-task`) or stop it and go on with it afterwards (`mid-task`). Talos turns off Claude Code's automatic compacting, so with auto off, or a very long turn, a conversation can fill up and stop with an error. |
 | `talos runner stop` | Ends the session runner and every session in it. |
+| `talos accounts [--json]` | Lists the Claude accounts saved on this machine: each one's five-hour and weekly usage (percent, and when it resets) and any problem reading it, the account new sessions start on and why, switching's rules, and which session is on which account. |
+| `talos accounts add <name> [--from-stdin]` | Saves a long-lived login for an account, as `janus run` does the first time: it runs `claude setup-token`, which opens your browser (sign in there as that account), and asks for the token it prints, hidden. A script pipes the token in with `--from-stdin` instead. It checks the login with one usage read before saving it. Adding a name again replaces its login. |
+| `talos accounts remove <name>` | Forgets an account's login (asks first in a terminal). Its sessions move to another account after their turns. |
+| `talos accounts auto on\|off [--order <a,b>] [--weekly <percent>\|off] [--five-hour <percent>\|off] [--notify-only on\|off] [--move-back on\|off]` | Turns switching on or off. On, once an account reaches a limit's percent (99% of both to start, as janus), every session moves to the next account in order with room, and back once the earlier one resets; `--notify-only on` only says so. Off, sessions stay on the account they're on. Flags change one setting at a time; `--order` starts as every account in the order added. |
+| `talos accounts use <name>` | Holds every session on one account, as `janus use` does: nothing switches until `talos accounts resume`. |
+| `talos accounts resume` | Lets switching choose again. |
 
 Every command takes `--help` (or `-h`), and `talos --version` says which
 talos this is. Lists are tables in a terminal and tab-separated lines when
@@ -182,6 +188,21 @@ but aren't stored or logged there, except in session names.
 Sessions run as you. Settings and `.mcp.json` files in a project, or in the
 folders above it, can run commands as soon as a session starts. Only allow
 folders whose contents you trust, now and later.
+
+**Accounts.** With no accounts saved, sessions use the machine's own Claude
+login, as always. Once there are some, each session runs on one account's
+long-lived login, passed only in its environment (`CLAUDE_CODE_OAUTH_TOKEN`,
+never its command line). The running `talos` reads every account's usage
+every 2 minutes (and as soon as a `talos accounts` command changes them),
+chooses the current account by the rules, and has the session runner restart
+each session that isn't on it after its turn, keeping its conversation. New
+sessions start on the current account. Each switch, limit reached and
+refused login is logged and shown on the page as a notice (janus's macOS
+notifications aren't used). The page only shows accounts: they change with
+`talos accounts`. The logins are kept in `~/.talos/accounts.json` (only you
+can read it), what was last read in `~/.talos/account-state.json`, and which
+session is on which account in `~/.talos/session-accounts.json`. They go
+nowhere but Anthropic, for the usage check.
 
 Sessions run in the session runner, a background program `talos` starts on
 each machine. It holds the Claude Code sessions, so they keep running

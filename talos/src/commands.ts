@@ -29,6 +29,13 @@ export type Command =
   | { name: "sessions-loop-restart"; sessionId: string }
   | { name: "sessions-loop-stop"; sessionId: string }
   | { name: "runner-stop" }
+  | { name: "accounts-list" }
+  | { name: "accounts-add"; account: string }
+  | { name: "accounts-remove"; account: string }
+  | { name: "accounts-auto"; isOn: boolean }
+  // Held on it: nothing switches until accounts-resume.
+  | { name: "accounts-use"; account: string }
+  | { name: "accounts-resume" }
   | { name: "service-install" }
   | { name: "service-uninstall" }
   | { name: "service-start" }
@@ -42,11 +49,13 @@ export type Command =
 export type FolderCommand = Extract<Command, { name: `folders-${string}` }>;
 export type SessionCommand = Extract<Command, { name: `sessions-${string}` | "runner-stop" }>;
 export type LoopCommand = Extract<Command, { name: `sessions-loop-${string}` }>;
+export type AccountsCommand = Extract<Command, { name: `accounts-${string}` }>;
 
 export const isFolderCommand = (command: Command): command is FolderCommand => command.name.startsWith("folders-");
 export const isSessionCommand = (command: Command): command is SessionCommand =>
   command.name.startsWith("sessions-") || command.name === "runner-stop";
 export const isLoopCommand = (command: Command): command is LoopCommand => command.name.startsWith("sessions-loop-");
+export const isAccountsCommand = (command: Command): command is AccountsCommand => command.name.startsWith("accounts-");
 
 // The help, grouped by task. `talos help <thing>` (or `talos <thing> --help`)
 // shows the group its first word belongs to.
@@ -106,6 +115,19 @@ const HELP_GROUPS: readonly HelpGroup[] = [
       'talos sessions new-homepage send "use the logo blue"',
       'talos sessions new-homepage loop "check the build and fix what broke" --cron "0 * * * *" --runs 24',
     ],
+  },
+  {
+    title: "Claude accounts sessions run on",
+    topics: ["accounts"],
+    commands: [
+      ["talos accounts [--json]", "each account's usage limits, the one new sessions start on and why, switching's rules, and which session is on which"],
+      ["talos accounts add <name> [--from-stdin]", "save a long-lived login for an account: runs claude setup-token, then asks for the token it prints (a script pipes the token in with --from-stdin); checks it, then saves it"],
+      ["talos accounts remove <name>", "forget an account (asks first); its sessions move to another"],
+      ["talos accounts auto on|off [--order <a,b>] [--weekly <percent>|off] [--five-hour <percent>|off] [--notify-only on|off] [--move-back on|off]", "switch accounts by themselves: move every session to the next account in order once a limit reaches its percent (99 to start), or only say so, and back once the earlier one resets"],
+      ["talos accounts use <name>", "hold every session on one account: nothing switches until resume"],
+      ["talos accounts resume", "let switching choose again"],
+    ],
+    examples: ["talos accounts add work", "talos accounts auto on --order personal,work --weekly 95", "talos accounts use work"],
   },
 ];
 const EVERYWHERE = [
@@ -189,6 +211,20 @@ const parseLoopCommand = (sessionId: string, rest: string[], typed: string): Com
   return { name: "sessions-loop-start", sessionId, message: rest.join(" ") };
 };
 
+// `accounts` alone lists them; the second word says what to do.
+const parseAccountsCommand = (args: string[], typed: string): Command => {
+  const [action, target, ...extraWords] = args;
+  if (extraWords.length > 0) return { name: "unknown", typed };
+  if (action === undefined) return { name: "accounts-list" };
+  if (action === "resume" && target === undefined) return { name: "accounts-resume" };
+  if (action === "auto" && (target === "on" || target === "off")) return { name: "accounts-auto", isOn: target === "on" };
+  if (target === undefined) return { name: "unknown", typed };
+  if (action === "add") return { name: "accounts-add", account: target };
+  if (action === "remove") return { name: "accounts-remove", account: target };
+  if (action === "use") return { name: "accounts-use", account: target };
+  return { name: "unknown", typed };
+};
+
 const WHOLE_COMMANDS: Record<string, Command> = {
   connect: { name: "connect" },
   handoff: { name: "sessions-handoff-settings" },
@@ -210,5 +246,6 @@ export const parseCommand = (args: string[]): Command => {
   if (firstWord === "help" && otherWords.length <= 1) return { name: "help", ...(otherWords[0] && { topic: otherWords[0] }) };
   if (firstWord === "folders") return parseFoldersCommand(otherWords, typed);
   if (firstWord === "sessions") return parseSessionsCommand(otherWords, typed);
+  if (firstWord === "accounts") return parseAccountsCommand(otherWords, typed);
   return WHOLE_COMMANDS[typed] ?? { name: "unknown", typed };
 };

@@ -36,7 +36,7 @@ describe("reading the stream", () => {
     expect(asks).toEqual([{ type: "permission-ask", requestId: expect.any(String), toolUseId: expect.stringMatching(/^toolu_/), tool: "Bash", input: { command: "touch made-by-probe", description: "make a file" } }]);
   });
   test("/clear says the conversation was reset", () => {
-    expect(streamEvents.filter((event) => event.type === "reset")).toEqual([{ type: "reset" }]);
+    expect(streamEvents.filter((event) => event.type === "reset")).toEqual([{ type: "reset", conversationId: "33889d64-ba43-4c5e-b1f5-41045794d5da" }]);
   });
   test.each([
     ["a sub-agent's line", JSON.stringify({ type: "assistant", uuid: "u", parent_tool_use_id: "toolu_x", message: { content: [{ type: "text", text: "hi" }] } })],

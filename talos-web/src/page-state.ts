@@ -66,11 +66,11 @@ const withoutRefusedPrompt = (state: PageState, requestId: string | undefined): 
 
 // A machine the server knows nothing about yet (it restarted, as on each
 // deploy) keeps what this page last had for it, instead of its sessions and
-// folders vanishing until it reports again.
+// folders vanishing until it reports again. Its accounts too.
 const withLastKnown = (incoming: readonly MachineSummary[], known: readonly MachineSummary[] | null): MachineSummary[] =>
   incoming.map((machine) => {
     const last = known?.find(({ machineId }) => machineId === machine.machineId);
-    return { ...machine, folders: machine.folders ?? last?.folders ?? null, recentFolders: machine.recentFolders ?? last?.recentFolders ?? null, sessions: machine.sessions ?? last?.sessions ?? null };
+    return { ...machine, folders: machine.folders ?? last?.folders ?? null, recentFolders: machine.recentFolders ?? last?.recentFolders ?? null, sessions: machine.sessions ?? last?.sessions ?? null, accounts: machine.accounts ?? last?.accounts ?? null };
   });
 
 // Images go to whatever is showing them, and are never kept here.

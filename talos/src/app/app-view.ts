@@ -15,6 +15,7 @@ import {
   progressPercent,
   statusOf,
   subfolderPathWithin,
+  type AccountsShown,
   type Folder,
   type FolderPlace,
   type HandoffSettings,
@@ -22,6 +23,8 @@ import {
   type RecentFolder,
   type SessionStateGroup,
 } from "talos-shared";
+import { describeRules, limitText } from "../accounts";
+import { CLAUDE_LIMITS } from "../talos-accounts";
 import { barText, type Part } from "../attach-view";
 import { describeHandoffSettings } from "../handoff-commands";
 import { GROUP_MARKS, MARKS } from "../marks";
@@ -95,7 +98,7 @@ export const placeText = (folders: readonly Folder[], path: string): string => {
   return folder && subfolders ? [folder.folderName, ...subfolders].map(showPath).join(" / ") : showPath(path);
 };
 
-const sessionRow = (session: SessionSummary, folders: readonly Folder[], loop: LoopShown | undefined): Row => {
+const sessionRow = (session: SessionSummary, folders: readonly Folder[], loop: LoopShown | undefined, account: string | undefined): Row => {
   const { sessionId, name, path, context, handoffSettings, link, isSelfStarted } = session;
   const status = statusOf(session);
   const progress = progressOf(session);
@@ -113,20 +116,21 @@ const sessionRow = (session: SessionSummary, folders: readonly Folder[], loop: L
     target: { do: "go", page: { kind: "session", sessionId } },
     lines: [
       [{ text: name, isBold: true }, ...tags.flatMap((shown) => [{ text: "  " }, shown])],
-      [dim(placeText(folders, path))],
+      [dim(account ? `${placeText(folders, path)}  on ${account}` : placeText(folders, path))],
       ...(status ? [[{ text: status.note ? `${status.state}: ${status.note}` : status.state }]] : []),
       ...(overall ? [[isOld ? dim(barText(overall)) : { text: barText(overall) }, dim(` ${overall.done}/${overall.total} ${progressPercent(overall)}%`)]] : []),
     ],
   };
 };
 
-type SessionsPage = { sessions: readonly SessionSummary[] | null; folders: readonly Folder[]; loops: Readonly<Record<string, LoopShown>> };
-export const sessionItems = ({ sessions, folders, loops }: SessionsPage): readonly Item[] => {
+// sessionAccounts: the account each session runs on, by id, once there are accounts.
+type SessionsPage = { sessions: readonly SessionSummary[] | null; folders: readonly Folder[]; loops: Readonly<Record<string, LoopShown>>; sessionAccounts?: Readonly<Record<string, string>> };
+export const sessionItems = ({ sessions, folders, loops, sessionAccounts = {} }: SessionsPage): readonly Item[] => {
   if (sessions === null) return LOADING;
   if (sessions.length === 0) return [emptyPage("No sessions")];
   const itemsOf = (group: SessionStateGroup): Item[] => {
     const inGroup = sessions.filter(({ state }) => GROUP_OF_STATE[state] === group).toSorted((a, b) => a.name.localeCompare(b.name) || a.sessionId.localeCompare(b.sessionId));
-    return inGroup.length === 0 ? [] : [heading(group, inGroup.length, GROUP_MARKS[group]), ...inGroup.map((session) => sessionRow(session, folders, loops[session.sessionId]))];
+    return inGroup.length === 0 ? [] : [heading(group, inGroup.length, GROUP_MARKS[group]), ...inGroup.map((session) => sessionRow(session, folders, loops[session.sessionId], sessionAccounts[session.sessionId]))];
   };
   return SESSION_STATE_GROUPS.flatMap(itemsOf);
 };
@@ -190,7 +194,21 @@ const actionRow = (action: MachineAction, label: string, hint: string): Row => (
   lines: [[{ text: label, isBold: true }], [dim(hint)]],
 });
 
-export const machineItems = (facts: StatusFacts | null, handoff: HandoffSettings | null): readonly Item[] => {
+// Only shown: accounts change with `talos accounts`.
+const accountItems = (accounts: AccountsShown | null, nowMs: number): Item[] => {
+  if (!accounts || accounts.accounts.length === 0) return [];
+  const rows = accounts.accounts.map((account): Item => ({
+    kind: "text",
+    parts: [
+      { text: account.name, isBold: true },
+      dim(`  ${CLAUDE_LIMITS.fiveHour} ${limitText(account, CLAUDE_LIMITS.fiveHour, nowMs)}  ${CLAUDE_LIMITS.weekly} ${limitText(account, CLAUDE_LIMITS.weekly, nowMs)}`),
+      ...(account.isRefused ? [{ text: "  " }, tag("refused", "red")] : account.name === accounts.current ? [{ text: "  " }, tag("in use")] : []),
+    ],
+  }));
+  return [heading("Accounts"), ...rows, { kind: "text", parts: [dim(`Switching ${describeRules(accounts.rules)}`)] }];
+};
+
+export const machineItems = (facts: StatusFacts | null, handoff: HandoffSettings | null, accounts: AccountsShown | null = null, nowMs = 0): readonly Item[] => {
   if (!facts) return LOADING;
   const rows: [string, string][] = [
     ["Version", facts.version],
@@ -208,6 +226,7 @@ export const machineItems = (facts: StatusFacts | null, handoff: HandoffSettings
   return [
     { kind: "heading", parts: connectionParts(facts) },
     ...rows.map(([label, value]): Item => ({ kind: "text", parts: [dim(label.padEnd(labelWidth)), { text: value }] })),
+    ...accountItems(accounts, nowMs),
     heading("Logs"),
     actionRow("logs", "Log", "Follow talos's log"),
     actionRow("runner-logs", "Session runner log", "Follow the session runner's log"),

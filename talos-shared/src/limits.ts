@@ -81,6 +81,9 @@ export const LIMITS = {
   maxScheduleLength: 200,
   maxLoopRunsShown: 10,
   maxNameTextLength: 100,
+  // Claude accounts per machine, and usage limits per account.
+  maxAccounts: 10,
+  maxAccountLimits: 10,
   // The page shrinks images before sending, so these are rarely reached.
   maxImagesPerMessage: 4,
   maxImageBase64Length: 3_000_000,

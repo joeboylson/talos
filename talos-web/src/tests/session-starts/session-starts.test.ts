@@ -10,7 +10,7 @@ const STARTED = { type: "session-started" as const, requestId: "r1", sessionId: 
 const failed = (problem: "slow" | "unknown" | "already-running") => ({ type: "start-failed" as const, requestId: "r1", problem });
 const machinesWith = (...sessionIds: string[]): MachineSummary[] => [
   {
-    machineId: "m1", machineName: "atlas", isConnected: true, areFoldersReady: true, folders: [], recentFolders: [],
+    machineId: "m1", machineName: "atlas", isConnected: true, areFoldersReady: true, folders: [], recentFolders: [], accounts: null,
     sessions: sessionIds.map((sessionId) => ({ sessionId, name: sessionId, folderName: "code", path: "/x/code/web", state: "idle" as const, asks: {}, openOutputs: [] })),
   },
 ];

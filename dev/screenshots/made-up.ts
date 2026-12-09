@@ -1,6 +1,6 @@
 // A signed-in admin and made-up machines on the throwaway server, for the
 // screenshots and the page tests: no real talos, and no Claude.
-import type { ContextUse, HandoffSettings, HandoffStage, LatestOutput, LoopShown, PermissionAsk, RecentFolder, ServerToMachine } from "../../talos-shared/src";
+import type { AccountsShown, ContextUse, HandoffSettings, HandoffStage, LatestOutput, LoopShown, PermissionAsk, RecentFolder, ServerToMachine } from "../../talos-shared/src";
 import { createDocumentClient } from "../../talos-server/src/dynamo";
 import { createSessionToken } from "../../talos-server/src/talos-sign-in";
 import { createSignInsTable } from "../../talos-server/src/sign-ins-table";
@@ -48,7 +48,37 @@ type MadeUpSession = {
   permissionAsks?: PermissionAsk[];
   latestOutputs?: Record<string, LatestOutput>;
   replyLevel?: number;
+  account?: string;
 };
+// A machine's Claude accounts: one in use and held, one with a read problem, one
+// whose login was refused. Fixed times, so every screenshot shows the same.
+const RESET_MS = new Date("2026-11-30T14:00").getTime();
+export const MADE_UP_ACCOUNTS: AccountsShown = {
+  accounts: [
+    {
+      name: "personal",
+      limits: [
+        { name: "five-hour", percent: 82, resetsAtMs: RESET_MS },
+        { name: "weekly", percent: 41, resetsAtMs: RESET_MS + 4 * 24 * 60 * 60 * 1000 },
+      ],
+      readAtMs: RESET_MS,
+    },
+    {
+      name: "work",
+      limits: [
+        { name: "five-hour", percent: 12, resetsAtMs: RESET_MS + 2 * 60 * 60 * 1000 },
+        { name: "weekly", percent: 67, resetsAtMs: RESET_MS + 2 * 24 * 60 * 60 * 1000 },
+      ],
+      readAtMs: RESET_MS,
+      problem: "usage timed out",
+    },
+    { name: "spare", limits: [], readAtMs: null, isRefused: true },
+  ],
+  current: "personal",
+  reason: "held",
+  rules: { order: ["personal", "work", "spare"], moveAt: { "five-hour": 90, weekly: 95 }, isNotifyOnly: false, isMovingBack: true },
+};
+
 type MadeUpEntries = { sessionId: string; entries: unknown[] };
 
 // What a made-up machine does with a list or a start: its answer, sent under

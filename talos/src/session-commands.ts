@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { ENV_KEYS, buildIdentifier, contextPercent, deepestFolderFor, requireEnv, toSessionName, type Folder } from "talos-shared";
+import { accountToStartOn, recordSessionAccount } from "./accounts";
 import { cliError, formatTable, type Flags } from "./cli";
 import { isLoopCommand, type SessionCommand } from "./commands";
 import { runLoopCommand } from "./loops";
@@ -88,7 +89,10 @@ export const startSession = async (typed: string, flags: Flags): Promise<string>
   const place = "folder" in chosen ? chosen : await allowForStart(chosen.pathToAdd, flags);
   await sessions.ensureRunning();
   const sessionId = crypto.randomUUID();
-  succeedOrFail(await sessions.start(sessionId, place.folder.folderName, place.path, { name: sessionNameFor(place, flags.name) }));
+  // Recorded first, so the running talos never takes it for one on no account.
+  const account = await accountToStartOn();
+  await recordSessionAccount(sessionId, account);
+  succeedOrFail(await sessions.start(sessionId, place.folder.folderName, place.path, { name: sessionNameFor(place, flags.name), ...(account && { env: account.env }) }));
   say(`started ${buildIdentifier(["machines", machineName, "sessions", sessionId])}`);
   say(pageAddress(["sessions", machineName, sessionId]));
   await saveRecentFolder(place.path, tell);

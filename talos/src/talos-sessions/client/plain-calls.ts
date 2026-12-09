@@ -86,6 +86,10 @@ export const connectToSessions = ({ home, runnerScript }: { home: string; runner
     ask: (sessionId: string, kind: string) => post(sessionRoute(sessionId, "ask"), { kind }),
     answer: (sessionId: string, outputId: string, choice: number) => post(sessionRoute(sessionId, "answer"), { outputId, choice }),
     stop: (sessionId: string) => post(sessionRoute(sessionId, "stop"), {}),
+    // Moves the session to a new Claude Code with this extra env (for example,
+    // another login). The conversation carries on. Answers at once; the
+    // restart happens when the current turn ends, with the last env asked for.
+    restart: (sessionId: string, { env }: { env: Record<string, string> }) => post(sessionRoute(sessionId, "restart"), { env }),
     stopRunner: () => post(RUNNER_ROUTES.stop, {}),
     sessions,
     follow,

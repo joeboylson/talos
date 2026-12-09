@@ -18,6 +18,10 @@ const COMMAND_TYPES = ["list-subfolders", "start-session", "stop-session", "rena
 const placeOf = (folderName: string) => ({ folderName, folderPath: `/x/${folderName}`, subfolderPath: ["web"] });
 // The commands that reached a machine, so the rule can't pass because none did.
 const forwarded = new Set<string>();
+// Pages that saw a machine's accounts. The accounts rule must not pass just because no page saw any.
+let accountsSeen = 0;
+// Each machine's one account is named after it, so a page can tell whose it got.
+const accountOf = (machineId: string) => `account-${machineId}`;
 
 // From nothing, so few commands ever find their own connected machine that this
 // rule barely tested them; half its scenarios start from here instead.
@@ -154,6 +158,8 @@ const runScenario = async (owners: number[], actions: Action[]) => {
       if (step.kind === "report" && liveMachine && machineId) {
         sendRaw(liveMachine, { type: "folders", folders: step.folders.map((folderName) => ({ folderName, path: `/x/${folderName}` })) });
         sendRaw(liveMachine, { type: "sessions", sessions: step.sessions.map((sessionId) => ({ sessionId, name: sessionId, folderName: "f0", path: "/work", state: "idle" })) });
+        const usage = [{ name: "five-hour", percent: 50, resetsAtMs: null }];
+        sendRaw(liveMachine, { type: "accounts", accounts: { accounts: [{ name: accountOf(machineId), limits: usage, readAtMs: 0 }], current: accountOf(machineId), reason: "held", rules: null } });
         reported.set(machineId, { folders: step.folders, sessions: step.sessions });
       } else if (step.kind === "entries" && liveMachine) {
         sendRaw(liveMachine, { type: "session-entries", sessionId: step.session, entries: [{ kind: "text", position: 0, entryId: "e1", text: "secret" }] });
@@ -221,7 +227,13 @@ const runScenario = async (owners: number[], actions: Action[]) => {
     const personId = page.data.personId;
     for (const message of page.sent.map((text) => JSON.parse(text))) {
       if (message.type === "machines") {
-        for (const summary of message.machines) expect({ machine: summary.machineId, owner: ownerOf.get(summary.machineId) }).toEqual({ machine: summary.machineId, owner: personId });
+        for (const summary of message.machines) {
+          expect({ machine: summary.machineId, owner: ownerOf.get(summary.machineId) }).toEqual({ machine: summary.machineId, owner: personId });
+          // A machine's accounts and their usage come only with that machine.
+          const accountNames = summary.accounts?.accounts.map((account: { name: string }) => account.name) ?? [];
+          accountsSeen += accountNames.length;
+          expect(accountNames.every((name: string) => name === accountOf(summary.machineId))).toBe(true);
+        }
       } else if (message.type === "session-entries" || message.type === "pong") {
         expect({ machine: message.machineId, owner: ownerOf.get(message.machineId) }).toEqual({ machine: message.machineId, owner: personId });
       } else if (message.type === "error") {
@@ -242,4 +254,5 @@ test("rule: a person only sees their own machines' data, and only commands their
     { seed: 20261120, numRuns: 500 },
   );
   expect([...forwarded].sort()).toEqual([...COMMAND_TYPES].sort());
+  expect(accountsSeen).toBeGreaterThan(0);
 }, 60_000);

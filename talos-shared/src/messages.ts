@@ -1,3 +1,4 @@
+import type { AccountsShown } from "./accounts";
 import type { FolderPlace, ListingProblem, StartProblem } from "./folder-place";
 import type { HandoffSettings } from "./handoff";
 import { parseJsonOrNull } from "./json";
@@ -83,6 +84,7 @@ export type MachineToServer =
   | ImageAnswer
   | { type: "folders"; folders: Folder[]; recentFolders: RecentFolder[] }
   | { type: "sessions"; sessions: SessionSummary[] }
+  | { type: "accounts"; accounts: AccountsShown }
   | { type: "session-entries"; sessionId: string; entries: SessionEntry[] };
 
 export type CurrentUserResponse = { displayName: string; isAdmin: boolean };
@@ -102,6 +104,8 @@ export type MachineSummary = {
   folders: Folder[] | null;
   recentFolders: RecentFolder[] | null;
   sessions: SessionSummary[] | null;
+  // Null until the machine reports them, and for a machine with none saved.
+  accounts: AccountsShown | null;
 };
 
 // Without a machineId, a ping goes to all of the person's connected machines.

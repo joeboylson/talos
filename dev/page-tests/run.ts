@@ -3,7 +3,7 @@
 // stops the throwaway server. Each check gets a page of its own.
 import { chromium, type Page } from "playwright-core";
 import { LIMITS, type HandoffSettings, type LoopShown } from "../../talos-shared/src";
-import { DESKTOP, PHONE, SERVER, adminSession, connectMachine, pairMachine, type MadeUpAnswer, type MadeUpCommand, type MadeUpRequest } from "../screenshots/made-up";
+import { DESKTOP, MADE_UP_ACCOUNTS, PHONE, SERVER, adminSession, connectMachine, pairMachine, type MadeUpAnswer, type MadeUpCommand, type MadeUpRequest } from "../screenshots/made-up";
 
 // 1200 by 300 pixels, wider than a phone.
 const WIDE_PNG =
@@ -254,6 +254,38 @@ const CHECKS: Check[] = [
       expectEqual(await button(page, "Refresh").isDisabled(), true, "refresh is there, and off");
     },
   },
+  ...[false, true].map((isPhone) => ({
+    name: `a machine's accounts show their usage and the one in use, a session its account, and a machine without accounts nothing${isPhone ? " (phone)" : ""}`,
+    path: "/machines",
+    isPhone,
+    run: async (page: Page) => {
+      const session = { folderName: "code", path: `${CODE_PATH}/apps`, state: "idle", asks: {}, openOutputs: [] };
+      machine.send(JSON.stringify({ type: "accounts", accounts: MADE_UP_ACCOUNTS }));
+      machine.send(JSON.stringify({ type: "sessions", sessions: [{ ...session, sessionId: "on-work", name: "on-work", account: "work" }, { ...session, sessionId: "plain", name: "plain" }] }));
+      try {
+        const accounts = page.getByRole("region", { name: "atlas accounts" });
+        await accounts.waitFor();
+        expectEqual(await accounts.getByRole("progressbar", { name: "personal five-hour" }).getAttribute("aria-valuetext"), "82%", "personal's 5-hour usage");
+        expectEqual(await accounts.getByText("82%").isVisible(), true, "the percent in words");
+        const inUse = accounts.getByText("In use", { exact: true });
+        expectEqual(await inUse.count(), 1, "accounts in use");
+        expectEqual(await inUse.locator("xpath=../..").locator("bdi").textContent(), "personal", "the one in use");
+        await accounts.getByText("Held", { exact: true }).waitFor();
+        await accounts.getByText("Login refused", { exact: true }).waitFor();
+        await accounts.getByText("Usage not read", { exact: true }).waitFor();
+        await page.getByRole("listitem").filter({ hasText: "sleeping" }).waitFor();
+        expectEqual(await page.getByRole("region", { name: "sleeping accounts" }).count(), 0, "accounts shown for a machine without any");
+        await page.goto(`${SERVER}/sessions`);
+        await row(page, "plain").waitFor();
+        expectEqual(await page.getByLabel(/^Account /).evaluateAll((tags) => tags.map((tag) => tag.getAttribute("aria-label"))), ["Account work"], "account tags in the list");
+        await row(page, "on-work").click();
+        await atPath(page, "/sessions/atlas/on-work");
+        await page.getByLabel("Account work", { exact: true }).waitFor();
+      } finally {
+        machine.send(JSON.stringify({ type: "accounts", accounts: { accounts: [], current: null, reason: "none", rules: null } }));
+      }
+    },
+  })),
   {
     name: "a removed folder's page takes the focus it had, and so does a step chosen in the phone's menu",
     path: "/folders/atlas/code/apps",

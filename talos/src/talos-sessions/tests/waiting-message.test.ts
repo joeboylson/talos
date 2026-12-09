@@ -35,6 +35,8 @@ test("a waiting message that can't go in because Claude Code exited stays waitin
     hasConversation: false,
     freshTokens: null,
     contextAskedAtMs: 0,
+    conversationId: "conversation-1",
+    restartEnv: null,
   };
   heldSessions.set("exited", session);
   try {

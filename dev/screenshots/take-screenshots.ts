@@ -2,7 +2,7 @@
 // Run with `make screenshots`, which starts and stops the throwaway server.
 import { mkdir } from "node:fs/promises";
 import { chromium, type Page } from "playwright-core";
-import { DESKTOP, PHONE, SERVER, adminSession, connectMachine, pairMachine, postJson, type MadeUpAnswer } from "./made-up";
+import { DESKTOP, MADE_UP_ACCOUNTS, PHONE, SERVER, adminSession, connectMachine, pairMachine, postJson, type MadeUpAnswer } from "./made-up";
 
 const OUT_FOLDER = new URL("../../docs/screenshots/", import.meta.url).pathname;
 const SETTLE_MS = 800;
@@ -93,6 +93,7 @@ const atlas = await connectMachine(
       handoffSettings: { isAuto: true, warnPercent: 60, autoPercent: 80, timing: "after-task" },
       openOutputs: [],
       replyLevel: 5,
+      account: "personal",
       loop: {
         message: { text: "Check the build, and fix it if it's broken" },
         schedule: "0 * * * *",
@@ -321,6 +322,12 @@ spark.close();
 await takeShot({ name: "machines", path: "/machines", before: clickButton("Ping all") });
 await takeShot({ name: "machines-dark", path: "/machines", dark: true });
 await takeShot({ name: "machines-phone", path: "/machines", viewport: PHONE });
+// Once atlas reports its Claude accounts, its row shows their usage.
+atlas.send(JSON.stringify({ type: "accounts", accounts: MADE_UP_ACCOUNTS }));
+await Bun.sleep(SETTLE_MS);
+await takeShot({ name: "machines-accounts", path: "/machines" });
+await takeShot({ name: "machines-accounts-phone", path: "/machines", viewport: PHONE });
+await takeShot({ name: "machines-accounts-phone-dark", path: "/machines", viewport: PHONE, dark: true });
 await takeShot({ name: "pair-machine-dialog", path: "/machines", before: clickButton("Pair a machine") });
 // A machine waiting to pair: once its code is entered, the dialog says to
 // confirm on it.

@@ -168,12 +168,13 @@ export const noteTurnFailed = (sessionId: string): void => {
   if (isFailed) failHandoff(sessionId, session, "it stopped with an error, so nothing was cleared");
 };
 
-// The conversation was cleared, by a handoff or by the person.
-export const noteReset = (sessionId: string): void => {
+// The conversation was cleared, by a handoff or by the person. A restart
+// resumes the new one.
+export const noteReset = (sessionId: string, conversationId: string | null): void => {
   const session = heldSessions.get(sessionId);
   if (!session) return;
   const handoff = session.handoff?.stage === "clearing" ? { ...session.handoff, hasReset: true } : session.handoff;
-  updateHeldSession(sessionId, session.heldId, { handoff, freshTokens: null, hasConversation: false });
+  updateHeldSession(sessionId, session.heldId, { handoff, freshTokens: null, hasConversation: false, ...(conversationId && { conversationId }) });
 };
 
 export const checkHandoffs = (): void =>

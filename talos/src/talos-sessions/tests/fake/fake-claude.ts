@@ -31,6 +31,8 @@
 // submits.log as it arrives, with how many before it haven't started
 // ("<text> behind <n>"). Every stream line is also saved in transcript.jsonl,
 // and every input line in input.jsonl.
+// It notes how it was started in starts.log: "--session-id <id>" for a new
+// conversation, "--resume <id>" for one carried on (it remembers nothing of it).
 // It saves its process id in claude.pid. In a folder named stubborn… it ignores
 // being told to stop; in one named spawner… it starts a process that ignores
 // the terminal closing, and saves that one's id in child.pid. In one named
@@ -268,6 +270,8 @@ const onLine = (line: Record<string, unknown>) => {
 };
 
 writeFileSync(join(process.cwd(), "claude.pid"), String(process.pid));
+const conversationFlag = process.argv.findIndex((arg) => arg === "--session-id" || arg === "--resume");
+appendFileSync(join(process.cwd(), "starts.log"), `${process.argv.slice(conversationFlag, conversationFlag + 2).join(" ")}\n`);
 writeFileSync(transcriptFile, "");
 if (isFolder("stubborn")) for (const signal of ["SIGTERM", "SIGHUP"] as const) process.on(signal, () => {});
 if (isFolder("spawner")) {

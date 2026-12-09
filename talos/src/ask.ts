@@ -4,7 +4,7 @@
 // checks. Callers ask only when a person is there (see docs/CLI_RULES.md);
 // every question also has a flag or name that answers it. Ctrl-C or Esc
 // answers no.
-import { confirm, isCancel, note, select, text } from "@clack/prompts";
+import { confirm, isCancel, note, password, select, text } from "@clack/prompts";
 
 // Where a question is drawn: stderr for a command whose stdout is its answer.
 type AskOutput = NodeJS.WriteStream;
@@ -72,3 +72,10 @@ export const askText = (
   problemWith: (typed: string) => string | null,
   output: AskOutput = process.stdout,
 ): Promise<string | null> => talk.askText(message, initialValue, problemWith, output);
+
+// Typed hidden, like a login, and only in a terminal: the app never asks for
+// a secret, so this doesn't go through it. Null if the person backed out.
+export const askSecret = async (message: string, problemWith: (typed: string) => string | null): Promise<string | null> => {
+  const answer = await password({ message, validate: (typed) => problemWith((typed ?? "").trim()) ?? undefined, output: process.stderr });
+  return isCancel(answer) ? null : answer.trim();
+};

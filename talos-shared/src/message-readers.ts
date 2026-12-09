@@ -1,3 +1,4 @@
+import { readAccountsShown } from "./accounts";
 import { LISTING_PROBLEMS, START_PROBLEMS, isSubfolderName, readFolderPlace } from "./folder-place";
 import { readFolderList, readRecentFolderList } from "./folders";
 import { isIdentifierName, isImageId, isSessionNameText } from "./identifiers";
@@ -295,6 +296,10 @@ export const readMachineToServer = (value: unknown): MachineToServer | null => {
   if (type === "sessions") {
     const sessions = readSessionList(fieldOf(message, "sessions"));
     return sessions ? { type, sessions } : null;
+  }
+  if (type === "accounts") {
+    const accounts = readAccountsShown(fieldOf(message, "accounts"));
+    return accounts ? { type, accounts } : null;
   }
   if (type === "image") return readImageAnswer(message);
   if (type !== "session-entries") return readPlaceAnswer(message, type);

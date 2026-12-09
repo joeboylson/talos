@@ -68,7 +68,7 @@ const applyStreamEvent = (sessionId: string, session: HeldSession, event: Stream
   }
   if (event.type === "context-use") takeContextUse(sessionId, { usedTokens: event.usedTokens, maxTokens: event.maxTokens });
   if (event.type === "reply-sent-back") hideReply(sessionId);
-  if (event.type === "reset") noteReset(sessionId);
+  if (event.type === "reset") noteReset(sessionId, event.conversationId);
   if (event.type === "turn-over") endTurn(sessionId, session, event.isError);
   if (event.type === "permission-ask") {
     const { requestId, toolUseId, tool, input } = event;

@@ -2,6 +2,7 @@
 // if the terminal UI can't load, every command still runs.
 import { existsSync } from "node:fs";
 import { createCliRenderer } from "@opentui/core";
+import { accountsLastSeen } from "../accounts";
 import { openPalette } from "../attach-palette";
 import { parseArgs } from "../cli";
 import { RUNNER_SCRIPT, SERVICE_LOG_FILE, TALOS_FOLDER } from "../constants";
@@ -55,6 +56,7 @@ const thisMachine = (): AppMachine => {
     readFolders,
     readRecentFolders,
     readLoops: () => readShownLoops(Date.now()),
+    readAccounts: accountsLastSeen,
     loopSessionIds,
     readStatus,
     listPlace: async (place, after) => {

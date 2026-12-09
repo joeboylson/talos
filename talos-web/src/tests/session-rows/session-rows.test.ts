@@ -10,6 +10,7 @@ const machine = (machineName: string, sessions: MachineSummary["sessions"]): Mac
   folders: [],
   recentFolders: [],
   sessions,
+  accounts: null,
 });
 
 const MACHINES = [
@@ -25,7 +26,7 @@ const MACHINES = [
     },
   ]),
   machine("atlas", [
-    { sessionId: "web", name: "web", folderName: "website", path: "/work", state: "idle", asks: {}, openOutputs: [] },
+    { sessionId: "web", name: "web", folderName: "website", path: "/work", state: "idle", asks: {}, openOutputs: [], account: "work" },
     { sessionId: "api", name: "api", folderName: "talos", path: "/work", state: "needs-you", asks: {}, openOutputs: [] },
   ]),
   machine("laptop", null),
@@ -37,6 +38,11 @@ test("lists every connected machine's sessions, by machine then session", () => 
     "atlas/web/idle",
     "spark/fix-login/working",
   ]);
+});
+
+test("a session row carries the account it runs on, and none when it has none", () => {
+  expect(findSessionRow(MACHINES, "atlas", "web")?.account).toBe("work");
+  expect(findSessionRow(MACHINES, "atlas", "api")).not.toHaveProperty("account");
 });
 
 test("findSessionRow finds by machine and session name", () => {

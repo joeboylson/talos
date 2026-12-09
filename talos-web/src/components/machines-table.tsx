@@ -2,6 +2,7 @@ import { PencilIcon, RadioIcon, TrashIcon } from "lucide-react";
 import { useState } from "react";
 import { renameMachine } from "@/api";
 import type { LocalStatus, MachineSummary } from "talos-shared";
+import { MachineAccounts } from "@/components/account-usage";
 import { ActionMenu } from "@/components/action-menu";
 import { PairMachineDialog } from "@/components/pair-machine-dialog";
 import { Block } from "@/components/blocks";
@@ -45,10 +46,10 @@ export const MachinesTable = (props: MachinesTableProps) => {
       ) : (
         <ul className="border-b *:border-t" aria-label="Machines">
           {machines.map((machine) => {
-            const { machineId, machineName, isConnected } = machine;
+            const { machineId, machineName, isConnected, accounts } = machine;
             const roundTripMs = roundTripMsByMachineId[machineId];
             return (
-              <li key={machineId} className="flex min-h-(--slag-space-7) items-center gap-(--slag-space-4) py-(--slag-space-3)">
+              <li key={machineId} className="flex min-h-(--slag-space-7) flex-wrap items-center gap-(--slag-space-4) py-(--slag-space-3)">
                 <div className="flex min-w-0 flex-1 flex-col gap-(--slag-space-1)">
                   <span className="truncate font-medium">{machineName}</span>
                   {localStatus?.machineName === machineName && <span className="tag text-muted-foreground">This machine</span>}
@@ -66,6 +67,7 @@ export const MachinesTable = (props: MachinesTableProps) => {
                     { label: "Remove", icon: TrashIcon, isDestructive: true, onChoose: () => onRemove(machine) },
                   ]}
                 />
+                <MachineAccounts machineName={machineName} accounts={accounts} />
               </li>
             );
           })}

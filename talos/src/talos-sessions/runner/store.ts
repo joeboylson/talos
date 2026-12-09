@@ -84,11 +84,16 @@ export type HeldSession = {
   hasConversation: boolean;
   freshTokens: number | null;
   contextAskedAtMs: number;
+  // The id Claude Code saves its conversation under, which a restart resumes.
+  conversationId: string;
+  // A restart asked for: the extra env its next Claude Code runs with, once
+  // the turn is over (see restartSession). The last one asked for stands.
+  restartEnv: Record<string, string> | null;
 };
 
 export const heldSessions = new Map<string, HeldSession>();
 export const eventListeners = new Set<ReadableStreamDefaultController<string>>();
-// Sessions whose start is under way, by name, so a stop can wait for one; and
+// Sessions whose start (or restart) is under way, by name, so a stop can wait for one; and
 // whether the runner is stopping, when it takes no new sessions.
 export const startingSessions = new Map<string, Promise<Response>>();
 // The mod snapshot sessions load (see mod-snapshot.ts), made at the runner's start.

@@ -141,11 +141,18 @@ describe("readMachineToServer", () => {
   test("keeps a short error", () => {
     expect(readMachineToServer({ type: "error", message: "That question has closed" }) as unknown).toEqual({ type: "error", message: "That question has closed" });
   });
+  test("keeps a machine's accounts, with no login in them", () => {
+    const accounts = { accounts: [{ name: "work", limits: [{ name: "weekly", percent: 30, resetsAtMs: 9 }], readAtMs: 1 }], current: "work", reason: "held", rules: null };
+    expect(readMachineToServer({ type: "accounts", accounts }) as unknown).toEqual({ type: "accounts", accounts });
+    expect(readMachineToServer({ type: "accounts", accounts: { ...accounts, accounts: [{ ...accounts.accounts[0], token: "secret" }] } }) as unknown).toEqual({ type: "accounts", accounts });
+  });
 
   test.each([
     ["entries for an oddly named session", { type: "session-entries", sessionId: "../x", entries: [] }],
     ["a folder with an odd name", { type: "folders", folders: [{ folderName: "../x", path: "/tmp" }] }],
     ["a pong with no id", { type: "pong" }],
+    ["accounts missing", { type: "accounts" }],
+    ["accounts with an odd account name", { type: "accounts", accounts: { accounts: [{ name: "a b", limits: [], readAtMs: null }], current: null, reason: "x", rules: null } }],
     ["an error too long to show", { type: "error", message: "x".repeat(LIMITS.maxMachineErrorLength + 1) }],
   ])("drops %s", (_name, message) => {
     expect(readMachineToServer(message)).toBeNull();

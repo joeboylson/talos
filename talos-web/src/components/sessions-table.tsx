@@ -1,6 +1,7 @@
 import { PencilIcon, RefreshCwIcon, RepeatIcon, SquareIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { contextPercent, isContextHigh, isProgressOld, overallProgress, toSessionName, type MachineSummary } from "talos-shared";
+import { AccountTag } from "@/components/account-usage";
 import { ActionMenu } from "@/components/action-menu";
 import { Block, type BlockFill } from "@/components/blocks";
 import { ProgressMeter } from "@/components/progress-report";
@@ -53,7 +54,7 @@ const ContextUse = ({ sessionRow: { context, handoffSettings } }: { sessionRow: 
 type SessionItemProps = Pick<SessionsTableProps, "onOpen" | "onAskUpdate"> & { sessionRow: SessionRow; onStop: () => void; onRename: () => void };
 
 const SessionItem = ({ sessionRow, onOpen, onAskUpdate, onStop, onRename }: SessionItemProps) => {
-  const { machineId, machineName, sessionId, name, path, state, isMachineConnected, loop, status, link, isSelfStarted } = sessionRow;
+  const { machineId, machineName, sessionId, name, path, state, isMachineConnected, loop, status, link, isSelfStarted, account } = sessionRow;
   const { shown, dismiss } = useProgressShown();
   const progress = sessionRow.progress && isProgressVisible(shown, sessionKey(machineId, sessionId), sessionRow.progress.id) ? sessionRow.progress : null;
   return (
@@ -65,6 +66,7 @@ const SessionItem = ({ sessionRow, onOpen, onAskUpdate, onStop, onRename }: Sess
         <span className="inline-flex shrink-0 items-center gap-(--slag-space-3) text-muted-foreground">
           {loop && !loop.hasEnded && <RepeatIcon role="img" aria-label="Loop running" className="size-3.5" />}
           <SessionMarks link={link} isSelfStarted={isSelfStarted} />
+          {account && <AccountTag account={account} />}
         </span>
       }
       aside={

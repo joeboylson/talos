@@ -15,6 +15,7 @@ import { QUESTIONS_TOOL, withAnswers } from "../questions";
 import { interruptLine, permissionAnswerLine } from "../stream/stream-lines";
 import { writeLine, writeMessage } from "./submit";
 import { showPermissionAsks } from "./stream";
+import { restartClaude } from "./lifecycle";
 
 // The summary shows each ask's state and latest answer, and the open outputs.
 // A handoff's note stays out of it: it's the session's own, and can be long.
@@ -136,7 +137,7 @@ export const setSessionState = (sessionId: string, state: SessionState, isTurnOv
 // Messages sent while it started wait for the start.
 const hasWaitingMessages = (session: HeldSession): boolean => session.queuedMessages.length > 0 && session.summary.state !== "starting";
 const isWaitingToSettle = (session: HeldSession | undefined): boolean =>
-  session !== undefined && (session.handoff !== null || session.lane.stage === "queued" || session.lane.stage === "answered" || session.heldAnswers.length > 0 || hasWaitingMessages(session));
+  session !== undefined && (session.restartEnv !== null || session.handoff !== null || session.lane.stage === "queued" || session.lane.stage === "answered" || session.heldAnswers.length > 0 || hasWaitingMessages(session));
 
 // The person's oldest waiting message goes in first, in their own words: it
 // ends any ask, and the session works on it.
@@ -151,13 +152,15 @@ const submitWaitingMessage = (sessionId: string, session: HeldSession): void => 
   applyLaneEvent(sessionId, { type: "person-sent" });
 };
 
-// Once the turn is over, a handoff under way moves on. Otherwise a waiting
+// Once the turn is over, a handoff under way moves on. Then an asked-for
+// restart happens (what waits goes in after it). Otherwise a waiting
 // message goes in. With none, a finished asked-for turn ends, then the oldest
 // of a queued ask and the held answers goes in. One per turn: what goes in
 // starts a turn, and the next goes in once that one is over.
 const sendNextWhenSettled = (sessionId: string): void => {
   const session = heldSessions.get(sessionId);
   if (!session || stepHandoff(sessionId, session)) return;
+  if (session.restartEnv) return restartClaude(sessionId, session, session.restartEnv);
   if (hasWaitingMessages(session)) return submitWaitingMessage(sessionId, session);
   if (session.lane.stage === "answered") applyLaneEvent(sessionId, { type: "settled" });
   const current = heldSessions.get(sessionId);

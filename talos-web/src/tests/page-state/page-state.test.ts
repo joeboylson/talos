@@ -44,13 +44,14 @@ test("entries sent again after a reconnect merge in, so the conversation never b
   expect(sentAgain.waitingPromptsBySession[KEY]).toHaveLength(1);
 });
 
-test("a machine the server doesn't know about yet keeps the sessions and folders this page last had", () => {
+test("a machine the server doesn't know about yet keeps the sessions, folders and accounts this page last had", () => {
+  const accounts = { accounts: [{ name: "work", limits: [], readAtMs: null }], current: "work", reason: "held", rules: null };
   const sessions = [{ sessionId: "web", name: "web", folderName: "talos", path: "/work", state: "idle" as const, asks: {}, openOutputs: [] }];
   const folders = [{ folderName: "talos", path: "/home/joe/talos" }];
   const recentFolders = [{ path: "/home/joe/talos/docs", startedAtMs: 1 }];
-  const known = applyServerMessage(EMPTY_PAGE_STATE, { type: "machines", machines: [{ machineId: "m1", machineName: "m1", isConnected: true, areFoldersReady: false, folders, recentFolders, sessions }] });
-  const afterRestart = applyServerMessage(known, { type: "machines", machines: [{ machineId: "m1", machineName: "m1", isConnected: false, areFoldersReady: false, folders: null, recentFolders: null, sessions: null }] });
-  expect(afterRestart.machines).toEqual([{ machineId: "m1", machineName: "m1", isConnected: false, areFoldersReady: false, folders, recentFolders, sessions }]);
+  const known = applyServerMessage(EMPTY_PAGE_STATE, { type: "machines", machines: [{ machineId: "m1", machineName: "m1", isConnected: true, areFoldersReady: false, folders, recentFolders, sessions, accounts }] });
+  const afterRestart = applyServerMessage(known, { type: "machines", machines: [{ machineId: "m1", machineName: "m1", isConnected: false, areFoldersReady: false, folders: null, recentFolders: null, sessions: null, accounts: null }] });
+  expect(afterRestart.machines).toEqual([{ machineId: "m1", machineName: "m1", isConnected: false, areFoldersReady: false, folders, recentFolders, sessions, accounts }]);
 });
 
 test("a waiting message is kept without its outer spaces, with its previews", () => {
@@ -60,7 +61,7 @@ test("a waiting message is kept without its outer spaces, with its previews", ()
 
 test("a session that's gone forgets its entries, so a new one under its name starts fresh; an offline machine's are kept", () => {
   const session = (sessionId: string) => ({ sessionId, name: sessionId, folderName: "talos", path: "/work", state: "idle" as const, asks: {}, openOutputs: [] });
-  const machine = (machineId: string, sessions: ReturnType<typeof session>[] | null) => ({ machineId, machineName: machineId, isConnected: sessions !== null, areFoldersReady: false, folders: null, recentFolders: null, sessions });
+  const machine = (machineId: string, sessions: ReturnType<typeof session>[] | null) => ({ machineId, machineName: machineId, isConnected: sessions !== null, areFoldersReady: false, folders: null, recentFolders: null, sessions, accounts: null });
   const withEntries = [entriesFor("web", [textEntry("t1", "old")]), entriesFor("api", [textEntry("t2", "kept")]), { ...entriesFor("web", [textEntry("t3", "offline")]), machineId: "m2" }]
     .reduce(applyServerMessage, addWaitingPrompt(EMPTY_PAGE_STATE, "m1", "web", "hi", []));
   const afterStop = applyServerMessage(withEntries, { type: "machines", machines: [machine("m1", [session("api")]), machine("m2", null)] });
@@ -79,7 +80,7 @@ test("a waiting message's image previews are let go once it's saved or its sessi
   const waiting = addWaitingPrompt(addWaitingPrompt(EMPTY_PAGE_STATE, "m1", "web", "look", ["blob:1"]), "m1", "api", "see", ["blob:2"]);
   const saved = applyServerMessage(waiting, entriesFor("web", [{ kind: "prompt", position: 0, entryId: "p1", text: "look", imageCount: 1 }]));
   expect(droppedPreviewUrls(waiting, saved)).toEqual(["blob:1"]);
-  const ended = applyServerMessage(saved, { type: "machines", machines: [{ machineId: "m1", machineName: "m1", isConnected: true, areFoldersReady: false, folders: [], recentFolders: [], sessions: [] }] });
+  const ended = applyServerMessage(saved, { type: "machines", machines: [{ machineId: "m1", machineName: "m1", isConnected: true, areFoldersReady: false, folders: [], recentFolders: [], sessions: [], accounts: null }] });
   expect(droppedPreviewUrls(saved, ended)).toEqual(["blob:2"]);
 });
 
@@ -106,7 +107,7 @@ test("after a dropped connection, a message neither saved nor waiting goes back 
   );
   const dropped = markWaitingUnconfirmed(sent);
   const session = { sessionId: "web", name: "web", folderName: "talos", path: "/work", state: "working" as const, asks: {}, openOutputs: [], waitingMessages: [{ id: "q1", text: "queued" }] };
-  const listed = applyServerMessage(dropped, { type: "machines", machines: [{ machineId: "m1", machineName: "m1", isConnected: true, areFoldersReady: false, folders: [], recentFolders: [], sessions: [session] }] });
+  const listed = applyServerMessage(dropped, { type: "machines", machines: [{ machineId: "m1", machineName: "m1", isConnected: true, areFoldersReady: false, folders: [], recentFolders: [], sessions: [session], accounts: null }] });
   const savedAgain = applyServerMessage(listed, entriesFor("web", [prompt("p1", "saved")]));
   const checked = returnLostPrompts(savedAgain);
   expect(checked.waitingPromptsBySession[KEY]).toEqual([{ text: "queued", imagePreviewUrls: [], requestId: "r2" }]);

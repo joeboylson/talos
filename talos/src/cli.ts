@@ -7,12 +7,15 @@
 // --confirm-path allows a folder for a script, --runner picks the session
 // runner's log; --cron, --runs and --until set a loop's schedule and limit,
 // and -f (--file) a file its message comes from; --auto, --warn, --at and
-// --timing set when sessions hand off.
+// --timing set when sessions hand off; --from-stdin reads an account's login
+// from stdin, and --order, --weekly, --five-hour, --notify-only and
+// --move-back set switching.
 export type Flags = {
   json: boolean;
   help: boolean;
   version: boolean;
   runner: boolean;
+  fromStdin: boolean;
   owner?: string;
   name?: string;
   confirmPath?: string;
@@ -24,6 +27,11 @@ export type Flags = {
   warn?: string;
   at?: string;
   timing?: string;
+  order?: string;
+  weekly?: string;
+  fiveHour?: string;
+  notifyOnly?: string;
+  moveBack?: string;
 };
 export type ParsedArgs = { words: string[]; flags: Flags };
 
@@ -37,15 +45,15 @@ export const cliError = (message: string, fix?: string, exitCode: number = EXIT_
 const isCliError = (error: unknown): error is CliError => error instanceof Error && typeof Reflect.get(error, "exitCode") === "number";
 export const usageError = (message: string, fix = "talos help"): CliError => cliError(message, fix, EXIT_CODES.usage);
 
-const VALUE_FLAGS = { "--owner": "owner", "--name": "name", "--confirm-path": "confirmPath", "--cron": "cron", "--runs": "runs", "--until": "until", "--file": "file", "-f": "file", "--auto": "auto", "--warn": "warn", "--at": "at", "--timing": "timing" } as const;
-const SWITCH_FLAGS = { "--json": "json", "--help": "help", "-h": "help", "--version": "version", "-V": "version", "--runner": "runner" } as const;
+const VALUE_FLAGS = { "--owner": "owner", "--name": "name", "--confirm-path": "confirmPath", "--cron": "cron", "--runs": "runs", "--until": "until", "--file": "file", "-f": "file", "--auto": "auto", "--warn": "warn", "--at": "at", "--timing": "timing", "--order": "order", "--weekly": "weekly", "--five-hour": "fiveHour", "--notify-only": "notifyOnly", "--move-back": "moveBack" } as const;
+const SWITCH_FLAGS = { "--json": "json", "--help": "help", "-h": "help", "--version": "version", "-V": "version", "--runner": "runner", "--from-stdin": "fromStdin" } as const;
 
 // Words stay in order; flags may come anywhere. A word is a flag only when it's
 // a dash and a letter (so "-1 is wrong" is a word), and `--` makes every word
 // after it a word. An unknown flag, or one missing its value, is a usage error.
 const looksLikeFlag = (arg: string): boolean => /^--?[A-Za-z]/.test(arg);
 export const parseArgs = (argv: readonly string[]): ParsedArgs => {
-  const empty: ParsedArgs = { words: [], flags: { json: false, help: false, version: false, runner: false } };
+  const empty: ParsedArgs = { words: [], flags: { json: false, help: false, version: false, runner: false, fromStdin: false } };
   const read = (rest: readonly string[], parsed: ParsedArgs): ParsedArgs => {
     const [arg, ...after] = rest;
     if (arg === undefined) return parsed;

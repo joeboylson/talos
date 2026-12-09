@@ -10,6 +10,7 @@ const machine = (machineName: string, folders: { folderName: string; path: strin
   folders,
   recentFolders,
   sessions: folders === null ? null : [],
+  accounts: null,
 });
 
 test("lists every connected machine's folders, by machine then folder", () => {

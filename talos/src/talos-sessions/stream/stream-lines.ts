@@ -17,7 +17,8 @@ export type StreamEvent =
   | { type: "permission-cancel"; requestId: string }
   | { type: "control-answer"; requestId: string; isOk: boolean }
   | { type: "context-use"; usedTokens: number; maxTokens: number }
-  | { type: "reset" };
+  // conversationId: the id Claude Code now saves the conversation under.
+  | { type: "reset"; conversationId: string | null };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const textField = (value: Record<string, unknown>, field: string): string | null => (typeof value[field] === "string" ? (value[field] as string) : null);
@@ -66,7 +67,7 @@ export const readStreamLine = (lineText: string): StreamEvent | null => {
     return requestId ? { type: "permission-cancel", requestId } : null;
   }
   if (type === "control_response") return readControlAnswer(line);
-  if (type === "conversation_reset") return { type: "reset" };
+  if (type === "conversation_reset") return { type: "reset", conversationId: textField(line, "new_conversation_id") };
   return null;
 };
 

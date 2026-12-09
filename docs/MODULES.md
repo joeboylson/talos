@@ -75,7 +75,10 @@ Each block below is listed as what goes in → what comes out.
     stops the turn and goes in next), hand it off, read and set when
     sessions hand off, interrupt its turn, answer a
     permission question it waits on (allow or deny), answer Claude's own
-    questions (one answer for each), set how long its replies may be, stop it, ask it for a kind of output, answer an open output by its id, list the sessions,
+    questions (one answer for each), set how long its replies may be,
+    restart it on new extra env (like another login) carrying on its
+    conversation, once its turn and any handoff are over (the last env asked
+    for wins), stop it, ask it for a kind of output, answer an open output by its id, list the sessions,
     follow events, and start, check or stop the session runner itself.
   - Out: results and refusals for each call; each session's state (from its
     stream), the path of the folder it started in, whether its mod's link is up or lost, whether its running
@@ -332,7 +335,11 @@ Each block below is listed as what goes in → what comes out.
     `limitsHit`, `windowAt`, `hideLogins`.
   - Needs from `talos-sessions`: extra env for one session when it starts
     (done: `start(..., { env })`), and restarting a session with new env
-    while keeping its conversation, between turns (not built yet).
+    while keeping its conversation, between turns (done:
+    `restart(sessionId, { env })`).
+  - Used by talos: `talos accounts` keeps the accounts and the machine's
+    switching rules (`talos/src/accounts/`), and the running talos chooses
+    the current account and moves sessions to it.
   - Shown by: `examples/night-batch`, `examples/usage-board`,
     `examples/ci-runners`.
   - Lives in: `talos/src/talos-accounts/`, tests in its own `tests/` and each

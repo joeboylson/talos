@@ -81,8 +81,13 @@ export const pairDevice = async <Key>(options: DevicePairingOptions<Key>): Promi
     options.onExpired?.();
     return pairDevice(options);
   }
-  // Entered by someone, so it's spent either way.
+  // Entered by someone, so it's spent once refused or collected; a failed
+  // collect keeps it, so a retry can collect it without a new code.
+  if (!(await confirmApprover(approver))) {
+    await store.forget();
+    return { ok: false, reason: "not-confirmed", approver };
+  }
+  const key = await calls.collect(waiting.pairingId);
   await store.forget();
-  if (!(await confirmApprover(approver))) return { ok: false, reason: "not-confirmed", approver };
-  return { ok: true, approver, key: await calls.collect(waiting.pairingId) };
+  return { ok: true, approver, key };
 };

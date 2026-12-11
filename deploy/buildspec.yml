@@ -4,6 +4,9 @@
 #
 # GitHub sign-in links (OIDC) are blocked on this AWS project, so AWS pulls
 # from GitHub instead of GitHub Actions pushing to AWS.
+#
+# The project runs one build at a time (concurrent build limit 1, set by hand
+# in AWS), so a later push can't finish first and be replaced by an older one.
 
 version: 0.2
 
@@ -28,8 +31,8 @@ phases:
       - unzip -q /tmp/bun.zip -d /tmp && mkdir -p "$HOME/.bun/bin" && mv /tmp/bun-linux-aarch64/bun "$HOME/.bun/bin/bun"
       - export PATH="$HOME/.bun/bin:$PATH"
       - command -v jq || dnf install -y jq
-      # Express Mode is newer than some build images' AWS CLI. Pin + verify the
-      # installer, the same way the Bun download is checked.
+      # Express Mode is newer than the AWS CLI on some build images, so install a
+      # pinned one and check its download the same way as Bun's.
       - |
         if ! aws ecs update-express-gateway-service help >/dev/null 2>&1; then
           curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-aarch64-${AWSCLI_VERSION}.zip" -o /tmp/awscli.zip
@@ -52,9 +55,9 @@ phases:
 
   build:
     commands:
-      # Defense in depth: only main deploys. The CodeBuild webhook already
-      # filters to main, but enforce it here too, in version control. A build
-      # started by hand has no branch here, so it's refused: it could be any branch.
+      # Only main deploys. The CodeBuild webhook already filters to main; this
+      # checks again where the rule is in version control. A build started by
+      # hand has no branch here, so it's refused: it could be any branch.
       - test "$CODEBUILD_WEBHOOK_HEAD_REF" = "refs/heads/main"
       # Tags can't be reused, so a rerun of the same commit skips the build.
       # The security checks run between building and uploading: if one fails,

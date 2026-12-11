@@ -23,6 +23,12 @@ describe("readSessionList", () => {
     ]);
   });
 
+  test("keeps the manager a session is, by name, and drops one that isn't a name", () => {
+    const base = { sessionId: "lead", name: "lead", folderName: "talos", path: "/work", state: "idle" };
+    expect(readSessionList([{ ...base, manager: "lead" }])?.[0]?.manager).toBe("lead");
+    expect(readSessionList([{ ...base, manager: "../x" }])?.[0]?.manager).toBeUndefined();
+  });
+
   test("rejects what isn't a list", () => {
     expect(readSessionList(null)).toBeNull();
   });

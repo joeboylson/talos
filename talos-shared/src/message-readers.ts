@@ -100,103 +100,15 @@ const readImageAnswer = (message: object): ImageAnswer | null => {
 const typeOf = (value: unknown): { message: object; type: unknown } | null =>
   typeof value === "object" && value !== null ? { message: value, type: fieldOf(value, "type") } : null;
 
-const readPageCommand = (value: unknown): PageToServer | null => {
-  const read = typeOf(value);
-  if (!read) return null;
-  const { message, type } = read;
-  const machineId = fieldOf(message, "machineId");
-  if (type === "ping") {
-    if (machineId === undefined) return { type };
-    return isShortText(machineId, LIMITS.maxIdTextLength) ? { type, machineId } : null;
-  }
-  if (!isShortText(machineId, LIMITS.maxIdTextLength)) return null;
+// What a page asks a machine to do, as the machine gets it; the page's own
+// copy also names the machine. Start-session differs, so each reads its own.
+type MachineCommandFromPage = Exclude<ServerToMachine, { type: "ping" | "machine-name" | "rename-folder" | "start-session" }>;
 
-  if (type === "list-subfolders") {
-    const query = readSubfoldersQuery(message);
-    return query && { type, machineId, ...query };
-  }
-  if (type === "start-session") {
-    const place = readFolderPlace(fieldOf(message, "place"));
-    const requestId = readRequestId(message);
-    const name = fieldOf(message, "name");
-    if (!place || !requestId) return null;
-    if (name === undefined) return { type, machineId, place, requestId };
-    return isTextUpTo(name, LIMITS.maxNameTextLength) ? { type, machineId, place, name, requestId } : null;
-  }
-
-  if (type === "read-image") {
-    const query = readImageQuery(message);
-    return query && { type, machineId, ...query };
-  }
-  if (type === "set-handoff-settings") {
-    const settings = readHandoffSettings(fieldOf(message, "settings"));
-    return settings && { type, machineId, settings };
-  }
-  const sessionId = fieldOf(message, "sessionId");
-  if (!isIdentifierName(sessionId)) return null;
-  if (type === "stop-session" || type === "interrupt-session" || type === "hand-off-session" || type === "stop-loop") return { type, machineId, sessionId };
-  if (type === "rename-session") {
-    const name = fieldOf(message, "name");
-    return isSessionNameText(name) ? { type, machineId, sessionId, name } : null;
-  }
-  if (type === "save-loop") {
-    const change = readLoopChange(fieldOf(message, "change"));
-    return change && { type, machineId, sessionId, change };
-  }
-  if (type === "send-waiting-now") {
-    const messageId = fieldOf(message, "messageId");
-    return isShortText(messageId, LIMITS.maxIdTextLength) ? { type, machineId, sessionId, messageId } : null;
-  }
-  if (type === "answer-permission") {
-    const answer = readPermissionAnswer(message);
-    return answer ? { type, machineId, sessionId, ...answer } : null;
-  }
-  if (type === "answer-questions") {
-    const answer = readQuestionsAnswer(message);
-    return answer ? { type, machineId, sessionId, ...answer } : null;
-  }
-  if (type === "set-reply-level") {
-    const level = fieldOf(message, "level");
-    return isReplyLevel(level) ? { type, machineId, sessionId, level } : null;
-  }
-  if (type === "ask-for-output") {
-    const kind = fieldOf(message, "kind");
-    return isShortText(kind, LIMITS.maxNameTextLength) ? { type, machineId, sessionId, kind } : null;
-  }
-  if (type === "answer-output") {
-    const answer = readAnswer(message);
-    return answer ? { type, machineId, sessionId, ...answer } : null;
-  }
-  if (type !== "send-to-session") return null;
-  const text = readText(fieldOf(message, "text"));
-  const images = readSentImages(fieldOf(message, "images"));
-  return text !== null && images ? { type, machineId, sessionId, text, images } : null;
-};
-
-const readMachineCommand = (value: unknown): ServerToMachine | null => {
-  const read = typeOf(value);
-  if (!read) return null;
-  const { message, type } = read;
-
-  if (type === "ping") {
-    const id = fieldOf(message, "id");
-    return isShortText(id, LIMITS.maxIdTextLength) ? { type, id } : null;
-  }
-  if (type === "machine-name") {
-    const machineName = fieldOf(message, "machineName");
-    return isIdentifierName(machineName) ? { type, machineName } : null;
-  }
-  if (type === "rename-folder") {
-    const folderName = fieldOf(message, "folderName");
-    const newFolderName = fieldOf(message, "newFolderName");
-    const isRename = isIdentifierName(folderName) && isShortText(newFolderName, LIMITS.maxNameTextLength);
-    return isRename ? { type, folderName, newFolderName } : null;
-  }
+const readMachineCommandFromPage = (message: object, type: unknown): MachineCommandFromPage | null => {
   if (type === "list-subfolders") {
     const query = readSubfoldersQuery(message);
     return query && { type, ...query };
   }
-
   if (type === "read-image") {
     const query = readImageQuery(message);
     return query && { type, ...query };
@@ -240,16 +152,62 @@ const readMachineCommand = (value: unknown): ServerToMachine | null => {
     const answer = readAnswer(message);
     return answer ? { type, sessionId, ...answer } : null;
   }
-  if (type === "start-session") {
-    const place = readFolderPlace(fieldOf(message, "place"));
-    const requestId = readRequestId(message);
-    const name = fieldOf(message, "name");
-    return place && requestId && isSessionNameText(name) ? { type, place, sessionId, name, requestId } : null;
-  }
   if (type !== "send-to-session") return null;
   const text = readText(fieldOf(message, "text"));
   const images = readSentImages(fieldOf(message, "images"));
   return text !== null && images ? { type, sessionId, text, images } : null;
+};
+
+const readPageCommand = (value: unknown): PageToServer | null => {
+  const read = typeOf(value);
+  if (!read) return null;
+  const { message, type } = read;
+  const machineId = fieldOf(message, "machineId");
+  if (type === "ping") {
+    if (machineId === undefined) return { type };
+    return isShortText(machineId, LIMITS.maxIdTextLength) ? { type, machineId } : null;
+  }
+  if (!isShortText(machineId, LIMITS.maxIdTextLength)) return null;
+
+  if (type === "start-session") {
+    const place = readFolderPlace(fieldOf(message, "place"));
+    const requestId = readRequestId(message);
+    const name = fieldOf(message, "name");
+    if (!place || !requestId) return null;
+    if (name === undefined) return { type, machineId, place, requestId };
+    return isTextUpTo(name, LIMITS.maxNameTextLength) ? { type, machineId, place, name, requestId } : null;
+  }
+  const command = readMachineCommandFromPage(message, type);
+  return command && { ...command, machineId };
+};
+
+const readMachineCommand = (value: unknown): ServerToMachine | null => {
+  const read = typeOf(value);
+  if (!read) return null;
+  const { message, type } = read;
+
+  if (type === "ping") {
+    const id = fieldOf(message, "id");
+    return isShortText(id, LIMITS.maxIdTextLength) ? { type, id } : null;
+  }
+  if (type === "machine-name") {
+    const machineName = fieldOf(message, "machineName");
+    return isIdentifierName(machineName) ? { type, machineName } : null;
+  }
+  if (type === "rename-folder") {
+    const folderName = fieldOf(message, "folderName");
+    const newFolderName = fieldOf(message, "newFolderName");
+    const isRename = isIdentifierName(folderName) && isShortText(newFolderName, LIMITS.maxNameTextLength);
+    return isRename ? { type, folderName, newFolderName } : null;
+  }
+  if (type === "start-session") {
+    const place = readFolderPlace(fieldOf(message, "place"));
+    const requestId = readRequestId(message);
+    const sessionId = fieldOf(message, "sessionId");
+    const name = fieldOf(message, "name");
+    return place && requestId && isIdentifierName(sessionId) && isSessionNameText(name) ? { type, place, sessionId, name, requestId } : null;
+  }
+  return readMachineCommandFromPage(message, type);
 };
 
 // A request's id goes along when it's a short text; anything else is left off.

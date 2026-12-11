@@ -45,9 +45,10 @@ the layer that wires them together. See [docs/MODULES.md](docs/MODULES.md).
 - `talos-pairing`: give a new machine its key. Created: `talos-server/src/talos-pairing/` (the server's half) and `talos/src/talos-pairing/` (the machine's half).
 - `talos-sign-in`: sign people in. Created: `talos-server/src/talos-sign-in/`.
 - `talos-loops`: run something on a schedule until a limit, skipping runs when it's busy or the machine was off. Created: `talos/src/talos-loops/`.
-- `talos-assignments`: move tasks through a pipeline's steps, give out each step's work as an assignment (a FHIR R5 Task), and check the reports that come back. Created: `talos/src/talos-assignments/`.
+- `talos-board`: a board of tasks moving through a workflow you write, with steps given to workers and their reports checked; one record, generic (not just code). Created: `talos-server/src/talos-board/` (the board lives on the server).
 - `talos-accounts`: keep several Claude logins, watch each one's usage, and say which a session should use (replaces janus). Created: `talos/src/talos-accounts/`.
-- `talos-utils`: general helpers more than one module needs, knowing nothing about talos. Not created (only once a second module needs a helper).
+- `talos-workers`: run Claude Code once in a folder with one message, to the end without asking, and get its reply and what it turned down. Created: `talos/src/talos-workers/`.
+- `talos-utils`: general helpers more than one module needs, knowing nothing about talos. Created: `talos/src/talos-utils/`.
 
 Each module stands on its own: it depends on nothing else in talos, except
 `talos-utils` if it needs a helper.

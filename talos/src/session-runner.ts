@@ -3,6 +3,7 @@
 // run inside it, since a check can't cross from one process to another.
 import { ENV_KEYS, createLogger, readLogsMode } from "talos-shared";
 import { removeLoop, runLoops } from "./loops";
+import { endManagerSession } from "./managers";
 import { REPLY_LENGTH } from "./reply-levels";
 import { HANDOFF, OUTPUT_KINDS, PROSE_TURN } from "./session-outputs";
 import { removeAllShownImages, removeShownImages } from "./shown-images";
@@ -13,11 +14,13 @@ const home = process.argv[2];
 if (!home) throw new Error("session-runner.ts needs its home folder as its argument");
 const log = createLogger(readLogsMode(process.env[ENV_KEYS.logsMode]));
 
-// However it ended (stopped from the page, the talos command or on its own),
-// its loop goes now, so a new session with this name doesn't get it.
+// However it ended (stopped from the page, the talos command, at its limit
+// or on its own), its loop goes now, so a new session with this name doesn't
+// get it, and a manager's token stops working.
 const endSession = (sessionId: string): void => {
   removeShownImages(sessionId);
   removeLoop(sessionId).catch((error: unknown) => log.warn(`loops: couldn't remove ${sessionId}'s loop: ${String(error)}`));
+  endManagerSession(sessionId).catch((error: unknown) => log.warn(`managers: couldn't tell the server ${sessionId}'s manager stopped: ${String(error)}`));
 };
 
 await runSessionRunner({

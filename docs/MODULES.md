@@ -70,7 +70,11 @@ Each block below is listed as what goes in → what comes out.
   - In, through its plain calls (`connectToSessions({ home, runnerScript })`):
     start a session in a folder under the caller's own id for it (with a name
     to show, and any extra env for it alone, like the login it runs on, kept
-    out of its command line), rename it (its id stays), send it a message with any images (one per
+    out of its command line; or locked: only the tools it's given and the
+    ones it allows, none of the machine's settings, hooks or MCP servers,
+    its file tools kept in its folder, nothing asked, settings of its own
+    under the module's, env of its own kept across restarts, a model, and a
+    time after which it's stopped), rename it (its id stays), send it a message with any images (one per
     turn, waiting while a turn runs), send a waiting one now by its id (it
     stops the turn and goes in next), hand it off, read and set when
     sessions hand off, interrupt its turn, answer a
@@ -239,8 +243,9 @@ Each block below is listed as what goes in → what comes out.
     and a code that ran out.
   - Holds (device): showing the kept code again after a restart (same hub and
     name, until it runs out), checking until it's entered, a new code when one
-    runs out, forgetting an entered code either way, and asking the owner
-    before any key is collected.
+    runs out, asking the owner before any key is collected, and forgetting an
+    entered code once the owner says no or the key is collected (a failed
+    collect keeps it, to try again).
   - Calls (device): `pairDevice(options)`.
   - Shown by: the hub's half, `examples/tv-sign-in`, `examples/office-printers`,
     `examples/lab-scales`; the device's half, `examples/cli-login`,
@@ -286,50 +291,67 @@ Each block below is listed as what goes in → what comes out.
     `examples/cafe-board` (a pretend clock in `examples/kit/`).
   - Lives in: `talos/src/talos-loops/`, tests in its own `tests/` and each
     example's `tests/`, all run by its `check.sh`.
-- **`talos-assignments`** (created). Moves tasks through a pipeline's steps,
-  gives out each step's work as an assignment, and checks what comes back
-  (docs/TASKS.md, 100–105). Every call is pure: a board in, the next board or
-  a refusal out. The program keeps the board and passes in the time.
-  - In: a pipeline (steps in order, each with a status of todo, in-progress
-    or done, what a task needs to come in, rules for whoever works there,
-    whether anyone works there, and whether its reports need checks or a
-    decision); tasks; who gives out work and who takes it; reports.
-  - Out: the next board, or a refusal with a fixed code (`no-such-task`,
-    `no-such-step`, `no-such-assignment`, `taken`, `has-open-assignment`,
-    `needs-confirm`, `not-worked`, `held`, `wrong-status`, `bad-report`,
-    `invalid`) and what to fix; what's next (reports to look at, tasks to
-    assign, tasks held); a briefing for whoever takes an assignment.
-  - Holds: assignments as HL7 FHIR R5 Tasks, and only the status changes
-    FHIR allows; reports held to a short shape (one summary, files, checks
-    as pass/fail/skipped, a review's decision, which can only send back to
-    a step the pipeline has, notes; 4,000 bytes at most);
-    one open assignment per task; a yes to move into a step with another
-    status; two failed tries in a row at a step hold the task until a person
-    releases it.
-  - Calls: `createBoard`, `readBoard`, `addTask`, `moveTask`, `assign`,
-    `startAssignment`, `reportAssignment`, `cancelAssignment`,
-    `acceptReport`, `rejectReport`, `holdTask`, `releaseTask`, `addNote`, `whatsNext`, `briefingFor`,
-    plus `readPipeline` and `REPORT_FORMAT`.
-  - Shown by: `examples/bakery`, `examples/translations`,
-    `examples/home-repairs`.
-  - Lives in: `talos/src/talos-assignments/`, tests in its own `tests/` and
-    each example's `tests/`, all run by its `check.sh`.
+- **`talos-board`** (created). Keeps a board of tasks moving through a
+  workflow you write, gives out each step to a worker, and checks what comes
+  back (docs/LOOP_PLAN.md). It took over `talos-assignments`. Every call is
+  pure: a board in, the next board or a refusal out. The program keeps the
+  board, runs any commands a workflow names, and passes in the time. It knows
+  nothing about code: anything specific to one kind of work is a command in
+  that workflow.
+  - In: a workflow (steps with who works them: a worker, a command or a wait;
+    routes; proof; requirements to tick; spinoff and pass limits; locks;
+    a wait's deadline);
+    tasks and sub-tasks (at most 3 levels) with references and requirements
+    owned by workers or people; workers' reports (HL7 FHIR R5 Tasks);
+    signals; a scope.
+  - Out: the next board, or a refusal with a code and what to fix; a
+    briefing for whoever takes a step; what a scope has to do next and what
+    each task waits for; questions from reports (never stored); the most
+    corrected step and one suggestion at a time.
+  - Holds: one record of tasks, assignments, notes, claims, signals and
+    suggestions; moves only along a step's routes; one hold system (two failed
+    or refused tries in a row, or a wait past its deadline, hold a task until
+    a person releases it); no machine paths in anything posted to it.
+  - Calls: `readWorkflow`, `createBoard`, `addTask`, `giveStep`,
+    `applyReport`, `applyOutcome`, `skipStep`, `waitingFor`,
+    `lateRequirements`, `signal`, `claim`, `unclaim`, `expireClaims`,
+    `release`, `holdOverdue`, `durationMs`, `briefingFor`, `nextFor`, `inScope`, `corrections`,
+    `topCandidate`, `suggest`, `accept`, `reject`, plus `REPORT_FORMAT`.
+  - Shown by: `examples/bakery-orders`, `examples/support-queue`,
+    `examples/hiring`.
+  - Used by talos: the server keeps each board (`talos-server/src/board-routes.ts`,
+    one DynamoDB row per board, saved only onto the version it read) and
+    gives its steps to machines (holding waits past their deadline, on a
+    sweep every 5 minutes too); `talos boards` and `talos tasks` on a
+    machine take and do them, running the workflow's commands in a sandbox
+    (`talos/src/boards/sandbox.ts`). Managers are talos's too, not the
+    module's: the server keeps each board's managers and its questions beside
+    the board on its row (`managers.ts`, `manager-routes.ts`,
+    `board-questions.ts`), checks every manager call against the manager's
+    scope (`inScope`, `nextFor`) and way of working, and `talos managers`
+    starts a manager as a locked `talos-sessions` session with its own
+    tools, a token and a hook (`talos/src/managers/`). Suggestions use the
+    module's `topCandidate`, `suggest`, `accept` and `reject` on the server
+    (`talos managers <name> tune|suggest`, and the page's accept and
+    reject routes).
+  - Lives in: `talos-server/src/talos-board/`, tests in its own `tests/` and each
+    example's `tests/`, all run by its `check.sh`.
 - **`talos-accounts`** (created). Keeps several Claude logins and says which
-  one a worker should use (talos: a session), so talos can replace janus.
+  one a user should use (talos: a session), so talos can replace janus.
   Every choice is pure: usage and the time in, an account out. It stores
   nothing: the program keeps the logins and hands them in.
   - In: the saved accounts (a name and a long-lived login, from
-    `claude setup-token`); the switching rules per worker (pin to one, or a
+    `claude setup-token`); the switching rules per user (pin to one, or a
     switch through accounts in order that moves at a percent of any usage
     limit, or only notifies, and moves back once an earlier one resets), with
     the limit names the usage reader reports, so a misspelled one is refused; a
     usage reader (a function, so tests and examples use fakes); the last
-    usage known; the account the worker is on now; the time.
+    usage known; the account the user is on now; the time.
   - Out: each account's usage (percent and reset time per limit), the last
     known when a read fails, with why (any login in it hidden); the accounts
     whose login was refused, for the program to leave out of the choice (an
     account with no usage known counts as having room); which
-    account a worker should use now and why (`pinned`, `first-with-room`,
+    account a user should use now and why (`pinned`, `first-with-room`,
     `has-room`, `moved`, `moved-back`, `notify-only`, `all-at-limit`,
     `no-account`); every limit reached, and which are new since the last
     choice; the start settings for an account (its login in
@@ -369,6 +391,48 @@ Each block below is listed as what goes in → what comes out.
     `examples/ci-runners`.
   - Lives in: `talos/src/talos-accounts/`, tests in its own `tests/` and each
     example's `tests/`, all run by its `check.sh`.
+- **`talos-workers`** (created). Runs Claude Code once: started in a folder
+  with one message, it works to the end without asking anyone, gives its
+  final reply, and is gone. Nothing is shown or kept while it runs.
+  - In: which Claude Code to run, the folder, the message (sent on its input,
+    which is then closed), the tools it's offered and those of them allowed
+    (`READ_TOOLS`: Read, Grep, Glob; `EDIT_TOOLS`: those plus Edit, Write and
+    NotebookEdit, allowed), its whole environment (like the login it runs
+    on), a time limit, and optionally Claude Code settings, a model, an
+    abort signal and a call with its process group once it's started.
+  - Out: how it ended (`finished`, `stopped` or `not-started`) and why
+    (`timeout`, `limit`, `login`, `crash`, `killed`, `no-claude`); its final
+    reply; each call turned down (the tool, what it would have done cut to
+    200 characters, and Claude Code's reason); the tools offered; the usage
+    Claude Code last reported (each limit by its own name, like `five_hour`,
+    percent used 0–100 and when it resets); how long it ran; and, when it
+    stopped with no result, the end of its error output.
+  - Holds: the arguments (always `--restricted`, which keeps the file tools
+    inside the folder, refusing absolute paths, `../` and links out, and
+    ignores the machine's and the folder's own settings; `dontAsk` with no
+    permission prompts, so anything not allowed is turned down; no setting
+    sources, no MCP servers, no saved conversation; auto-memory off through
+    `--settings`); the outcome rules (finished only on a result that isn't an
+    error; an error with a 401 is `login`, a usage limit `limit`, else
+    `crash`; no result is the timer's `timeout`, the abort's `killed`, or a
+    rejected `rate_limit_event`'s `limit`); reading the stream while keeping
+    only the last result, the last usage and the newest error tool results
+    (lines over 4 MB skipped); its own process group under an open-file
+    limit, ended whole on a timeout, an abort, a usage limit, or when it
+    won't exit after its result.
+  - Calls: `runWorker(input)`, `workerArgs({ set, settings, model })` (the exact
+    arguments), `readWorkerStream(lines)` (the pure reading, for recorded
+    output), plus `READ_TOOLS`, `EDIT_TOOLS`, `DEFAULT_SETTINGS` and
+    `WORKER_LIMITS`.
+  - Known limit: what keeps it in its folder is Claude Code's `--restricted`.
+    `make workers-guard` checks that on the pinned version (read and write
+    outside, by absolute path, `../` and links, and Claude Code's own
+    settings inside), and should be run again whenever that version changes.
+  - Shown by: `examples/proofreader`, `examples/shoebox`, `examples/recipe-box`
+    (recorded runs replayed through `runWorker` by a stand-in for Claude Code,
+    in `examples/kit/`).
+  - Lives in: `talos/src/talos-workers/`, tests in its own `tests/` and each
+    example's `tests/`, all run by its `check.sh`.
 - **`talos-sign-in`** (created). Signs people in with GitHub and keeps them
   signed in with a session cookie.
   - In: a request; the site's origin, a signing secret, cookie names and
@@ -401,7 +465,7 @@ Each block below is listed as what goes in → what comes out.
   - Lives in: `talos-server/src/talos-sign-in/`, tests in its own `tests/`
     and each example's `tests/`, all run by its `check.sh`.
 
-## `talos-utils`: general helpers (not created)
+## `talos-utils`: general helpers (created)
 
 Helpers more than one module needs, like reading JSON safely, go in
 `talos-utils`, so each has one owner.
@@ -413,6 +477,9 @@ Helpers more than one module needs, like reading JSON safely, go in
 - **Only once a second module needs it.** Until then a helper lives in the one
   module that uses it (DEV_RULES: inline until the second caller). When a second
   module needs the same helper, it moves to `talos-utils`.
+- **Holds now:** `withOpenFileLimit` (start a command under a cap on open
+  files), used by `talos-sessions` and `talos-workers`. Lives in
+  `talos/src/talos-utils/`, tests in its own `tests/`, run by its `check.sh`.
 
 ## Not a module: `talos-shared`
 

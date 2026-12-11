@@ -27,8 +27,10 @@ export const isRunnerRunning = (home: string): Promise<boolean> =>
 const startRunner = async (home: string, runnerScript: string): Promise<void> => {
   const { log } = homePaths(home);
   await mkdir(home, { recursive: true, mode: HOME_MODE });
-  // The log is written through for the runner's life, so it's kept short here.
-  // shortcut: one runner that logs past the cap keeps growing it until it stops.
+  // The runner writes to this log for its whole life, so the log is cut short
+  // only here, as a runner starts.
+  // shortcut: a runner that logs past the cap keeps growing the log until it
+  // stops; upgrade (move the log aside while it runs) if one runner's log gets too big.
   const logBytes = await stat(log).then(({ size }) => size, () => 0);
   if (logBytes > SESSION_LIMITS.maxRunnerLogBytes) await rename(log, `${log}.1`);
   const logFile = openSync(log, "a");
@@ -59,16 +61,21 @@ export const followRunnerEvents = async (home: string, onEvent: (runnerEvent: Ru
   const response = await runnerFetch(home, RUNNER_ROUTES.events, { timeout: false, signal } as RequestInit);
   if (!response.body) return;
   const decoder = new TextDecoder();
-  type LineReader = { read: () => Promise<{ done: boolean; value?: Uint8Array }> };
-  const readLines = async (reader: LineReader, unfinishedLine: string): Promise<void> => {
+  const reader = response.body.getReader();
+  // The unfinished line is kept in pieces and joined once its newline comes:
+  // joining on every chunk copies a long line over and over.
+  let unfinished: string[] = [];
+  while (true) {
     const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
     if (done) return;
-    const lines = (unfinishedLine + decoder.decode(value, { stream: true })).split("\n");
-    lines.slice(0, -1).forEach((line) => {
+    const parts = decoder.decode(value, { stream: true }).split("\n");
+    const tail = parts.pop() ?? "";
+    const lines = parts.length > 0 ? [[...unfinished, parts[0]].join(""), ...parts.slice(1)] : [];
+    if (parts.length > 0) unfinished = [];
+    unfinished.push(tail);
+    lines.forEach((line) => {
       const runnerEvent = parseRunnerEvent(line);
       if (runnerEvent) onEvent(runnerEvent);
     });
-    return readLines(reader, lines.at(-1) ?? "");
-  };
-  await readLines(response.body.getReader(), "");
+  }
 };

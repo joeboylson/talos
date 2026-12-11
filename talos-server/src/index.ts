@@ -3,9 +3,11 @@ import page from "../../talos-web/src/index.html";
 
 const PAGE_ENTRY_PATH = new URL("../../talos-web/src/index.html", import.meta.url).pathname;
 import { createAuthRoutes } from "./auth-routes";
+import { createBoardRoutes } from "./board-routes";
+import { createBoardsTable } from "./boards-table";
 import { readServerConfig } from "./config";
 import { createConnections, type SocketData } from "./connections";
-import { ASSET_CACHE_CONTROL, KEEP_ALIVE_INTERVAL_MS, PAGE_ASSETS_ROUTE } from "./constants";
+import { ASSET_CACHE_CONTROL, BOARD_SWEEP_INTERVAL_MS, KEEP_ALIVE_INTERVAL_MS, PAGE_ASSETS_ROUTE } from "./constants";
 import { buildTableName, createDocumentClient, createEmulatorTables } from "./dynamo";
 import { createMachineRoutes } from "./machine-routes";
 import { createMachinesTable } from "./machines-table";
@@ -31,12 +33,16 @@ const machinesTable = createMachinesTable(documentClient, buildTableName(config.
 const signInsTable = createSignInsTable(documentClient, buildTableName(config.tablePrefix, "signIns"));
 const settingsTable = createSettingsTable(documentClient, buildTableName(config.tablePrefix, "settings"));
 const pairingsTable = createPairingsTable<Approver>(documentClient, buildTableName(config.tablePrefix, "pairings"));
+const boardsTable = createBoardsTable(documentClient, buildTableName(config.tablePrefix, "boards"));
 
 const checks = createRequestChecks(config, signInsTable);
-const connections = createConnections(machinesTable, signInsTable.findSignIn, log);
+// A decision answered in a manager's session can answer its board's question
+// (boardRoutes is made below, before any page can answer anything).
+const connections = createConnections(machinesTable, signInsTable.findSignIn, log, SERVER_LIMITS.machineListRelayCoalesceMs, (...answered) => boardRoutes.managers.answerForwarded(...answered));
 const authRoutes = createAuthRoutes(config, checks, { signInsTable, settingsTable }, connections.disconnectPersonPages, log);
 const settingsRoutes = createSettingsRoutes(checks, settingsTable, log);
 const machineRoutes = createMachineRoutes(machinesTable, checks, connections, log);
+const boardRoutes = createBoardRoutes(boardsTable, machinesTable, checks, machineRoutes.findMachineForRequest, log);
 const pairingRoutes = createPairingRoutes(machinesTable, pairingsTable, checks, connections.sendMachineListToPages, log);
 
 const securityHeaders = buildSecurityHeaders(config.publicOrigin.startsWith("https:"));
@@ -64,11 +70,14 @@ const server = Bun.serve<SocketData>({
     "/": secure(() => Response.redirect(buildPagePath(["machines"]))),
     ...Object.fromEntries(PAGE_KINDS.map((pageKind) => [buildPagePath([pageKind]), pageRoute])),
     [`${buildPagePath(["sessions"])}/:machineName/:sessionId`]: pageRoute,
+    // A board's page, and one of its tasks'.
+    [`${buildPagePath(["boards"])}/:boardName`]: pageRoute,
+    [`${buildPagePath(["boards"])}/:boardName/:taskId`]: pageRoute,
     // A folder's page, however deep: /folders/<machine>/<folder>/<subfolder>/…
     [`${buildPagePath(["folders"])}/*`]: pageRoute,
     [`${PAGE_ASSETS_ROUTE}/*`]: assetRoute,
     ...Object.fromEntries(Object.entries(buildPageIconRoutes()).map(([path, handler]) => [path, secure(handler)])),
-    ...buildApiRoutes({ authRoutes, settingsRoutes, machineRoutes, pairingRoutes, securityHeaders }),
+    ...buildApiRoutes({ authRoutes, settingsRoutes, machineRoutes, pairingRoutes, boardRoutes, securityHeaders }),
   },
 
   async fetch(request, server) {
@@ -89,5 +98,6 @@ const server = Bun.serve<SocketData>({
 });
 
 setInterval(connections.pingAllSockets, KEEP_ALIVE_INTERVAL_MS);
+setInterval(() => boardRoutes.sweepBoards().catch((error: unknown) => log.warn(`sweeping the boards failed: ${error}`)), BOARD_SWEEP_INTERVAL_MS);
 
 log.event(`talos-server: http://localhost:${server.port} (logs: ${config.logsMode})`);

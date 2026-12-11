@@ -38,6 +38,12 @@ describe("dueTimesBetween", () => {
     expect(dueTimesBetween(cron, at("2026-11-23T00:00:00"), at("2026-11-30T00:00:00"))).toEqual([at("2026-11-24T09:00:00")]);
   });
 
+  test("a day field starting with * counts as every day, as cron has it: both must match", () => {
+    // 2026-12-05 is a Saturday, and */2 takes the 5th.
+    const cron = parseCron("0 9 */2 * 1-5")!;
+    expect(dueTimesBetween(cron, at("2026-12-05T00:00:00"), at("2026-12-06T00:00:00"))).toEqual([]);
+  });
+
   test("an end before the start has nothing due", () => {
     expect(dueTimesBetween(parseCron("* * * * *")!, at("2026-11-24T10:00:00"), at("2026-11-24T09:00:00"))).toEqual([]);
   });

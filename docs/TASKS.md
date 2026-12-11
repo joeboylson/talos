@@ -52,6 +52,13 @@ These change the answers below. Where they disagree, these win.
 - **Names.** The program that keeps sessions running is the **session runner**
   (it was called the "host"), and talos on a machine relays between it and the
   server. See [GLOSSARY.md](GLOSSARY.md).
+- **The board refuses moves (replaces 10 and 102).** The board keeps the
+  rules: a move that breaks them is refused, not kept for reference or
+  confirmed and let through. It never judges the work itself. See
+  [LOOP_PLAN.md](LOOP_PLAN.md).
+- **Two failures hold a task (replaces 105).** Two failures in a row at a step
+  stop the task for a person, instead of marking the assignment Failed and
+  going on. One hold system counts them. See [LOOP_PLAN.md](LOOP_PLAN.md).
 
 <!-- Q&A section: always keep this at the bottom of the page. -->
 

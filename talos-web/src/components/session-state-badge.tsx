@@ -1,4 +1,4 @@
-import { BotIcon, UnplugIcon, type LucideIcon } from "lucide-react";
+import { BotIcon, KanbanIcon, UnplugIcon, type LucideIcon } from "lucide-react";
 import type { LinkState, SessionState } from "talos-shared";
 import { Block, type BlockFill } from "@/components/blocks";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -25,10 +25,11 @@ const SessionMark = ({ icon: Icon, label }: { icon: LucideIcon; label: string })
 // While its machine is offline, the state it last had isn't known to hold.
 const OFFLINE_LOOK: (typeof STATE_LOOKS)[SessionState] = { label: "Offline", mark: "none", color: "text-muted-foreground" };
 
-type SessionMarksProps = { link?: LinkState; isSelfStarted?: true };
+type SessionMarksProps = { link?: LinkState; isSelfStarted?: true; manager?: string };
 
-export const SessionMarks = ({ link, isSelfStarted }: SessionMarksProps) => (
+export const SessionMarks = ({ link, isSelfStarted, manager }: SessionMarksProps) => (
   <>
+    {manager && <SessionMark icon={KanbanIcon} label={`Manager ${manager}`} />}
     {isSelfStarted && <SessionMark icon={BotIcon} label="Started by Claude Code" />}
     {link === "lost" && <SessionMark icon={UnplugIcon} label="Link lost" />}
   </>
@@ -36,13 +37,13 @@ export const SessionMarks = ({ link, isSelfStarted }: SessionMarksProps) => (
 
 type SessionStateBadgeProps = SessionMarksProps & { state: SessionState; isMachineConnected: boolean };
 
-export const SessionStateBadge = ({ state, isMachineConnected, link, isSelfStarted }: SessionStateBadgeProps) => {
+export const SessionStateBadge = ({ state, isMachineConnected, link, isSelfStarted, manager }: SessionStateBadgeProps) => {
   const look = isMachineConnected ? STATE_LOOKS[state] : OFFLINE_LOOK;
   return (
     <span className="inline-flex shrink-0 items-center gap-(--slag-space-3) text-sm">
       <Block fill={look.mark} className={look.color} />
       <span className="tag">{look.label}</span>
-      <SessionMarks link={link} isSelfStarted={isSelfStarted} />
+      <SessionMarks link={link} isSelfStarted={isSelfStarted} manager={manager} />
     </span>
   );
 };

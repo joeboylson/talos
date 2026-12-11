@@ -46,7 +46,7 @@ describe("limits", () => {
 });
 
 describe("choosing an account", () => {
-  test("a worker about to start gets the first account with room", () => {
+  test("a user about to start gets the first account with room", () => {
     expect(choose({ home: usage(10, 10), work: usage(0, 0) }, null)).toMatchObject({ account: "home", reason: "first-with-room" });
     expect(choose({ home: usage(95, 10), work: usage(0, 0) }, null)).toMatchObject({ account: "work", reason: "first-with-room" });
   });
@@ -76,13 +76,13 @@ describe("choosing an account", () => {
     expect(choice.hits.map(({ account }) => account)).toEqual(["home"]);
   });
 
-  test("with every account at a limit it stays, or a new worker gets the one that frees up first", () => {
+  test("with every account at a limit it stays, or a new user gets the one that frees up first", () => {
     const full = { home: usage(95, 10, NOW + 3 * HOUR_MS), work: usage(95, 10, NOW + HOUR_MS) };
     expect(choose(full, "home")).toMatchObject({ account: "home", reason: "all-at-limit" });
     expect(choose(full, null)).toMatchObject({ account: "work", reason: "all-at-limit" });
   });
 
-  test("a pinned worker stays on its account whatever its usage", () => {
+  test("a pinned user stays on its account whatever its usage", () => {
     expect(choose({ work: usage(100, 100) }, "home", { kind: "pin", account: "work" })).toEqual({ account: "work", reason: "pinned", hits: [] });
   });
 

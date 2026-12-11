@@ -145,15 +145,110 @@ docs. Use these and no others.
   off), the **warning limit** and the **auto limit** (percents of the
   context), and the **timing**: **after-task** waits for the running turn to
   end; **mid-task** stops it, and the session goes on with it afterwards.
-- **assignment**: one step's work on one task, given to a person or an agent,
+- **assignment**: one step's work on one task, given to a person or a worker,
   kept as a FHIR R5 Task. It's requested, in progress, then completed or
   failed (or cancelled). Its **report** is the finished Task, in a short fixed
   shape. A report's **findings** are things another task has to know; each
   names that task and reaches it as a note. Two failures in a row at a step **hold** the task until a person
-  releases it (`talos-assignments`).
-- **pipeline**: the steps a task goes through, in order. Each step can map to
-  a task status (todo, in-progress, done), says what a task needs to come in,
-  and has rules for whoever works there.
+  releases it (`talos-board`).
+- **board**: one person's tasks and the workflow they move through, kept
+  on the server and tied to no machine (`talos boards`). Their sign-ins and
+  their machines use it; nobody else sees it.
+- **claim**: a machine (or later a manager) taking a task's step for a
+  while, 30 minutes on the server. Nobody else can take it meanwhile; a claim
+  that runs out without a report reopens the task. A step's **lock** lets one
+  claim at a time hold every step that names it.
+- **task**: a piece of work on the board, worked by people, managers and
+  workers. It can have **sub-tasks**, at most 3 levels deep, and can't finish
+  until they do. Its **type** says what kind of work it is (not a **kind**).
+  See [LOOP_PLAN.md](LOOP_PLAN.md) for the board's words that follow. They
+  don't reuse **loop**, **run** or **kind**, which mean something else here.
+- **workflow**: a board's steps and their routes: where a task may go from
+  each step. It replaces "pipeline" (`talos-board`).
+- **step**: one column of a workflow: who works it, its instructions, where a
+  task may go next, and what proof it needs.
+- **worker**: one Claude Code that talos starts in a folder (or a subfolder
+  of one) with one message (`talos workers start`), to do one step. It runs
+  to the end, never asks, and hands back its final reply. It isn't a session:
+  the session runner and the page never see it, and it's gone once it ends.
+  Not Claude Code's own sub-agents either. Each holds one of the machine's
+  four **slots** while it runs; the **ended list** keeps who ran what and how
+  it ended, never its message or reply. It was called an agent.
+- **manager**: a talos session marked as a manager, started on a machine to
+  work its scope of a board (`talos managers <name> start`). It shows on the
+  page with the manager mark, takes messages and Stop like any session, and
+  is stopped at its **limit** (steps taken, hours, or a percent of its
+  account's usage). It is a **locked session**. Its **way of working** is **with workers** (each worker
+  step goes to a worker; it can't edit) or **without** (it claims worker
+  steps and does them itself, except the steps in its **except** list,
+  which still go to a worker so a review stays independent). The board
+  refuses, logs and counts anything it tries outside its scope or the wrong
+  way. Its settings are kept on the server beside its board. Questions in
+  its workers' reports come back to it to **forward** to the board's owner
+  as decisions.
+- **locked session**: a session that can do only what it's given: only its
+  tools, none of the machine's settings, hooks or MCP servers, its file
+  tools kept in its folder, and anything not allowed turned down without
+  asking. Its own environment stays across restarts, and it can have a time
+  after which it's stopped. Managers are locked sessions.
+- **manager token**: what a manager proves who it is with: made by the
+  server when the manager starts, given to its Claude Code in its
+  environment and kept in talos's folder, which the manager can't reach.
+  The server finds the manager from it, never from a name the manager
+  types; stopping the manager ends it.
+- **manager's hook**: talos's check before every tool call a manager makes
+  (`talos managers hook`): only its own `talos managers` commands, looking
+  around, talos's own session tools (not show_image), edits inside the
+  folder of a task it has claimed (on a read step, only its report file),
+  and its **suggestion file** (`talos-suggestion.json` at the top of its
+  folder).
+- **scope**: a manager's share of the board: some tasks (and their
+  sub-tasks), some steps, some types. Every part given must match; none is
+  the whole board.
+- **question** (on a board): one a worker or a manager asked in a report
+  (a note `question: ...`), kept beside the board for its owner to answer
+  on the page. One that **blocks shipping** (`question: blocks shipping:
+  ...`) holds its task's final step until it's answered. Not a session's
+  decision, which lasts one turn, but a running manager **forwards** one
+  as a decision, starting with its id (`q3: ...`): when its owner answers
+  that decision on the page, the board's question is answered too, by them.
+- **command step**: a step the board does itself by running the command its
+  workflow gives it (run tests, merge, call a system). Its exit code says
+  pass or fail.
+- **fact**: something the board knows for certain and puts in a briefing:
+  the output of a command the workflow names, run by the machine that takes
+  a worker's step, and kept by the folder's git commit.
+- **setup**: the command a workflow names for a machine to run in a task's
+  folder before its first step there, once per task per machine.
+- **sandbox**: where every workflow command (setup, facts, `run:` steps)
+  runs: it writes only in the task's folder, can't read the home folder's
+  secrets or talos's folder, and has no network. With no sandbox on a
+  machine, no command runs there.
+- **hand back**: a machine giving a claim back at once because it can't do
+  the step (no folder, the worker didn't start). It counts as a failed try,
+  except a **free wait**: no account had room, which costs no try.
+- **deadline**: how long a wait step may wait (`deadline: 4h`). Past it the
+  task is held and its owner gets a notice; a deadline never approves.
+- **reference**: what a task is about, in its workflow's terms (a repo, a
+  record id). Never a path on a machine: the board refuses those.
+- **wait** and **signal**: a step the board holds a task at until something
+  tells it to go on (the signal), like a person's go-ahead or sub-tasks
+  being done. Waiting costs nothing and is never guessed at. A signal is an
+  **approval**, like a release or a person's tick: only the board's owner,
+  signed in on the page, gives one, never a machine.
+- **requirement**: a checkable part of "done", with an **owner** who may tick
+  it (a worker, a product, a person). A late change sends the task back.
+- **spinoff** and **follow-up**: work found while doing a task. A spinoff
+  blocks its parent until it's done; a follow-up doesn't.
+- **hold**: a task stopped for a person after two failures in a row at a
+  step, until a person releases it. One place counts the failures. Not an
+  account **held** by hand.
+- **suggestion**: one proposed change to a step's instructions (one new
+  line), waiting for a person to say yes or no on the page. One at a time,
+  and never a rejected one again. A manager proposes one when **tune** (`talos
+  managers <name> tune`) shows a **candidate**: the board's single most
+  corrected step, with its corrections. Accepting adds the line to that
+  step's instructions in the board's workflow, on the server.
 - **loop**: one message talos sends a session again and again (typed, or a
   file's text, read again before every run), on a
   **schedule** (cron, in the machine's own time), until its **limit**: a
@@ -184,6 +279,11 @@ docs. Use these and no others.
 - **run**: one time a loop's schedule comes due. It's **sent**, or
   **skipped**: the session was busy, its file couldn't be read, or the
   machine was off (the last two logged as warnings). Its **history** lists every run.
+- **permission set**: what a worker may use: **read** (read and search
+  files, the default) or **edit** (also change them). Neither runs commands,
+  and both keep the file tools inside the worker's folder.
+- **turned down**: a tool call a worker tried that its permission set doesn't
+  allow. It's refused without asking, and the report lists it.
 
 ## Programs
 
@@ -274,12 +374,12 @@ something.
 - **usage limit**: how much of an account Claude lets be used in a window,
   as a percent, and when it resets: the **5-hour** limit (`five-hour`) and
   the **weekly** one. A limit past its reset time counts as empty.
-- **switching rules**: which account a worker uses (`talos-accounts`): a
+- **switching rules**: which account a user uses (`talos-accounts`): a
   **pin** to one account, or a **switch** through accounts in order that
   **moves** at a percent of a usage limit (or, **notify only**, just says the
   limit was reached) and **moves back** once an earlier account's limit
-  resets. A **worker** is whatever runs on an account (talos: a session).
-- **start settings**: what a worker starts with to run on an account: the
+  resets. A **user** is whatever runs on an account (talos: a session or a worker).
+- **start settings**: what a user starts with to run on an account: the
   account's long-lived login, in its environment only.
 - **home**: the folder a module keeps its own files in, handed to it by the
   program using it. Talos's is `~/.talos`; an example's is its `run/` folder.

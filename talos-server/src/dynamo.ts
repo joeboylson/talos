@@ -17,6 +17,7 @@ export const TABLES = {
   signIns: { suffix: "sign-ins", keyField: "signInId" },
   settings: { suffix: "settings", keyField: "settingName" },
   pairings: { suffix: "pairings", keyField: "pairingId" },
+  boards: { suffix: "boards", keyField: "boardId" },
 } as const;
 
 export type TableName = keyof typeof TABLES;

@@ -2,7 +2,7 @@
 // Run with `make screenshots`, which starts and stops the throwaway server.
 import { mkdir } from "node:fs/promises";
 import { chromium, type Page } from "playwright-core";
-import { DESKTOP, MADE_UP_ACCOUNTS, PHONE, SERVER, adminSession, connectMachine, pairMachine, postJson, type MadeUpAnswer } from "./made-up";
+import { DESKTOP, MADE_UP_ACCOUNTS, MANAGER_SESSION_ID, PHONE, SERVER, addMadeUpBoard, adminSession, connectMachine, pairMachine, postJson, type MadeUpAnswer } from "./made-up";
 
 const OUT_FOLDER = new URL("../../docs/screenshots/", import.meta.url).pathname;
 const SETTLE_MS = 800;
@@ -235,6 +235,17 @@ const atlas = await connectMachine(
         },
       ],
     },
+    // The made-up board's running manager.
+    {
+      sessionId: MANAGER_SESSION_ID,
+      name: "Triage",
+      folderName: "talos",
+      path: "/Users/joe/code/talos",
+      state: "working",
+      asks: {},
+      openOutputs: [],
+      manager: "triage",
+    },
     {
       sessionId: "cleanup",
       name: "Clean up",
@@ -422,6 +433,32 @@ await takeShot({ name: "session-quick-switch-phone", path: "/sessions/atlas/fix-
   await clickButton("Switch session")(page);
 } });
 await takeShot({ name: "settings", path: "/settings" });
+
+await takeShot({ name: "boards-empty", path: "/boards" });
+await addMadeUpBoard("inbox");
+await takeShot({ name: "boards", path: "/boards" });
+await takeShot({ name: "boards-phone", path: "/boards", viewport: PHONE, dark: true });
+const BOARD = "/boards/inbox";
+await takeShot({ name: "board", path: BOARD });
+await takeShot({ name: "board-full", path: BOARD, before: (page) => page.setViewportSize({ width: DESKTOP.width, height: 2000 }) });
+await takeShot({ name: "board-dark", path: BOARD, dark: true });
+await takeShot({ name: "board-phone", path: BOARD, viewport: PHONE });
+await takeShot({ name: "board-phone-managers", path: BOARD, viewport: PHONE, dark: true, before: (page) => page.getByRole("region", { name: "Managers" }).scrollIntoViewIfNeeded() });
+await takeShot({ name: "board-held", path: BOARD, viewport: PHONE, before: async (page) => {
+  await page.getByRole("region", { name: "send" }).scrollIntoViewIfNeeded();
+  await clickButton("Held")(page);
+} });
+await takeShot({ name: "board-reject-dialog", path: BOARD, viewport: PHONE, before: clickButton("Reject") });
+await takeShot({ name: "board-stop-manager-dialog", path: BOARD, before: clickButton("Stop triage") });
+await takeShot({ name: "board-task", path: `${BOARD}/T2` });
+await takeShot({ name: "board-task-dark", path: `${BOARD}/T2`, dark: true });
+await takeShot({ name: "board-task-phone", path: `${BOARD}/T2`, viewport: PHONE });
+await takeShot({ name: "board-go-ahead-dialog", path: `${BOARD}/T2`, viewport: PHONE, before: clickButton("Go ahead") });
+await takeShot({ name: "board-task-held", path: `${BOARD}/T3`, viewport: PHONE });
+await takeShot({ name: "board-release-dialog", path: `${BOARD}/T3`, before: clickButton("Release") });
+await takeShot({ name: "board-task-ticks", path: `${BOARD}/T7`, viewport: PHONE, dark: true });
+await takeShot({ name: "board-tick-dialog", path: `${BOARD}/T7`, before: clickButton("Tick R1") });
+await takeShot({ name: "board-task-parent", path: `${BOARD}/T4` });
 // Last, because it replaces atlas's sessions.
 await takeShot({
   name: "folder-start-ready",

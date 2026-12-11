@@ -1,5 +1,5 @@
 import type { BunRequest } from "bun";
-import { LIMITS, pickUniqueName, toIdentifierName, type Logger, type MachineCheckResponse } from "talos-shared";
+import { LIMITS, isIdentifierName, pickUniqueName, toIdentifierName, type Logger, type MachineCheckResponse } from "talos-shared";
 import type { Connections } from "./connections";
 import { parseMachineKey } from "./machine-keys";
 import type { MachineRecord, MachinesTable } from "./machines-table";
@@ -115,6 +115,7 @@ export const createMachineRoutes = (
     if ("response" in renameRequest) return renameRequest.response;
     const { person, machine, typedName } = renameRequest;
     const folderName = request.params.folderName ?? "";
+    if (!isIdentifierName(folderName)) return textResponse("That folder name isn't valid", 400);
 
     const isSent = connections.sendFolderRename(machine.machineId, folderName, typedName);
     if (!isSent) return textResponse(`${machine.machineName} is offline`, 409);

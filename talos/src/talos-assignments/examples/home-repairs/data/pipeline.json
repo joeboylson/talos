@@ -1,7 +1,0 @@
-{
-  "steps": [
-    { "name": "reported", "status": "todo", "needs": "What's wrong and where.", "rules": "Nobody works here." },
-    { "name": "fixing", "status": "in-progress", "isWorked": true, "needsChecks": true, "needs": "Someone has looked at it.", "rules": "Fix it, and check it works before you go." },
-    { "name": "fixed", "status": "done", "needs": "A fix that was checked.", "rules": "Nobody works here." }
-  ]
-}

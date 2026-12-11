@@ -35,7 +35,9 @@ import {
   TALOS_FOLDER,
 } from "./constants";
 import { accountToStartOn, recordSessionAccount, watchAccounts } from "./accounts";
+import { SWEEP_EVERY_MS, sweepWorkers } from "./workers";
 import { LOOPS_REPORT_MS, changeLoopFromPage, readShownLoops, removeLoop } from "./loops";
+import { managerSessions } from "./managers";
 import { createStatusLine } from "./status-line";
 import { readCredentials, saveCredentials } from "./credentials";
 import { changeFolders, readFolders, renameFolder } from "./folders";
@@ -66,10 +68,10 @@ const describeFailure = (error: unknown): string => {
   return error instanceof Error ? error.message : String(error);
 };
 
-// A call to the session runner that failed: it says so, or its socket did (a
-// failed fetch has a code but no syscall; a file error has both). Anything else
-// (like a folder list talos can't read) is shown as it is, since retrying
-// won't help.
+// True when a call to the session runner failed: the runner said so, or its
+// socket failed (a failed fetch has a code but no syscall; a file error has
+// both). talos shows any other error as it is, like a folder list it can't
+// read, since retrying won't help.
 const isRunnerProblem = (error: unknown): boolean =>
   error instanceof Error &&
   (error.message.includes("session runner") || (typeof (error as NodeJS.ErrnoException).code === "string" && !("syscall" in error)));
@@ -111,6 +113,7 @@ export const runConnect = async (): Promise<void> => {
   let latestSessions: SessionSummary[] = [];
   let shownLoops: Record<string, LoopShown> = {};
   let sessionAccounts: Record<string, string> = {};
+  let sessionManagers: Record<string, string> = {};
   // Null until accounts are first saved: with none, nothing is sent, as before accounts.
   let shownAccounts: AccountsShown | null = null;
   let entriesBySession: Record<string, SessionEntry[]> = {};
@@ -177,16 +180,20 @@ export const runConnect = async (): Promise<void> => {
     const withLoops = latestSessions.map((session) => {
       const loop = shownLoops[session.sessionId];
       const account = sessionAccounts[session.sessionId];
-      return { ...session, ...(loop && { loop }), ...(account && { account }) };
+      const manager = sessionManagers[session.sessionId];
+      return { ...session, ...(loop && { loop }), ...(account && { account }), ...(manager && { manager }) };
     });
     link.keepLatest(SESSIONS_LATEST, { type: "sessions", sessions: withLoops });
   };
   // The talos command and the session runner change loops too, each from its
   // own process, so their files are read again, and sent only once they differ.
+  // Managers' files too, which mark their sessions.
   const reportLoops = async () => {
     const next = await readShownLoops(Date.now());
-    if (Bun.deepEquals(next, shownLoops)) return;
+    const managers = await managerSessions();
+    if (Bun.deepEquals(next, shownLoops) && Bun.deepEquals(managers, sessionManagers)) return;
     shownLoops = next;
+    sessionManagers = managers;
     keepSessions();
   };
   const reportLoopsThenWait = (): void => {
@@ -236,11 +243,11 @@ export const runConnect = async (): Promise<void> => {
     keepLatest(runnerEvent);
   };
 
-  // Sessions run in the session runner, which outlives talos. If the session runner goes
-  // away (`talos runner stop`), a fresh one is started.
-  // The page is told which sessions ended with the runner, since they and
-  // anything waiting in them go without a word otherwise. Asked first: the
-  // runner also cuts off a reader that fell behind, with its sessions running.
+  // Sessions run in the session runner, which outlives talos. If the runner
+  // goes away (`talos runner stop`), talos starts a fresh one. It tells the page
+  // which sessions ended with the runner; otherwise they, and anything waiting
+  // in them, vanish without a word. It asks first, because the runner also cuts
+  // off a reader that fell behind while its sessions keep running.
   const forgetRunnerSessions = async () => {
     const stillRunning = await sessions.sessions().catch(() => []);
     const stillIds = new Set(stillRunning.map(({ sessionId }) => sessionId));
@@ -363,9 +370,18 @@ export const runConnect = async (): Promise<void> => {
   });
   log.event(`talos: starting as ${wantedMachineName}, server ${serverOrigin}`);
 
+  // Workers whose talos command is gone, or past their deadline, are killed.
+  const sweepWorkersThenWait = (): void => {
+    void sweepWorkers(Date.now())
+      .then((swept) => swept.forEach((name) => log.event(`talos: ended leftover worker ${name}`)))
+      .catch((error: unknown) => log.warn(`talos: couldn't check the workers (${error})`))
+      .finally(() => setTimeout(sweepWorkersThenWait, SWEEP_EVERY_MS));
+  };
+
   sendFoldersOrWarn();
   followRunnerWithRetry();
   reportLoopsThenWait();
+  sweepWorkersThenWait();
   // Sessions' usage reports reach it through forwardRunnerEvent, which only
   // runs once the runner is followed, after this.
   const accounts = watchAccounts({

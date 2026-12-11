@@ -36,6 +36,35 @@ export type Command =
   // Held on it: nothing switches until accounts-resume.
   | { name: "accounts-use"; account: string }
   | { name: "accounts-resume" }
+  // Running now, or with --ended, the ones that ended.
+  | { name: "workers-list" }
+  // No message: what's piped in.
+  | { name: "workers-start"; folder: string; message: string | null }
+  | { name: "workers-stop"; workerName: string }
+  | { name: "boards-list" }
+  | { name: "boards-show"; boardName: string }
+  // The workflow comes from --workflow.
+  | { name: "boards-add"; boardName: string }
+  // The board comes from --board, or is found by the task's id.
+  | { name: "tasks-add"; taskId: string; title: string }
+  | { name: "tasks-signal"; taskId: string; signalName: string }
+  | { name: "tasks-release"; taskId: string; why: string | null }
+  | { name: "tasks-step"; taskId: string }
+  | { name: "managers-list" }
+  // Its settings come from flags.
+  | { name: "managers-add"; managerName: string }
+  // No folder: here.
+  | { name: "managers-start"; managerName: string; folder: string | null }
+  | { name: "managers-stop"; managerName: string }
+  // The manager's own commands, run by its Claude Code.
+  | { name: "managers-next"; managerName: string }
+  | { name: "managers-step"; managerName: string; taskId: string }
+  | { name: "managers-claim"; managerName: string; taskId: string }
+  | { name: "managers-report"; managerName: string; taskId: string; file: string }
+  | { name: "managers-tune"; managerName: string }
+  | { name: "managers-suggest"; managerName: string; file: string }
+  // Claude Code runs it before each of a manager's tool calls.
+  | { name: "managers-hook" }
   | { name: "service-install" }
   | { name: "service-uninstall" }
   | { name: "service-start" }
@@ -50,12 +79,19 @@ export type FolderCommand = Extract<Command, { name: `folders-${string}` }>;
 export type SessionCommand = Extract<Command, { name: `sessions-${string}` | "runner-stop" }>;
 export type LoopCommand = Extract<Command, { name: `sessions-loop-${string}` }>;
 export type AccountsCommand = Extract<Command, { name: `accounts-${string}` }>;
+export type WorkersCommand = Extract<Command, { name: `workers-${string}` }>;
 
+export type BoardsCommand = Extract<Command, { name: `boards-${string}` | `tasks-${string}` }>;
+export type ManagersCommand = Extract<Command, { name: `managers-${string}` }>;
+export const isManagersCommand = (command: Command): command is ManagersCommand => command.name.startsWith("managers-");
+
+export const isBoardsCommand = (command: Command): command is BoardsCommand => command.name.startsWith("boards-") || command.name.startsWith("tasks-");
 export const isFolderCommand = (command: Command): command is FolderCommand => command.name.startsWith("folders-");
 export const isSessionCommand = (command: Command): command is SessionCommand =>
   command.name.startsWith("sessions-") || command.name === "runner-stop";
 export const isLoopCommand = (command: Command): command is LoopCommand => command.name.startsWith("sessions-loop-");
 export const isAccountsCommand = (command: Command): command is AccountsCommand => command.name.startsWith("accounts-");
+export const isWorkersCommand = (command: Command): command is WorkersCommand => command.name.startsWith("workers-");
 
 // The help, grouped by task. `talos help <thing>` (or `talos <thing> --help`)
 // shows the group its first word belongs to.
@@ -128,6 +164,49 @@ const HELP_GROUPS: readonly HelpGroup[] = [
       ["talos accounts resume", "let switching choose again"],
     ],
     examples: ["talos accounts add work", "talos accounts auto on --order personal,work --weekly 95", "talos accounts use work"],
+  },
+  {
+    title: "Workers: one Claude Code, one message, run to the end",
+    topics: ["workers"],
+    commands: [
+      ['talos workers start <folder|path> ["<message>"] [--can read|edit] [--name <name>] [--timeout <30m>] [--model <model>] [--effort <level>] [--from-session <id>] [--confirm-edit <path>] [--json]', "run one Claude Code in an allowed folder (or a subfolder) with one message (or what's piped in): it never asks, can't run commands, and its reply comes out at the end. --can read (the default) reads files; edit also changes them, after a warning and typing the folder's full path, or --confirm-edit with its exact real path (a step to make sure the caller means that folder, not proof a person was there). --timeout is 2h at most; 4 run at once at most. --model is sonnet, opus, haiku, fable or a full model id, and --effort low, medium, high, xhigh or max (Claude Code's defaults otherwise). From a session, run it in the background"],
+      ["talos workers [--json]", "list the workers running now"],
+      ["talos workers --ended [--session <id>] [--json]", "list the workers that ended, newest first (only those a session started, with --session)"],
+      ["talos workers <name> stop", "stop a worker"],
+    ],
+    examples: ['talos workers start website "list the pages that have no title"', 'talos workers start website "fix the typos in README.md" --can edit --timeout 10m', "talos workers --ended --json"],
+  },
+  {
+    title: "Boards: tasks moving through a workflow, on the server",
+    topics: ["boards", "tasks"],
+    commands: [
+      ["talos boards [--json]", "list your boards"],
+      ["talos boards <board> [--json]", "show a board: its steps, and each task's step, how it's done and what it waits for"],
+      ["talos boards add <name> --workflow <file>", "make a board from a workflow written in YAML"],
+      ['talos tasks <task> add --board <board> "<title>" [--type <type>] [--parent <task>] [--ref <name>=<value>]...', "add a task at the workflow's first step; --ref folder=<folder> says which folder on a machine its steps run in"],
+      ["talos tasks <task> signal <name> [--board <board>]", "not from here yet: a signal (like a go-ahead) is an approval, sent only by a signed-in person on the page"],
+      ['talos tasks <task> release ["<why>"] [--board <board>]', "not from here yet: letting a held task go on is an approval, made only by a signed-in person on the page"],
+      ["talos tasks <task> step [--board <board>] [--confirm-edit <path>]", "take the task's step from the server and do it here: the workflow's setup and facts run first, then a worker step runs a worker in the task's folder, a command step runs its command there, told its task as TALOS_TASK and TALOS_REF_<NAME> (every command in a sandbox), and the result goes back to the board; a step this machine can't start goes back at once"],
+    ],
+    examples: ["talos boards add site --workflow site.yaml", 'talos tasks T1 add --board site "Fix the login page" --ref folder=website', "talos tasks T1 step"],
+  },
+  {
+    title: "Managers: Claude Code that works its share of a board",
+    topics: ["managers"],
+    commands: [
+      ["talos managers [--json]", "list your managers: board, scope, way of working, limits, whether each runs, steps taken and refusals"],
+      ["talos managers add <name> --board <board> [--tasks <a,b>] [--children] [--steps <a,b>] [--types <a,b>] [--workers on|off] [--except <steps>] [--limit-steps <n>] [--limit-hours <h>] [--limit-usage <percent>] [--prompt <file>]", "add a manager to a board: its scope (every part given must match; none is the whole board; --children takes in the named tasks' sub-tasks), whether worker steps go to workers (on, the default) or it does them itself (off; --except names steps that still go to a worker), its limits, and its first message (talos's own otherwise)"],
+      ["talos managers <name> start [<folder>] [--confirm-edit <path>] [--model <model>]", "run the manager here as a talos session, in an allowed folder (here if none), marked as a manager on the page: it takes messages and Stop like any session, and ends at its hours, steps or usage limit. Its Claude Code has only its own talos managers commands and reading tools (and, without workers, editing inside the task it claimed); its workers and its edits may change files in the folder, so it asks for the folder's real path first (or --confirm-edit)"],
+      ["talos managers <name> stop", "stop the manager and its session: its token stops working at once"],
+      ["talos managers <name> next [--json]", "(the manager's own) its open tasks, how each one's step is done for it, and what each waits for"],
+      ["talos managers <name> step <task>", "(the manager's own) have a worker, or the board, do the task's step, as talos tasks <task> step does"],
+      ["talos managers <name> claim <task>", "(the manager's own, without workers) take a worker's step to do itself: prints the briefing and the folder to work in"],
+      ["talos managers <name> report <task> <file>", "(the manager's own) send the FHIR report for a step it claimed, from a file in the task's folder"],
+      ["talos managers <name> tune [--json]", "(the manager's own) the board's most corrected step, if one is worth a suggestion: its corrections by kind, recent reasons, its instructions now and changes rejected before; and the suggestion waiting, if any"],
+      ["talos managers <name> suggest <file>", "(the manager's own) propose one new line for a step's instructions, from a JSON file in its folder (step, problem, evidence, change, why); one waits at a time, a person accepts or rejects it on the page, and a rejected one can't come back"],
+      ["talos managers hook", "(run by the manager's Claude Code before each tool call) turn down anything a manager may not do"],
+    ],
+    examples: ["talos managers add bugs --board site --types bug --workers off --except review --limit-steps 40", "talos managers bugs start ~/code/site", "talos managers bugs stop"],
   },
 ];
 const EVERYWHERE = [
@@ -225,6 +304,55 @@ const parseAccountsCommand = (args: string[], typed: string): Command => {
   return { name: "unknown", typed };
 };
 
+// `workers` alone lists them; `start <folder> [<message>]` starts one, and
+// `<name> stop` stops one.
+const parseWorkersCommand = (args: string[], typed: string): Command => {
+  const [first, second, ...rest] = args;
+  if (first === undefined) return { name: "workers-list" };
+  if (first === "start" && second !== undefined) return { name: "workers-start", folder: second, message: rest.length > 0 ? rest.join(" ") : null };
+  if (second === "stop" && rest.length === 0) return { name: "workers-stop", workerName: first };
+  return { name: "unknown", typed };
+};
+
+// `boards` lists them, `boards add <name>` makes one, `boards <name>` shows one.
+const parseBoardsCommand = (args: string[], typed: string): Command => {
+  const [first, second, ...rest] = args;
+  if (rest.length > 0) return { name: "unknown", typed };
+  if (first === undefined) return { name: "boards-list" };
+  if (first === "add") return second === undefined ? { name: "unknown", typed } : { name: "boards-add", boardName: second };
+  return second === undefined ? { name: "boards-show", boardName: first } : { name: "unknown", typed };
+};
+
+// `managers` lists them, `managers add <name>` adds one, `managers hook` is
+// the hook; otherwise the first word is a manager and the second an action.
+const parseManagersCommand = (args: string[], typed: string): Command => {
+  const [first, second, ...rest] = args;
+  if (first === undefined) return { name: "managers-list" };
+  if (first === "hook") return second === undefined ? { name: "managers-hook" } : { name: "unknown", typed };
+  if (first === "add") return second !== undefined && rest.length === 0 ? { name: "managers-add", managerName: second } : { name: "unknown", typed };
+  if (second === "start" && rest.length <= 1) return { name: "managers-start", managerName: first, folder: rest[0] ?? null };
+  if (second === "stop" && rest.length === 0) return { name: "managers-stop", managerName: first };
+  if (second === "next" && rest.length === 0) return { name: "managers-next", managerName: first };
+  if (second === "step" && rest.length === 1) return { name: "managers-step", managerName: first, taskId: rest[0]! };
+  if (second === "claim" && rest.length === 1) return { name: "managers-claim", managerName: first, taskId: rest[0]! };
+  if (second === "report" && rest.length === 2) return { name: "managers-report", managerName: first, taskId: rest[0]!, file: rest[1]! };
+  if (second === "tune" && rest.length === 0) return { name: "managers-tune", managerName: first };
+  if (second === "suggest" && rest.length === 1) return { name: "managers-suggest", managerName: first, file: rest[0]! };
+  return { name: "unknown", typed };
+};
+
+// `tasks <task> <action> ...`: the words after `add` are the title, after
+// `release` why.
+const parseTasksCommand = (args: string[], typed: string): Command => {
+  const [taskId, action, ...rest] = args;
+  if (taskId === undefined || action === undefined) return { name: "unknown", typed };
+  if (action === "add" && rest.length > 0) return { name: "tasks-add", taskId, title: rest.join(" ") };
+  if (action === "signal" && rest.length === 1) return { name: "tasks-signal", taskId, signalName: rest[0]! };
+  if (action === "release") return { name: "tasks-release", taskId, why: rest.length > 0 ? rest.join(" ") : null };
+  if (action === "step" && rest.length === 0) return { name: "tasks-step", taskId };
+  return { name: "unknown", typed };
+};
+
 const WHOLE_COMMANDS: Record<string, Command> = {
   connect: { name: "connect" },
   handoff: { name: "sessions-handoff-settings" },
@@ -247,5 +375,10 @@ export const parseCommand = (args: string[]): Command => {
   if (firstWord === "folders") return parseFoldersCommand(otherWords, typed);
   if (firstWord === "sessions") return parseSessionsCommand(otherWords, typed);
   if (firstWord === "accounts") return parseAccountsCommand(otherWords, typed);
+  if (firstWord === "boards") return parseBoardsCommand(otherWords, typed);
+  if (firstWord === "tasks") return parseTasksCommand(otherWords, typed);
+  if (firstWord === "managers") return parseManagersCommand(otherWords, typed);
+  // `agents` is the old name, kept working but not in the help.
+  if (firstWord === "workers" || firstWord === "agents") return parseWorkersCommand(otherWords, typed);
   return WHOLE_COMMANDS[typed] ?? { name: "unknown", typed };
 };

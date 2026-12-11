@@ -1,16 +1,15 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Settings } from "talos-shared";
 import { fetchSettings, saveSettings } from "@/api";
 import { PageBody } from "@/components/row-list";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { useRetriedLoad } from "@/hooks/use-retried-load";
 
 export const SettingsView = () => {
   const [settings, setSettings] = useState<Settings | null>(null);
 
-  useEffect(() => {
-    fetchSettings().then(setSettings);
-  }, []);
+  useRetriedLoad(fetchSettings, setSettings);
 
   const changeAllowNewPeople = async (allowNewPeople: boolean) => {
     setSettings(await saveSettings({ allowNewPeople }));

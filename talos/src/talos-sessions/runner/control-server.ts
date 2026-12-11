@@ -4,7 +4,7 @@
 import { rm } from "node:fs/promises";
 import type { BunRequest } from "bun";
 import { isIdentifierName, isSessionNameText, readSentImages } from "../shapes";
-import { RUNNER_ROUTES, encodeRunnerEvent, readSessionEnv, sessionIdOf } from "../client/runner-protocol";
+import { RUNNER_ROUTES, encodeRunnerEvent, readLockedSession, readSessionEnv, sessionIdOf } from "../client/runner-protocol";
 import { endSession, restartSession, startSession, waitForStart } from "./lifecycle";
 import { noSuchSession } from "./refuse";
 import { handOffSession, setHandoffSettings } from "./handoff";
@@ -14,7 +14,7 @@ import { sendToSession } from "./messages";
 import { answerOutput, answerPermission, answerQuestions, askForOutput, interruptSession, sendWaitingNow } from "./session-state";
 import { SESSION_LIMITS } from "../limits";
 import { removeControlCharacters } from "../clean";
-import { broadcastSessions, eventListeners, heldSessions, listSessions, runnerState } from "./store";
+import { broadcastSessions, eventListeners, heldSessions, listSessions, runnerState, updateHeldSession } from "./store";
 
 const streamOf = <T>(
   onStart: (controller: ReadableStreamDefaultController<T>) => void,
@@ -105,11 +105,12 @@ export const controlServeOptions = (runnerSocket: string) => ({
     [RUNNER_ROUTES.sessions]: {
       GET: () => Response.json(listSessions()),
       POST: async (request: BunRequest) => {
-        const { sessionId, name, folderName, path, env: sentEnv } = await readJson(request);
+        const { sessionId, name, folderName, path, env: sentEnv, locked: sentLocked } = await readJson(request);
         const env = readSessionEnv(sentEnv);
-        const isRequest = isIdentifierName(sessionId) && isSessionNameText(name) && isIdentifierName(folderName) && typeof path === "string" && env !== null;
-        if (!isRequest) return new Response("expected plain sessionId and folderName, a name, a path, and env as names to strings", { status: 400 });
-        return startSession({ sessionId, name, folderName, path, ...(env && { env }) });
+        const locked = readLockedSession(sentLocked);
+        const isRequest = isIdentifierName(sessionId) && isSessionNameText(name) && isIdentifierName(folderName) && typeof path === "string" && env !== null && locked !== null;
+        if (!isRequest) return new Response("expected plain sessionId and folderName, a name, a path, env as names to strings, and locked as tools, allowedTools, settings and env", { status: 400 });
+        return startSession({ sessionId, name, folderName, path, ...(env && { env }), ...(locked && { locked }) });
       },
     },
     [`${RUNNER_ROUTES.sessions}/:sessionId/send`]: {
@@ -168,6 +169,8 @@ export const controlServeOptions = (runnerSocket: string) => ({
         if (isIdentifierName(sessionIdOf(request))) await waitForStart(sessionIdOf(request));
         const session = heldSessionOf(request);
         if (!session) return noSuchSession(sessionIdOf(request));
+        // Its turn may end while it stops, which mustn't start a waiting restart.
+        updateHeldSession(sessionIdOf(request), session.heldId, { isStopping: true });
         await endSession(session);
         return new Response(null, { status: 204 });
       },

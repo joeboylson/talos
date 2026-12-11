@@ -1,5 +1,5 @@
-// Which account a worker should use now. Pure: the program reads usage, keeps
-// what each worker is on, and passes in the time.
+// Which account a user should use now. Pure: the program reads usage, keeps
+// what each user is on, and passes in the time.
 import type { Rules } from "./rules";
 import { limitsHit, type LimitHit, type Usage } from "./usage";
 
@@ -21,7 +21,7 @@ export type ChoiceInput = {
   accounts: readonly string[];
   rules: Rules;
   usage: Readonly<Record<string, Usage>>;
-  // What the worker is on now; null for one about to start.
+  // What the user is on now; null for one about to start.
   current: string | null;
   nowMs: number;
 };

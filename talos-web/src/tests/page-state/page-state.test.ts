@@ -115,6 +115,13 @@ test("after a dropped connection, a message neither saved nor waiting goes back 
   expect(returnLostPrompts(sent)).toEqual(sent);
 });
 
+test("an old saved prompt sent again after a reconnect doesn't clear a new waiting one with the same text", () => {
+  const holdsOldYes = applyServerMessage(EMPTY_PAGE_STATE, entriesFor("web", [prompt("p1", "yes")]));
+  const dropped = markWaitingUnconfirmed(addWaitingPrompt(holdsOldYes, "m1", "web", "yes", [], "r1"));
+  const replayed = applyServerMessage(dropped, entriesFor("web", [prompt("p1", "yes")]));
+  expect(replayed.waitingPromptsBySession[KEY]).toEqual([{ text: "yes", imagePreviewUrls: [], requestId: "r1", isUnconfirmed: true }]);
+});
+
 test("a returned message goes back for the session's message box with the images this page sent, and its waiting copy goes", () => {
   const image = { mediaType: "image/png" as const, dataBase64: "cG5n" };
   const waiting = addWaitingPrompt(EMPTY_PAGE_STATE, "m1", "web", "try this", ["blob:1"], "r1", [image]);

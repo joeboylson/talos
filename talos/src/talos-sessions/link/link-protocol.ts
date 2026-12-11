@@ -2,6 +2,7 @@
 // its own copy of the names here (it can't import talos-sessions); a test
 // fails if the copies drift (link-protocol.test.ts).
 import { SESSION_LIMITS } from "../limits";
+import { isPlainObject } from "../shapes";
 
 export const LINK_ROUTES = { checkIn: "/check-in", heartbeat: "/heartbeat", toolCall: "/tool-call", toolCheck: "/tool-check", stop: "/stop", prompt: "/prompt" } as const;
 
@@ -11,7 +12,6 @@ export const LINK_ENV_KEYS = { socket: "TALOS_LINK_SOCKET", token: "TALOS_LINK_T
 
 type CheckIn = { token: string; sessionId: string; version: string; snapshot: string };
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isShortText = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= SESSION_LIMITS.maxIdTextLength;
 

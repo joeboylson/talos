@@ -10,27 +10,27 @@ type LocalStatusServerOptions = {
 const isPortTaken = (error: unknown): boolean =>
   typeof error === "object" && error !== null && Reflect.get(error, "code") === "EADDRINUSE";
 
-const serveLocalStatus = ({ allowedOrigin, readLocalStatus, log }: LocalStatusServerOptions): void => {
-  Bun.serve({
-    hostname: LOCAL_STATUS_HOST,
-    port: LOCAL_STATUS_PORT,
-    fetch(request) {
-      // A DNS-rebinding site reaches 127.0.0.1 under its own hostname; its Host
-      // header won't be loopback, so refuse anything that isn't.
-      const host = request.headers.get("host");
-      if (host !== `${LOCAL_STATUS_HOST}:${LOCAL_STATUS_PORT}` && host !== `localhost:${LOCAL_STATUS_PORT}`) {
-        return new Response("Forbidden", { status: 403 });
-      }
-      const corsHeaders = buildCorsHeaders(request.headers.get("origin"), allowedOrigin);
-      const isPreflight = request.method === "OPTIONS";
-      if (isPreflight) return new Response(null, { status: 204, headers: corsHeaders });
+export const answerLocalStatusRequest =
+  ({ allowedOrigin, readLocalStatus, log }: LocalStatusServerOptions) =>
+  (request: Request): Response => {
+    // A DNS-rebinding site reaches 127.0.0.1 under its own hostname; its Host
+    // header won't be loopback, so refuse anything that isn't.
+    const host = request.headers.get("host");
+    if (host !== `${LOCAL_STATUS_HOST}:${LOCAL_STATUS_PORT}` && host !== `localhost:${LOCAL_STATUS_PORT}`) {
+      return new Response("Forbidden", { status: 403 });
+    }
+    const corsHeaders = buildCorsHeaders(request.headers.get("origin"), allowedOrigin);
+    const isPreflight = request.method === "OPTIONS";
+    if (isPreflight) return new Response(null, { status: 204, headers: corsHeaders });
 
-      const isStatusRequest = new URL(request.url).pathname === LOCAL_STATUS_ROUTE;
-      if (!isStatusRequest) return new Response("Not found", { status: 404 });
-      log.detail(`talos: the page asked for this machine's status (from ${request.headers.get("origin") ?? "no site"})`);
-      return Response.json(readLocalStatus(), { headers: corsHeaders });
-    },
-  });
+    const isStatusRequest = new URL(request.url).pathname === LOCAL_STATUS_ROUTE;
+    if (!isStatusRequest) return new Response("Not found", { status: 404 });
+    log.detail(`talos: the page asked for this machine's status (from ${request.headers.get("origin") ?? "no site"})`);
+    return Response.json(readLocalStatus(), { headers: corsHeaders });
+  };
+
+const serveLocalStatus = (options: LocalStatusServerOptions): void => {
+  Bun.serve({ hostname: LOCAL_STATUS_HOST, port: LOCAL_STATUS_PORT, fetch: answerLocalStatusRequest(options) });
 };
 
 // Lets the page, opened on this same machine, show its "This machine" panel.

@@ -65,6 +65,8 @@ export type SessionSummary = {
   loop?: LoopShown;
   // The Claude account it runs on, when the machine has accounts saved. talos adds it too.
   account?: string;
+  // The manager it is (see "manager" in docs/GLOSSARY.md), by name. talos adds it too.
+  manager?: string;
   // Permission prompts showing in its terminal, oldest first: each can be
   // answered from the page too, by its id.
   permissionAsks?: PermissionAsk[];
@@ -264,6 +266,7 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
     const handoffSettings = readHandoffSettings(fieldOf(item as object, "handoffSettings"));
     const loop = readLoopShown(fieldOf(item as object, "loop"));
     const account = fieldOf(item as object, "account");
+    const manager = fieldOf(item as object, "manager");
     const isWaitingList =
       Array.isArray(waitingMessages) &&
       waitingMessages.length <= LIMITS.maxQueuedMessages &&
@@ -288,6 +291,7 @@ export const readSessionList = (value: unknown): SessionSummary[] | null => {
       ...(handoffSettings && { handoffSettings }),
       ...(loop && { loop }),
       ...(isIdentifierName(account) && { account }),
+      ...(isIdentifierName(manager) && { manager }),
     };
   });
 };

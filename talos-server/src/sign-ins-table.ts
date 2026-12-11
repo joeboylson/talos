@@ -18,7 +18,7 @@ export type SignInRecord = {
 
 export const createSignInsTable = (documentClient: DocumentClient, tableName: string) => ({
   findSignIn: async (signInId: string): Promise<SignInRecord | null> => {
-    const result = await documentClient.send(new GetCommand({ TableName: tableName, Key: { signInId } }));
+    const result = await documentClient.send(new GetCommand({ TableName: tableName, Key: { signInId }, ConsistentRead: true }));
     // Every item in this table is written by saveSignIn.
     return (result.Item as SignInRecord | undefined) ?? null;
   },

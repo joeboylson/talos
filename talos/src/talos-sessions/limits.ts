@@ -50,8 +50,9 @@ export const SESSION_LIMITS = {
   // The control socket carries a message with up to four images, so the same
   // cap as a socket message to the server.
   maxControlBodyBytes: LIMITS.maxSocketMessageBytes,
-  // Rapid session state and ask changes collapse into one roster broadcast per this
-  // window, so a session flapping its state can't flood the runner → talos uplink.
+  // Rapid state and ask changes go out as one session-list update per this
+  // window, so a session that keeps flipping its state can't flood the runner →
+  // talos link.
   sessionsBroadcastCoalesceMs: 100,
   // Open files each Claude session (and everything it starts) may have: plenty
   // for real work, and it can't be raised from inside, so one session can't open
@@ -96,4 +97,9 @@ export const SESSION_LIMITS = {
   // A mod that sends nothing for this long counts as gone. It sends word every
   // 5 s, so this allows for a few missed.
   linkSilenceMs: 20_000,
+  // A locked session's tool lists, and each tool name or rule in them.
+  maxLockedTools: 50,
+  maxToolRuleLength: 200,
+  // setTimeout's longest wait: a locked session's stopAfterMs at most.
+  maxTimerMs: 2 ** 31 - 1,
 } as const;

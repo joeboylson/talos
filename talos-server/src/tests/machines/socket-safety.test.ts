@@ -73,3 +73,23 @@ test("a machine's error reaches its owner's pages, named for the machine", async
   send(machine, { type: "error", message: "That question has closed" });
   expect(JSON.parse(page.sent.at(-1) ?? "")).toEqual({ type: "error", message: "atlas: That question has closed" });
 });
+
+test("an answer to a manager session's decision is handed on with its question and choice; any other session's isn't", async () => {
+  const answered: unknown[][] = [];
+  const connections = createConnections(machinesTable, stillSignedIn, quietLog, 0, async (...args) => void answered.push(args));
+  const handlers = connections.websocketHandlers as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const machine = fakeSocket({ role: "machine", machineId: "m1", machineName: "atlas", ownerPersonId: "joe", checkedAtMs: 0 });
+  const page = fakeSocket({ role: "page", signInId: "github-id:0", signOutCount: 0, personId: "joe", displayName: "Joe", expiresAtMs: Date.now() + 60_000, checkedAtMs: Date.now() });
+  handlers.open?.(machine);
+  handlers.open?.(page);
+  await Bun.sleep(0);
+  const send = (socket: typeof machine, message: unknown) => handlers.message?.(socket, JSON.stringify(message));
+  const decision = { id: "o1", kind: "decision", fields: { question: "q1: ship it?", choices: ["yes", "no"] }, atMs: 0 };
+  const session = { folderName: "talos", path: "/work", state: "needs-you", asks: {}, openOutputs: [decision] };
+  send(machine, { type: "folders", folders: [{ folderName: "talos", path: "/tmp/talos" }] });
+  send(machine, { type: "sessions", sessions: [{ ...session, sessionId: "lead", name: "lead", manager: "lead" }, { ...session, sessionId: "plain", name: "plain" }] });
+  send(page, { type: "answer-output", machineId: "m1", sessionId: "plain", outputId: "o1", choice: 0 });
+  send(page, { type: "answer-output", machineId: "m1", sessionId: "lead", outputId: "o1", choice: 1 });
+  await Bun.sleep(0);
+  expect(answered).toEqual([["joe", "lead", "q1: ship it?", "no", "Joe"]]);
+});

@@ -4,7 +4,7 @@ import { KNOWN_COMMANDS } from "../../commands";
 
 describe("parseArgs", () => {
   test("words keep their order, and flags may come anywhere", () => {
-    expect(parseArgs(["sessions", "--json"])).toEqual({ words: ["sessions"], flags: { json: true, help: false, version: false, runner: false, fromStdin: false } });
+    expect(parseArgs(["sessions", "--json"])).toEqual({ words: ["sessions"], flags: { json: true, help: false, version: false, runner: false, fromStdin: false, ended: false, refs: [], children: false } });
     expect(parseArgs(["folders", "add", ".", "--confirm-path", "/work"]).flags.confirmPath).toBe("/work");
     expect(parseArgs(["--name", "homepage", "sessions", "start", "website"]).flags.name).toBe("homepage");
     expect(parseArgs(["-h"]).flags.help).toBe(true);

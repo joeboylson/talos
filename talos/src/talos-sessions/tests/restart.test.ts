@@ -123,3 +123,21 @@ test("a restart of a session that isn't there is refused; env that isn't names t
   expect(await calls.restart("nobody", { env: {} })).toEqual({ ok: false, code: "no-such-session", reason: "no session nobody" });
   await expect(calls.restart("idle", { env: { "NOT A NAME": "x" } })).rejects.toThrow("400");
 });
+
+test(
+  "a session stopped while a restart waits on its turn ends, even when the turn ends during the stop",
+  async () => {
+    // A stubborn Claude ignores the stop, so its long turn ends while the stop waits.
+    const folder = folderFor("stubborn-restart");
+    await calls.start("stopped", "stubborn-restart", folder);
+    await waitUntil(() => isIdle("stopped"), "the session to be ready");
+    await calls.send("stopped", "long");
+    await waitUntil(() => latest.get("stopped")?.state === "working", "the long turn");
+    expect(await calls.restart("stopped", { env: { MARK: "never" } })).toEqual({ ok: true });
+    expect(await calls.stop("stopped")).toEqual({ ok: true });
+    await Bun.sleep(500);
+    expect(startsOf(folder)).toHaveLength(1);
+    expect((await calls.sessions()).some(({ sessionId }) => sessionId === "stopped")).toBe(false);
+  },
+  30_000,
+);

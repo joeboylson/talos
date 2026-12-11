@@ -159,7 +159,7 @@ const submitWaitingMessage = (sessionId: string, session: HeldSession): void => 
 // starts a turn, and the next goes in once that one is over.
 const sendNextWhenSettled = (sessionId: string): void => {
   const session = heldSessions.get(sessionId);
-  if (!session || stepHandoff(sessionId, session)) return;
+  if (!session || session.isStopping || stepHandoff(sessionId, session)) return;
   if (session.restartEnv) return restartClaude(sessionId, session, session.restartEnv);
   if (hasWaitingMessages(session)) return submitWaitingMessage(sessionId, session);
   if (session.lane.stage === "answered") applyLaneEvent(sessionId, { type: "settled" });

@@ -10,6 +10,9 @@ export const CREDENTIALS_FOLDER_MODE = 0o700;
 export const CREDENTIALS_FILE = join(TALOS_FOLDER, "credentials.json");
 // Copies of the images sessions showed, by session, until each one ends.
 export const IMAGES_FOLDER = join(TALOS_FOLDER, "images");
+// Which tasks' setup has run here, and facts' output kept by commit.
+// shortcut: nothing cleans this folder up; clear old files once there are many tasks.
+export const BOARD_STEPS_FOLDER = join(TALOS_FOLDER, "board-steps");
 export const FOLDERS_FILE = join(TALOS_FOLDER, "folders.json");
 export const RECENT_FOLDERS_FILE = join(TALOS_FOLDER, "recent-folders.json");
 // Held during each change to the folder list or the recent folders. Not the

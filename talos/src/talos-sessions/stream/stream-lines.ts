@@ -3,6 +3,7 @@
 // turn and its permission questions from its output. The shapes follow the
 // Agent SDK's own (claude-agent-sdk-python, _internal/query.py).
 import { parseJsonOrNull } from "../json";
+import { isPlainObject } from "../shapes";
 import { SENT_BACK_START } from "../reply-length";
 import { readTranscriptValue, type TranscriptItem } from "../transcript/transcript-lines";
 
@@ -26,7 +27,6 @@ export type StreamEvent =
 // it resets.
 export type UsageLimits = Record<string, { percent: number; resetsAtMs: number | null }>;
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const textField = (value: Record<string, unknown>, field: string): string | null => (typeof value[field] === "string" ? (value[field] as string) : null);
 
 const readControlRequest = (line: Record<string, unknown>): StreamEvent | null => {

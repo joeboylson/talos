@@ -3,7 +3,11 @@
 import { ENV_KEYS } from "talos-shared";
 import { closestCommand, describeError, parseArgs, usageError, type Flags } from "./cli";
 import { runAccountsCommand } from "./accounts";
-import { KNOWN_COMMANDS, helpFor, isAccountsCommand, isFolderCommand, isSessionCommand, parseCommand, type Command } from "./commands";
+import { runBoardsCommand } from "./boards";
+import { refuseForManager, runManagersCommand } from "./managers";
+import { runWorkersCommand } from "./workers";
+import { KNOWN_COMMANDS, helpFor, isAccountsCommand, isBoardsCommand, isManagersCommand, isWorkersCommand, isFolderCommand, isSessionCommand, parseCommand, type Command } from "./commands";
+import { tell } from "./ask";
 import { runConnect } from "./connect";
 import { runFolderCommand } from "./folder-commands";
 import { openMachinePage, showLogs } from "./machine-commands";
@@ -16,12 +20,16 @@ const suggestionFor = (typed: string): string => {
 };
 
 const runCommand = async (command: Command, flags: Flags): Promise<void> => {
+  refuseForManager(command, process.env);
   if (command.name === "unknown") throw usageError(`there's no command "talos ${command.typed}"`, suggestionFor(command.typed));
   if (command.name === "help") return void process.stdout.write(helpFor(command.topic));
   if (command.name === "connect") return runConnect();
   if (isFolderCommand(command)) return runFolderCommand(command, flags);
   if (isSessionCommand(command)) return runSessionCommand(command, flags);
   if (isAccountsCommand(command)) return runAccountsCommand(command, flags);
+  if (isWorkersCommand(command)) return runWorkersCommand(command, flags);
+  if (isBoardsCommand(command)) return runBoardsCommand(command, flags);
+  if (isManagersCommand(command)) return runManagersCommand(command, flags);
   if (command.name === "service-install") return installService();
   if (command.name === "service-uninstall") return uninstallService();
   if (command.name === "service-start") return startService();
@@ -44,6 +52,7 @@ const main = async (): Promise<void> => {
   if (flags.help) return void process.stdout.write(helpFor(words[0]));
   // Pairing's one question (is this you?) answered ahead, for a script.
   if (flags.owner) process.env[ENV_KEYS.pairOwner] = flags.owner;
+  if (words[0] === "agents") tell("talos agents is now talos workers");
   await runCommand(parseCommand(words), flags);
 };
 

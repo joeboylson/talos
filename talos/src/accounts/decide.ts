@@ -1,10 +1,10 @@
 // Which account the machine's sessions run on, and what changes when that
 // choice does. Pure: the watcher (watcher.ts) reads usage and runs sessions.
 import { LIMITS, type AccountShown, type AccountsShown } from "talos-shared";
-import { CLAUDE_CODE_LIMIT_NAMES, chooseAccount, newHits, windowAt, type LimitHit, type Usage, type UsageCheck } from "../talos-accounts";
+import { CLAUDE_CODE_LIMIT_NAMES, chooseAccount, limitsHit, newHits, windowAt, type LimitHit, type Usage, type UsageCheck } from "../talos-accounts";
 import type { UsageLimits } from "../talos-sessions";
-import { USAGE_FRESH_MS } from "./constants";
-import type { AccountState, SavedAccounts, SwitchRules } from "./store";
+import { DEFAULT_MOVE_AT_PERCENT, USAGE_FRESH_MS } from "./constants";
+import { LIMIT_NAMES, type AccountState, type SavedAccounts, type SwitchRules } from "./store";
 
 export type MachineChoice = { current: string | null; reason: string; hits: LimitHit[] };
 
@@ -100,6 +100,18 @@ export const accountForNewSession = (saved: SavedAccounts, state: AccountState, 
   const isKnown = state.current !== null && saved.accounts.some(({ name }) => name === state.current);
   if (isKnown && (saved.held === null || saved.held === state.current)) return state.current;
   return chooseMachineAccount(saved, checkFromState(state), state.current, nowMs).current;
+};
+
+// A worker's account, picked once: the one new sessions start on if it has
+// room by the stored usage, else the first in order that has. A held account
+// is the only one tried. Null when none has room. Room is under switching's
+// percents, or the default ones while switching is off.
+export const accountWithRoom = (saved: SavedAccounts, state: AccountState, preferred: string | null, nowMs: number): string | null => {
+  const names = saved.accounts.map(({ name }) => name);
+  const moveAt = saved.auto?.moveAt ?? Object.fromEntries(LIMIT_NAMES.map((limit) => [limit, DEFAULT_MOVE_AT_PERCENT]));
+  const hasRoom = (name: string) => !state.refused.includes(name) && limitsHit(name, state.usage[name], moveAt, nowMs).length === 0;
+  const tried = saved.held !== null ? [saved.held] : [preferred, ...(saved.auto?.order ?? []), ...names];
+  return tried.find((name): name is string => name !== null && names.includes(name) && hasRoom(name)) ?? null;
 };
 
 const hitText = ({ account, limit, percent, resetsAtMs }: LimitHit, nowMs: number): string => {

@@ -1,4 +1,4 @@
-import { FolderIcon, MessagesSquareIcon, ServerIcon, SettingsIcon, type LucideIcon } from "lucide-react";
+import { Columns3Icon, FolderIcon, MessagesSquareIcon, ServerIcon, SettingsIcon, type LucideIcon } from "lucide-react";
 import type { View } from "@/constants";
 import type { PageLocation } from "@/hooks/use-page-path";
 
@@ -6,6 +6,7 @@ type NavItem = { view: View; icon: LucideIcon };
 
 const ITEMS: NavItem[] = [
   { view: "sessions", icon: MessagesSquareIcon },
+  { view: "boards", icon: Columns3Icon },
   { view: "folders", icon: FolderIcon },
   { view: "machines", icon: ServerIcon },
 ];

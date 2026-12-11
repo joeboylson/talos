@@ -1,5 +1,6 @@
 import type { BunRequest } from "bun";
 import type { Logger } from "talos-shared";
+import type { BoardRecord, BoardsTable } from "../../boards-table";
 import type { ServerConfig } from "../../config";
 import { COOKIE_NAMES } from "../../constants";
 import type { SocketData } from "../../connections";
@@ -103,3 +104,28 @@ export const machineData = (machineId: string, ownerPersonId: string): SocketDat
 });
 
 export const parsedMessages = (sent: string[]) => sent.map((text) => JSON.parse(text) as { type: string } & Record<string, unknown>);
+
+// The boards table in memory, with the real one's rule: a save lands only on
+// the version it read. `saves` counts the saves that landed.
+export const fakeBoardsTable = () => {
+  const rows = new Map<string, BoardRecord>();
+  const counts = { saves: 0 };
+  const table: BoardsTable = {
+    addBoard: async (record) => {
+      if (rows.has(record.boardId)) return false;
+      rows.set(record.boardId, record);
+      return true;
+    },
+    findBoard: async (boardId) => rows.get(boardId) ?? null,
+    saveBoard: async (record, readVersion) => {
+      await Promise.resolve();
+      if (rows.get(record.boardId)?.version !== readVersion) return false;
+      rows.set(record.boardId, { ...record, version: readVersion + 1 });
+      counts.saves += 1;
+      return true;
+    },
+    listOwnBoards: async (personId) => [...rows.values()].filter((record) => record.ownerPersonId === personId),
+    listAllBoards: async () => [...rows.values()],
+  };
+  return { table, counts };
+};

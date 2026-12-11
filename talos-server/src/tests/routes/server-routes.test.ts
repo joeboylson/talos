@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { Server } from "bun";
 import { SERVER_ROUTES } from "talos-shared";
 import { createAuthRoutes } from "../../auth-routes";
+import { createBoardRoutes } from "../../board-routes";
+import type { BoardsTable } from "../../boards-table";
 import { createConnections, type SocketData } from "../../connections";
 import { HEALTH_ROUTE } from "../../constants";
 import { createDeviceKey, createMemoryPairingStore, formatDeviceKey } from "../../talos-pairing";
@@ -36,6 +38,7 @@ const apiRoutes = buildApiRoutes({
   settingsRoutes: createSettingsRoutes(checks, settingsTable, quietLog),
   machineRoutes,
   pairingRoutes: createPairingRoutes(machinesTable, createMemoryPairingStore(), checks, connections.sendMachineListToPages, quietLog),
+  boardRoutes: createBoardRoutes({ listOwnBoards: async () => [] } as unknown as BoardsTable, machinesTable, checks, machineRoutes.findMachineForRequest, quietLog),
   securityHeaders,
 });
 const fakeServer = { requestIP: () => ({ address: "1.2.3.4" }) } as unknown as Server<SocketData>;
@@ -74,6 +77,16 @@ describe("the route table", () => {
       [SERVER_ROUTES.machineCheck]: "GET",
       [machinePath]: "DELETE,PATCH",
       [folderPath]: "PATCH",
+      [SERVER_ROUTES.boards]: "GET,POST",
+      [`${SERVER_ROUTES.boards}/:board`]: "GET",
+      [`${SERVER_ROUTES.boards}/:board/next`]: "POST",
+      [`${SERVER_ROUTES.boards}/:board/tasks`]: "POST",
+      ...Object.fromEntries(["signal", "release", "tick", "give", "hand-back", "report"].map((action) => [`${SERVER_ROUTES.boards}/:board/tasks/:task/${action}`, "POST"])),
+      [`${SERVER_ROUTES.boards}/:board/questions/:question/answer`]: "POST",
+      ...Object.fromEntries(["accept", "reject"].map((action) => [`${SERVER_ROUTES.boards}/:board/suggestion/${action}`, "POST"])),
+      [SERVER_ROUTES.managers]: "GET,POST",
+      ...Object.fromEntries(["start", "stop", "next", "tune", "suggest"].map((action) => [`${SERVER_ROUTES.managers}/:manager/${action}`, "POST"])),
+      ...Object.fromEntries(["step", "claim", "report", "hand-back"].map((action) => [`${SERVER_ROUTES.managers}/:manager/tasks/:task/${action}`, "POST"])),
     });
   });
 

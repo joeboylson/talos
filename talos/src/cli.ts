@@ -9,7 +9,12 @@
 // and -f (--file) a file its message comes from; --auto, --warn, --at and
 // --timing set when sessions hand off; --from-stdin reads an account's login
 // from stdin, and --order, --weekly, --five-hour, --notify-only and
-// --move-back set switching.
+// --move-back set switching; --can, --timeout, --model, --effort,
+// --from-session and --confirm-edit start a worker, and --ended and --session list ended ones;
+// --workflow makes a board, and --board, --type, --parent and --ref (any
+// number of them) say where a task goes and what it's about; --tasks,
+// --children, --steps, --types, --workers, --except, the --limit-s and
+// --prompt set a manager.
 export type Flags = {
   json: boolean;
   help: boolean;
@@ -32,6 +37,29 @@ export type Flags = {
   fiveHour?: string;
   notifyOnly?: string;
   moveBack?: string;
+  ended: boolean;
+  can?: string;
+  timeout?: string;
+  model?: string;
+  effort?: string;
+  fromSession?: string;
+  confirmEdit?: string;
+  session?: string;
+  workflow?: string;
+  board?: string;
+  type?: string;
+  parent?: string;
+  refs: string[];
+  children: boolean;
+  tasks?: string;
+  steps?: string;
+  types?: string;
+  workers?: string;
+  except?: string;
+  limitSteps?: string;
+  limitHours?: string;
+  limitUsage?: string;
+  prompt?: string;
 };
 export type ParsedArgs = { words: string[]; flags: Flags };
 
@@ -45,20 +73,28 @@ export const cliError = (message: string, fix?: string, exitCode: number = EXIT_
 const isCliError = (error: unknown): error is CliError => error instanceof Error && typeof Reflect.get(error, "exitCode") === "number";
 export const usageError = (message: string, fix = "talos help"): CliError => cliError(message, fix, EXIT_CODES.usage);
 
-const VALUE_FLAGS = { "--owner": "owner", "--name": "name", "--confirm-path": "confirmPath", "--cron": "cron", "--runs": "runs", "--until": "until", "--file": "file", "-f": "file", "--auto": "auto", "--warn": "warn", "--at": "at", "--timing": "timing", "--order": "order", "--weekly": "weekly", "--five-hour": "fiveHour", "--notify-only": "notifyOnly", "--move-back": "moveBack" } as const;
-const SWITCH_FLAGS = { "--json": "json", "--help": "help", "-h": "help", "--version": "version", "-V": "version", "--runner": "runner", "--from-stdin": "fromStdin" } as const;
+const VALUE_FLAGS = { "--owner": "owner", "--name": "name", "--confirm-path": "confirmPath", "--cron": "cron", "--runs": "runs", "--until": "until", "--file": "file", "-f": "file", "--auto": "auto", "--warn": "warn", "--at": "at", "--timing": "timing", "--order": "order", "--weekly": "weekly", "--five-hour": "fiveHour", "--notify-only": "notifyOnly", "--move-back": "moveBack", "--can": "can", "--timeout": "timeout", "--model": "model", "--effort": "effort", "--from-session": "fromSession", "--confirm-edit": "confirmEdit", "--session": "session", "--workflow": "workflow", "--board": "board", "--type": "type", "--parent": "parent", "--tasks": "tasks", "--steps": "steps", "--types": "types", "--workers": "workers", "--except": "except", "--limit-steps": "limitSteps", "--limit-hours": "limitHours", "--limit-usage": "limitUsage", "--prompt": "prompt" } as const;
+// Flags that may come more than once, each value kept in order.
+const LIST_FLAGS = { "--ref": "refs" } as const;
+const SWITCH_FLAGS = { "--json": "json", "--help": "help", "-h": "help", "--version": "version", "-V": "version", "--runner": "runner", "--from-stdin": "fromStdin", "--ended": "ended", "--children": "children" } as const;
 
 // Words stay in order; flags may come anywhere. A word is a flag only when it's
 // a dash and a letter (so "-1 is wrong" is a word), and `--` makes every word
 // after it a word. An unknown flag, or one missing its value, is a usage error.
 const looksLikeFlag = (arg: string): boolean => /^--?[A-Za-z]/.test(arg);
 export const parseArgs = (argv: readonly string[]): ParsedArgs => {
-  const empty: ParsedArgs = { words: [], flags: { json: false, help: false, version: false, runner: false, fromStdin: false } };
+  const empty: ParsedArgs = { words: [], flags: { json: false, help: false, version: false, runner: false, fromStdin: false, ended: false, refs: [], children: false } };
   const read = (rest: readonly string[], parsed: ParsedArgs): ParsedArgs => {
     const [arg, ...after] = rest;
     if (arg === undefined) return parsed;
     if (arg === "--") return { ...parsed, words: [...parsed.words, ...after] };
     if (arg in SWITCH_FLAGS) return read(after, { ...parsed, flags: { ...parsed.flags, [SWITCH_FLAGS[arg as keyof typeof SWITCH_FLAGS]]: true } });
+    if (arg in LIST_FLAGS) {
+      const [value, ...afterValue] = after;
+      if (value === undefined || value.startsWith("-")) throw usageError(`${arg} needs a value`);
+      const field = LIST_FLAGS[arg as keyof typeof LIST_FLAGS];
+      return read(afterValue, { ...parsed, flags: { ...parsed.flags, [field]: [...parsed.flags[field], value] } });
+    }
     if (arg in VALUE_FLAGS) {
       const [value, ...afterValue] = after;
       if (value === undefined || value.startsWith("-")) throw usageError(`${arg} needs a value`);
@@ -96,7 +132,6 @@ export const formatTable = (headers: readonly string[], rows: readonly (readonly
   return [line(headers.map((header) => header.toUpperCase())), ...rows.map(line)].join("\n");
 };
 
-// The number of single-letter edits between two words.
 const editDistance = (a: string, b: string): number => {
   const firstRow = Array.from({ length: b.length + 1 }, (_, index) => index);
   const lastRow = [...a].reduce(

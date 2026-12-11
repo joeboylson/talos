@@ -1,0 +1,4 @@
+FUEL STOP 24
+14 Mar 2026 18:02
+Unleaded 31.2 L @ 1.459
+AMOUNT 45.52

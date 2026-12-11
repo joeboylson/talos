@@ -20,7 +20,8 @@ const isAlive = (pid: number): boolean => {
 
 // When the process with this id started (to the second), or null if there's none.
 export const startedAtMsOf = (pid: number): number | null => {
-  const listed = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)]);
+  // ps prints the date in the locale's words, which only an English one parses.
+  const listed = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C" } });
   const startedAtMs = new Date(listed.stdout.toString().trim()).getTime();
   return listed.exitCode === 0 && Number.isFinite(startedAtMs) ? startedAtMs : null;
 };

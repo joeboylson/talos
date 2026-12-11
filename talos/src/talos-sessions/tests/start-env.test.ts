@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectToSessions, mergeSessionEntries, type RunnerEvent, type SessionEntry, type SessionSummary } from "../index";
-import { readSessionEnv } from "../client/runner-protocol";
+import { readLockedSession, readSessionEnv } from "../client/runner-protocol";
 import { LINK_ENV_KEYS } from "../link/link-protocol";
 
 // Extra env for one session (like the login it runs on), through the real
@@ -15,7 +15,9 @@ const calls = connectToSessions({ home, runnerScript: new URL("./fake/fake-runne
 
 const entriesBySession = new Map<string, SessionEntry[]>();
 const latest = new Map<string, SessionSummary>();
+const latestList: SessionSummary[][] = [];
 const onEvent = (event: RunnerEvent) => {
+  if (event.type === "sessions") latestList.push(event.sessions);
   if (event.type === "sessions") event.sessions.forEach((session) => latest.set(session.sessionId, session));
   if (event.type === "session-entries") entriesBySession.set(event.sessionId, mergeSessionEntries(entriesBySession.get(event.sessionId) ?? [], event.entries, 500));
 };
@@ -74,4 +76,64 @@ test(
 
 test("env that isn't names to strings is a malformed request, not a refusal", async () => {
   await expect(calls.start("bad-env", "work", work, { env: { "NOT A NAME": "x" } })).rejects.toThrow("400");
+});
+
+describe("a locked session", () => {
+  const locked = { tools: ["Bash", "Read"], allowedTools: ["Bash(echo:*)"], settings: { permissions: { deny: ["Agent"] }, disableAllHooks: true }, env: { OWN_TOKEN: "own-secret-value" } };
+  const valueAfter = (args: string[], flag: string): string | undefined => args[args.indexOf(flag) + 1];
+
+  test("readLockedSession takes tool lists, settings and env, and turns down anything else", () => {
+    expect(readLockedSession(undefined)).toBeUndefined();
+    expect(readLockedSession({ ...locked, stopAfterMs: 1000, model: "haiku" })).toEqual({ ...locked, stopAfterMs: 1000, model: "haiku" });
+    expect(readLockedSession({ ...locked, tools: ["Bash,Write"] })).toBeNull();
+    expect(readLockedSession({ ...locked, env: undefined })).toBeNull();
+    expect(readLockedSession({ ...locked, settings: [] })).toBeNull();
+    expect(readLockedSession({ ...locked, stopAfterMs: -1 })).toBeNull();
+  });
+
+  test(
+    "runs with only its tools, none of the machine's settings, nothing asked, its own env kept across a restart, and talos-sessions' own settings on top",
+    async () => {
+      expect(await calls.start("locked", "work", work, { locked })).toEqual({ ok: true });
+      await waitUntil(() => latest.get("locked")?.state === "idle", "the locked session to be ready");
+      const args = await (async () => {
+        await calls.send("locked", "args");
+        await waitUntil(() => entriesBySession.get("locked")?.some((entry) => entry.kind === "text" && entry.text.startsWith("ARGS=")) === true, "its args");
+        const line = entriesBySession.get("locked")!.find((entry) => entry.kind === "text" && entry.text.startsWith("ARGS=")) as { text: string };
+        return JSON.parse(line.text.slice("ARGS=".length)) as string[];
+      })();
+      expect(valueAfter(args, "--setting-sources")).toBe("");
+      expect(args).toContain("--strict-mcp-config");
+      expect(args).toContain("--restricted");
+      expect(valueAfter(args, "--tools")).toBe("Bash,Read");
+      expect(valueAfter(args, "--allowedTools")).toStartWith("Bash(echo:*),mcp__talos__");
+      expect(valueAfter(args, "--permission-mode")).toBe("dontAsk");
+      const settings = JSON.parse(valueAfter(args, "--settings")!) as Record<string, unknown>;
+      expect(settings).toMatchObject({ permissions: { deny: ["Agent"] }, disableAllHooks: false });
+      expect(JSON.stringify(args)).not.toContain("own-secret-value");
+      expect(await said("locked", "OWN_TOKEN")).toBe("own-secret-value");
+
+      entriesBySession.delete("locked");
+      expect(await calls.restart("locked", { env: { ACCOUNT_LOGIN: "other" } })).toEqual({ ok: true });
+      await waitUntil(() => latest.get("locked")?.state === "idle", "the locked session to be back");
+      expect(await said("locked", "OWN_TOKEN")).toBe("own-secret-value");
+      expect(await said("locked", "ACCOUNT_LOGIN")).toBe("other");
+      await calls.stop("locked");
+    },
+    30_000,
+  );
+
+  test(
+    "is ended once its time is up",
+    async () => {
+      expect(await calls.start("timed", "work", work, { locked: { ...locked, stopAfterMs: 1500 } })).toEqual({ ok: true });
+      await waitUntil(() => latest.has("timed"), "the timed session to start");
+      await waitUntil(() => !(latestList.at(-1) ?? []).some((session) => session.sessionId === "timed"), "the timed session to end", 10_000);
+    },
+    15_000,
+  );
+
+  test("a lock that isn't one is a malformed request", async () => {
+    await expect(calls.start("bad-lock", "work", work, { locked: { ...locked, tools: ["Bash,Write"] } })).rejects.toThrow("400");
+  });
 });

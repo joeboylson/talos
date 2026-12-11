@@ -54,7 +54,7 @@ const ContextUse = ({ sessionRow: { context, handoffSettings } }: { sessionRow: 
 type SessionItemProps = Pick<SessionsTableProps, "onOpen" | "onAskUpdate"> & { sessionRow: SessionRow; onStop: () => void; onRename: () => void };
 
 const SessionItem = ({ sessionRow, onOpen, onAskUpdate, onStop, onRename }: SessionItemProps) => {
-  const { machineId, machineName, sessionId, name, path, state, isMachineConnected, loop, status, link, isSelfStarted, account } = sessionRow;
+  const { machineId, machineName, sessionId, name, path, state, isMachineConnected, loop, status, link, isSelfStarted, account, manager } = sessionRow;
   const { shown, dismiss } = useProgressShown();
   const progress = sessionRow.progress && isProgressVisible(shown, sessionKey(machineId, sessionId), sessionRow.progress.id) ? sessionRow.progress : null;
   return (
@@ -65,7 +65,7 @@ const SessionItem = ({ sessionRow, onOpen, onAskUpdate, onStop, onRename }: Sess
       marks={
         <span className="inline-flex shrink-0 items-center gap-(--slag-space-3) text-muted-foreground">
           {loop && !loop.hasEnded && <RepeatIcon role="img" aria-label="Loop running" className="size-3.5" />}
-          <SessionMarks link={link} isSelfStarted={isSelfStarted} />
+          <SessionMarks link={link} isSelfStarted={isSelfStarted} manager={manager} />
           {account && <AccountTag account={account} />}
         </span>
       }

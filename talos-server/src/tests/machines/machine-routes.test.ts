@@ -92,6 +92,13 @@ describe("someone else's machine", () => {
     expect(changes.length).toBe(1);
   });
 
+  test("a folder name that isn't valid is turned down, not sent", async () => {
+    const { routes, changes } = setUp();
+    const response = await routes.renameFolder(testRequest({ method: "PATCH", githubId: JOE, params: { ...joesMachine, folderName: "../etc" }, body: { name: "home" } }));
+    expect(response.status).toBe(400);
+    expect(changes).toEqual([]);
+  });
+
   test("a machine removed while it was being renamed stays removed", async () => {
     const { routes, changes } = setUp({ isRemovedMidRename: true });
     const response = await routes.rename(testRequest({ method: "PATCH", githubId: JOE, params: joesMachine, body: { name: "home-mac" } }));

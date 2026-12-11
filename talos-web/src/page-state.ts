@@ -109,8 +109,11 @@ export const applyServerMessage = (state: PageState, message: Exclude<ServerToPa
     return { ...state, roundTripMsByMachineId: { ...state.roundTripMsByMachineId, [message.machineId]: message.roundTripMs } };
   }
   const key = sessionKey(message.machineId, message.sessionId);
-  const savedPrompts = message.entries.filter((entry) => entry.kind === "prompt");
   const keptEntries = state.entriesBySession[key] ?? [];
+  // Only a prompt new to the page clears a waiting copy: a reconnect sends the
+  // old ones again, and an old "yes" mustn't clear a new "yes" still waiting.
+  const keptEntryIds = new Set(keptEntries.map(({ entryId }) => entryId));
+  const savedPrompts = message.entries.filter((entry) => entry.kind === "prompt").filter(({ entryId }) => !keptEntryIds.has(entryId));
   const waitingPrompts = state.waitingPromptsBySession[key] ?? [];
   return {
     ...state,

@@ -8,7 +8,7 @@ import { readSessionList } from "../shapes";
 import { parseJsonOrNull } from "../json";
 import type { QuestionAnswer } from "../questions";
 import { ensureRunnerRunning, followRunnerEvents, isRunnerRunning, postToRunner, runnerFetch } from "./runner-client";
-import { RUNNER_ROUTES, readRefusal, sessionRoute, type Refusal, type RunnerEvent } from "./runner-protocol";
+import { RUNNER_ROUTES, readRefusal, sessionRoute, type LockedSession, type Refusal, type RunnerEvent } from "./runner-protocol";
 
 export type Result = { ok: true } | ({ ok: false } & Refusal);
 
@@ -59,8 +59,9 @@ export const connectToSessions = ({ home, runnerScript }: { home: string; runner
     // login it should run on.
     // sessionId: the caller's own key for the session (an identifier name, like
     // a UUID). name: any text to show for it (the id if none), which rename changes.
-    start: (sessionId: string, folderName: string, path: string, { env, name = sessionId }: { env?: Record<string, string>; name?: string } = {}) =>
-      post(RUNNER_ROUTES.sessions, { sessionId, name, folderName, path, ...(env && { env }) }),
+    // locked: a session that can do only what it's given (see LockedSession).
+    start: (sessionId: string, folderName: string, path: string, { env, name = sessionId, locked }: { env?: Record<string, string>; name?: string; locked?: LockedSession } = {}) =>
+      post(RUNNER_ROUTES.sessions, { sessionId, name, folderName, path, ...(env && { env }), ...(locked && { locked }) }),
     rename: (sessionId: string, name: string) => post(sessionRoute(sessionId, "rename"), { name }),
     // requestId: given back with the message if it's returned (message-returned).
     send: (sessionId: string, text: string, images: SentImage[] = [], requestId?: string) =>

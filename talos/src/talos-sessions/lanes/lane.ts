@@ -8,7 +8,7 @@
 // it returns.
 import { SESSION_LIMITS } from "../limits";
 import { cleanLine, hasCommandMarker } from "../clean";
-import { jsonByteLength } from "../shapes";
+import { isPlainObject, jsonByteLength } from "../shapes";
 import { ID_PLACEHOLDER, askedTurn, findKind, findKindByTool, mcpToolName, replyWording, type Catalog, type OutputKind, type TurnShape } from "../kinds";
 import type { TakenOutput } from "./outputs";
 
@@ -98,10 +98,6 @@ const hasForbiddenCommand = (kind: OutputKind, fields: Record<string, unknown>):
   });
 const isTooBig = (fields: Record<string, unknown>): boolean => jsonByteLength(fields) > SESSION_LIMITS.maxOutputFieldsBytes;
 
-// Only a plain object of fields can be kept and shown; anything else a
-// program's check gives back is turned down, not lost after it's allowed.
-const isPlainFields = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-
 // A turn may send what its shape allows. It's taken with a fresh id, which
 // then answers an asked-for turn (see stepTaken).
 const stepStructuredCall = (lane: Lane, kind: OutputKind, event: Extract<LaneEvent, { type: "tool-call" }>, nowMs: number, catalog: Catalog): LaneStep => {
@@ -110,7 +106,9 @@ const stepStructuredCall = (lane: Lane, kind: OutputKind, event: Extract<LaneEve
     return stay(lane, { deny: isAskedTurnRunning(lane) ? onlyThisReason(askedToolName(lane, catalog)) : notNowReason(kind) });
   }
   const fields: unknown = kind.readFields(event.toolInput);
-  if (!isPlainFields(fields) || hasForbiddenCommand(kind, fields) || isTooBig(fields)) return stay(lane, { deny: kind.badInputReason });
+  // Only a plain object of fields can be kept and shown; anything else a
+  // program's check gives back is turned down, not lost after it's allowed.
+  if (!isPlainObject(fields) || hasForbiddenCommand(kind, fields) || isTooBig(fields)) return stay(lane, { deny: kind.badInputReason });
   const sent = { id: event.outputId, toolUseId: event.toolUseId, kind: kind.kind, fields, atMs: nowMs, waits: kind.waits };
   return { ...stay(lane, { result: replyWording(kind).replace(ID_PLACEHOLDER, event.outputId) }), sent };
 };

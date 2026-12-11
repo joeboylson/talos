@@ -33,7 +33,7 @@ const SYSTEMD_UNIT_FILE = join(homedir(), ".config", "systemd", "user", SYSTEMD_
 export const INSTALL_SCRIPT_URL = "https://raw.githubusercontent.com/joeboylson/talos/main/install.sh";
 // Seconds the system waits before starting talos again after it stops.
 const RESTART_WAIT_SECONDS = 10;
-// How long an unloaded launch agent gets to go: 10 seconds in all.
+// How many times install checks that an unloaded launch agent is gone: 10 seconds in all.
 export const UNLOAD_CHECKS = 50;
 const UNLOAD_CHECK_EVERY_MS = 200;
 
@@ -42,6 +42,9 @@ const INDEX_SCRIPT = new URL("./index.ts", import.meta.url).pathname;
 export const isInstalledCopy = (): boolean => INDEX_SCRIPT.startsWith(`${INSTALLED_APP_FOLDER}/`);
 // The settings talos runs with: an installed copy's, or a checkout's .env.
 const envFileOf = (): string => (isInstalledCopy() ? INSTALLED_ENV_FILE : join(dirname(INDEX_SCRIPT), "..", "..", ".env"));
+
+// This talos, as a command line another program can run (a manager's hook).
+export const talosCommandLine = (): string[] => [process.execPath, `--env-file=${envFileOf()}`, INDEX_SCRIPT];
 
 // What the service runs, with what environment, and where its output goes.
 export type ServiceSpec = { programArguments: string[]; environment: Record<string, string>; logFile: string };

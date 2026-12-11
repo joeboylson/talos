@@ -3,6 +3,9 @@ export const ENV_KEYS = {
   machineName: "TALOS_MACHINE_NAME",
   logsMode: "TALOS_LOGS_MODE",
   pairOwner: "TALOS_PAIR_OWNER",
+  // Set by talos when it starts a manager, never by the manager (docs/GLOSSARY.md, manager).
+  managerName: "TALOS_MANAGER_NAME",
+  managerToken: "TALOS_MANAGER_TOKEN",
 } as const;
 
 // The server's data routes live under /api, so they never clash with page
@@ -17,6 +20,8 @@ export const SERVER_ROUTES = {
   pairApprove: "/api/pair/approve",
   pairCollect: "/api/pair/collect",
   machines: "/api/machines",
+  boards: "/api/boards",
+  managers: "/api/managers",
   signOut: "/api/auth/logout",
   currentUser: "/api/auth/me",
   settings: "/api/settings",
@@ -25,7 +30,7 @@ export const SERVER_ROUTES = {
 } as const;
 
 // Page addresses, one per kind of thing (see docs/GLOSSARY.md).
-export const PAGE_KINDS = ["machines", "folders", "sessions", "settings"] as const;
+export const PAGE_KINDS = ["machines", "folders", "sessions", "boards", "settings"] as const;
 export type PageKind = (typeof PAGE_KINDS)[number];
 
 // GitHub sends a turned-away new person back to the page with ?signIn=closed.

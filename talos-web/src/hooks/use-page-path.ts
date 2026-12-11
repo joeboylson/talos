@@ -8,8 +8,10 @@ const DEFAULT_PAGE_KIND: PageKind = "machines";
 // that session (talos:machines:atlas:sessions:fix-login); /folders/atlas/code/web
 // → that folder, however deep. Anything unknown shows machines.
 // folder: a folder's page (null: its address can't be one, so "No such
-// folder"). Missing on every other page.
-export type PageLocation = { pageKind: PageKind; machineName: string | null; sessionId: string | null; folder?: FolderAddress | null };
+// folder"). Missing on every other page. board: a board's page
+// (/boards/site), or one of its tasks' (/boards/site/T3).
+export type BoardAddress = { boardName: string; taskId: string | null };
+export type PageLocation = { pageKind: PageKind; machineName: string | null; sessionId: string | null; folder?: FolderAddress | null; board?: BoardAddress };
 
 const decodeParts = (pathname: string): string[] | null => {
   try {
@@ -31,6 +33,8 @@ export const readPageLocation = (pathname: string): PageLocation => {
   if (isFolderPage) return { pageKind: "folders", machineName: null, sessionId: null, folder: readFolderAddress(parts?.slice(1) ?? null) };
   const [firstPart, machineName, sessionId] = parts ?? pathname.split("/").filter(Boolean).slice(0, 1);
   const pageKind = PAGE_KINDS.find((kind) => kind === firstPart) ?? DEFAULT_PAGE_KIND;
+  // On a board's page, the parts are its name and a task's id.
+  if (pageKind === "boards" && machineName !== undefined) return boardLocation({ boardName: machineName, taskId: sessionId ?? null });
   const isSession = pageKind === "sessions" && machineName !== undefined && sessionId !== undefined;
   return { pageKind, machineName: isSession ? machineName : null, sessionId: isSession ? sessionId : null };
 };
@@ -39,8 +43,10 @@ export const SESSIONS_PAGE: PageLocation = { pageKind: "sessions", machineName: 
 
 export const folderLocation = (folder: FolderAddress): PageLocation => ({ pageKind: "folders", machineName: null, sessionId: null, folder });
 
-export const buildLocationPath = ({ pageKind, machineName, sessionId, folder }: PageLocation): string =>
-  folder ? buildPagePath([pageKind, folder.machineName, folder.folderName, ...folder.subfolderPath]) : buildPagePath(machineName && sessionId ? [pageKind, machineName, sessionId] : [pageKind]);
+export const boardLocation = (board: BoardAddress): PageLocation => ({ pageKind: "boards", machineName: null, sessionId: null, board });
+
+export const buildLocationPath = ({ pageKind, machineName, sessionId, folder, board }: PageLocation): string =>
+  board ? buildPagePath(["boards", board.boardName, ...(board.taskId === null ? [] : [board.taskId])]) : folder ? buildPagePath([pageKind, folder.machineName, folder.folderName, ...folder.subfolderPath]) : buildPagePath(machineName && sessionId ? [pageKind, machineName, sessionId] : [pageKind]);
 
 // Keeps the shown page and the address bar in step, including back and forward.
 export const usePagePath = () => {

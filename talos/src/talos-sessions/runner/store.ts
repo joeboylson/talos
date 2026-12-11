@@ -6,7 +6,7 @@ import type { HandoffStage, SentImage, SessionEntry, SessionSummary } from "../s
 import { DEFAULT_HANDOFF_SETTINGS } from "../handoff-settings";
 import { handoffInput } from "./inputs";
 import { createCoalescer } from "../coalescer";
-import { encodeRunnerEvent, type RunnerEvent } from "../client/runner-protocol";
+import { encodeRunnerEvent, type LockedSession, type RunnerEvent } from "../client/runner-protocol";
 import type { Lane } from "../lanes/lane";
 import type { OutputPlacing, Outputs } from "../lanes/outputs";
 import type { HeldAnswer } from "../lanes/held";
@@ -89,6 +89,11 @@ export type HeldSession = {
   // A restart asked for: the extra env its next Claude Code runs with, once
   // the turn is over (see restartSession). The last one asked for stands.
   restartEnv: Record<string, string> | null;
+  // Being stopped: nothing more goes in, and an asked-for restart never happens.
+  isStopping: boolean;
+  // What it's locked to, kept for its restarts; stopAtMs: when it's ended,
+  // if its lock says. Null for a normal session.
+  locked: (LockedSession & { stopAtMs?: number }) | null;
 };
 
 export const heldSessions = new Map<string, HeldSession>();
@@ -124,8 +129,9 @@ const sendToListeners = <T>(listeners: Set<ReadableStreamDefaultController<T>>, 
 
 export const broadcast = (runnerEvent: RunnerEvent) => sendToListeners(eventListeners, encodeRunnerEvent(runnerEvent));
 
-// Coalesced: rapid state and ask changes collapse into one roster broadcast per window, so the uplink
-// (runner → talos → server) can't be flooded. The run sends the latest list.
+// Rapid state and ask changes go out as one session-list update per window, so
+// they can't flood the runner → talos → server link. Each update sends the
+// latest list.
 export const broadcastSessions = createCoalescer(
   () => broadcast({ type: "sessions", sessions: listSessions() }),
   SESSION_LIMITS.sessionsBroadcastCoalesceMs,

@@ -6,6 +6,7 @@ export const VIEWS: Record<PageKind, { title: string }> = {
   machines: { title: "Machines" },
   folders: { title: "Folders" },
   sessions: { title: "Sessions" },
+  boards: { title: "Boards" },
   settings: { title: "Settings" },
 };
 

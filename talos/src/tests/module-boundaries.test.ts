@@ -130,9 +130,9 @@ const linksIn = (folder: string): string[] =>
 const TALOS_SESSIONS: ModuleLayout = {
   moduleFolder: join(SOURCE_ROOT, "talos-sessions"),
   utilsFolder: join(SOURCE_ROOT, "talos-utils"),
-  // The live checks do what a hostile session does (post to the link as its
-  // mod with a leaked secret, stall a reader), which no plain call offers; the SDK check compares
-  // the stream's lines.
+  // The live checks act like a hostile session (post to the link as its mod
+  // with a leaked secret, stall a reader), which no plain call offers. The SDK
+  // check compares the stream's lines.
   reachIns: {
     [LIVE_CHECKS]: [
       join(SOURCE_ROOT, "talos-sessions", "stream", "stream-lines.ts"),
@@ -155,12 +155,6 @@ const TALOS_MACHINE_LINK: ModuleLayout = {
   scripts: [],
 };
 
-const TALOS_ASSIGNMENTS: ModuleLayout = {
-  moduleFolder: join(SOURCE_ROOT, "talos-assignments"),
-  utilsFolder: join(SOURCE_ROOT, "talos-utils"),
-  reachIns: {},
-  scripts: [],
-};
 
 const TALOS_PAIRING: ModuleLayout = {
   moduleFolder: join(SOURCE_ROOT, "talos-pairing"),
@@ -170,6 +164,12 @@ const TALOS_PAIRING: ModuleLayout = {
 };
 
 const SERVER_SOURCE_ROOT = join(REPO_ROOT, "talos-server", "src");
+const TALOS_BOARD: ModuleLayout = {
+  moduleFolder: join(SERVER_SOURCE_ROOT, "talos-board"),
+  utilsFolder: join(SERVER_SOURCE_ROOT, "talos-utils"),
+  reachIns: {},
+  scripts: [],
+};
 const TALOS_PAIRING_HUB: ModuleLayout = {
   moduleFolder: join(SERVER_SOURCE_ROOT, "talos-pairing"),
   utilsFolder: join(SERVER_SOURCE_ROOT, "talos-utils"),
@@ -179,6 +179,13 @@ const TALOS_PAIRING_HUB: ModuleLayout = {
 
 const TALOS_ACCOUNTS: ModuleLayout = {
   moduleFolder: join(SOURCE_ROOT, "talos-accounts"),
+  utilsFolder: join(SOURCE_ROOT, "talos-utils"),
+  reachIns: {},
+  scripts: [],
+};
+
+const TALOS_WORKERS: ModuleLayout = {
+  moduleFolder: join(SOURCE_ROOT, "talos-workers"),
   utilsFolder: join(SOURCE_ROOT, "talos-utils"),
   reachIns: {},
   scripts: [],
@@ -210,10 +217,11 @@ describe("module boundaries", () => {
   test.each([
     ["talos-sessions", TALOS_SESSIONS],
     ["talos-machine-link", TALOS_MACHINE_LINK],
-    ["talos-assignments", TALOS_ASSIGNMENTS],
+    ["talos-board", TALOS_BOARD],
     ["talos-pairing (the device's half)", TALOS_PAIRING],
     ["talos-pairing (the hub's half)", TALOS_PAIRING_HUB],
     ["talos-accounts", TALOS_ACCOUNTS],
+    ["talos-workers", TALOS_WORKERS],
     ["talos-loops", TALOS_LOOPS],
     ["talos-relay", TALOS_RELAY],
     ["talos-sign-in", TALOS_SIGN_IN],

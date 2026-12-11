@@ -35,6 +35,10 @@ export { WS_CLOSE_CODES as CLOSE_CODES } from "talos-shared";
 // server pings every open socket more often than that.
 export const KEEP_ALIVE_INTERVAL_MS = 30 * 1000;
 
+// How often the server settles every board, so a wait past its deadline is
+// held within this long even when nobody touches the board.
+export const BOARD_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
 // A ping not answered by then is forgotten.
 export const PING_ANSWER_WAIT_MS = 60 * 1000;
 

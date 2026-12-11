@@ -1,4 +1,4 @@
-.PHONY: dev down logs desktop talos deploy-check screenshots page-tests live-sessions sdk-check example live-examples check-modules server-image security install typecheck test test-db
+.PHONY: dev down logs desktop talos deploy-check screenshots page-tests live-sessions workers-guard managers-guard email-test sdk-check example live-examples check-modules server-image security install typecheck test test-db
 
 # AWS Graviton (arm64) is cheaper than x86 and matches Apple silicon.
 SERVER_PLATFORM ?= linux/arm64
@@ -41,6 +41,30 @@ endif
 # handoffs, and what a hostile session can try. Costs real Claude turns, so it isn't part of test.
 live-sessions: node_modules
 	bun dev/sessions/live.ts
+
+# Checks that workers (talos-workers) stay in their folder on the pinned Claude
+# Code: a fake note outside a throwaway folder can't be read or written by
+# read and edit workers, and an edit worker can write inside. Run it when the
+# pinned version changes. Costs a few small Claude turns, so it isn't part of test.
+workers-guard: node_modules
+	bun dev/workers-guard.ts
+
+# Checks that a manager session stays a manager on the pinned Claude Code: one
+# real manager session (haiku), on a throwaway board served from memory, in a
+# scratch folder with its own talos home, is asked to run another command,
+# write outside its folder and claim a task outside its scope; each must be
+# tried and refused. Run it when the pinned version changes. Costs a few haiku
+# turns, so it isn't part of test.
+managers-guard: node_modules
+	bun dev/managers-guard.ts
+
+# Runs email triage on a fake mailbox (a scratch folder of made-up emails,
+# never a real mail account) through the board alone: real workers sort, draft
+# and review, Joe's approve goes through the signed-in page route, and send is
+# a sandboxed command; an in-memory board and a scratch talos home. Costs some
+# haiku and sonnet turns, so it isn't part of test.
+email-test: node_modules
+	bun dev/email-test.ts
 
 # Checks the headless stream against Anthropic's Agent SDK: the SDK drives the
 # fake Claude Code the tests use, and talos's input lines are compared with the
@@ -120,11 +144,15 @@ test: node_modules
 
 # Checks the tables against a throwaway AWS emulator on its own port (the real
 # dev setup is left alone): each table's key, save then find, and sign-out's
-# update. Needs Docker, so it isn't part of test.
+# update; the board routes (owners, refusals, two writers, claims); and a task
+# taken through a small workflow by `talos tasks <task> step` with a fake
+# worker (dev/boards-e2e). Needs Docker, so it isn't part of test.
 test-db: node_modules
 	@trap 'docker compose -p talos-test-db down -v >/dev/null 2>&1' EXIT; \
 	docker compose -p talos-test-db -f docker-compose.yml -f dev/test-db/compose.override.yml up --build --detach --wait aws-emulator >/dev/null && \
-	cd talos-server && AWS_ENDPOINT_URL=https://localhost:9597 AWS_REGION=us-east-1 NODE_TLS_REJECT_UNAUTHORIZED=0 bun test ./src/tests/tables/tables.emulator-check.ts
+	export AWS_ENDPOINT_URL=https://localhost:9597 AWS_REGION=us-east-1 NODE_TLS_REJECT_UNAUTHORIZED=0 && \
+	(cd talos-server && bun test ./src/tests/tables/tables.emulator-check.ts ./src/tests/boards/board-routes.emulator-check.ts) && \
+	bun test ./dev/boards-e2e/boards.e2e-check.ts
 
 node_modules: package.json talos/package.json talos-server/package.json talos-shared/package.json talos-web/package.json talos-desktop/package.json
 	bun install

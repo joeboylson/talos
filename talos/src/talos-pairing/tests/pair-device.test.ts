@@ -80,6 +80,18 @@ test("a code that runs out is forgotten and a new one shown", async () => {
   expect(expiredCount).toBe(1);
 });
 
+test("a collect that fails keeps the code, so trying again collects without a new one", async () => {
+  const hub = scriptedHub([{ status: "approved", approver: "ana" }, { status: "approved", approver: "ana" }]);
+  const failingOnce = { ...hub.calls, collect: async () => Promise.reject(new Error("hub unreachable")) };
+  const store = memoryStore();
+  const options = { ...baseOptions, store, confirmApprover: async () => true };
+  await expect(pairDevice({ ...options, calls: failingOnce })).rejects.toThrow("hub unreachable");
+  expect(store.kept).toMatchObject({ pairingId: "p1" });
+  expect(await pairDevice({ ...options, calls: hub.calls })).toEqual({ ok: true, approver: "ana", key: "key-for-p1" });
+  expect(hub.asked.filter((line) => line === "start")).toHaveLength(1);
+  expect(store.kept).toBeNull();
+});
+
 test("someone the owner doesn't know entered the code: nothing is collected and the code is gone", async () => {
   const hub = scriptedHub([{ status: "approved", approver: "eve" }]);
   const store = memoryStore();

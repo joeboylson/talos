@@ -26,7 +26,7 @@ const runningSessions = async (): Promise<SessionSummary[]> => ((await sessions.
 
 // This machine's name on the server, which a session's identifier and page
 // address carry.
-const machineNameOrFail = async (): Promise<string> => {
+export const machineNameOrFail = async (): Promise<string> => {
   const machineName = (await readCredentials(requireEnv(ENV_KEYS.serverUrl)))?.machineName;
   if (!machineName) throw cliError("this machine isn't paired yet", "talos service install");
   return machineName;

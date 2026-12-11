@@ -1,5 +1,6 @@
 import type { BunRequest } from "bun";
 import { parseJsonOrNull } from "../json";
+import { SESSION_LIMITS } from "../limits";
 import { readSessionEntries, readSessionList, type SessionEntry, type SessionSummary } from "../shapes";
 import type { UsageLimits } from "../stream/stream-lines";
 
@@ -51,8 +52,24 @@ export const readRefusal = (value: unknown): Refusal | null => {
   return knownCode && typeof reason === "string" ? { code: knownCode, reason } : null;
 };
 
-// env: extra environment for this one session's Claude Code (like a login).
-export type StartSessionRequest = { sessionId: string; name: string; folderName: string; path: string; env?: Record<string, string> };
+// A locked session's Claude Code: only `tools` offered and only
+// `allowedTools` allowed (the rest is turned down without asking), none of the
+// machine's settings, hooks or MCP servers, and its file tools kept in its
+// folder. `settings` go into its --settings (talos-sessions' own keys win);
+// `env` is its own and stays across restarts, never in its command line;
+// `stopAfterMs` ends it that long after it starts.
+export type LockedSession = {
+  tools: string[];
+  allowedTools: string[];
+  settings: Record<string, unknown>;
+  env: Record<string, string>;
+  model?: string;
+  stopAfterMs?: number;
+};
+
+// env: extra environment for this one session's Claude Code (like a login),
+// which a restart replaces. locked: see LockedSession.
+export type StartSessionRequest = { sessionId: string; name: string; folderName: string; path: string; env?: Record<string, string>; locked?: LockedSession };
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -63,6 +80,25 @@ export const readSessionEnv = (value: unknown): Record<string, string> | undefin
   const entries = Object.entries(value);
   const isEnv = entries.every(([name, text]) => ENV_NAME.test(name) && typeof text === "string" && !text.includes("\0"));
   return isEnv ? Object.fromEntries(entries) : null;
+};
+
+// A tool name or rule as Claude Code's --tools and --allowedTools take them,
+// like Bash(git log:*): no commas, which join the list.
+const TOOL_RULE = /^[A-Za-z0-9_*:()./@\- ]+$/;
+const isToolRule = (rule: unknown): rule is string => typeof rule === "string" && rule.length <= SESSION_LIMITS.maxToolRuleLength && TOOL_RULE.test(rule);
+const isToolList = (value: unknown): value is string[] => Array.isArray(value) && value.length <= SESSION_LIMITS.maxLockedTools && value.every(isToolRule);
+const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+// undefined when none was sent; null when what was sent isn't one.
+export const readLockedSession = (value: unknown): LockedSession | undefined | null => {
+  if (value === undefined) return undefined;
+  if (!isPlainObject(value)) return null;
+  const { tools, allowedTools, settings, model, stopAfterMs } = value;
+  const env = readSessionEnv(value.env);
+  const isModel = model === undefined || isToolRule(model);
+  const isStopAfter = stopAfterMs === undefined || (typeof stopAfterMs === "number" && stopAfterMs > 0 && stopAfterMs <= SESSION_LIMITS.maxTimerMs);
+  if (!isToolList(tools) || !isToolList(allowedTools) || !isPlainObject(settings) || !env || !isModel || !isStopAfter) return null;
+  return { tools, allowedTools, settings, env, ...(model !== undefined && { model }), ...(stopAfterMs !== undefined && { stopAfterMs: stopAfterMs as number }) };
 };
 
 export const RUNNER_ROUTES = {

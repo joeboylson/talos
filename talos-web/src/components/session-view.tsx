@@ -219,6 +219,7 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
           isMachineConnected={isOnline}
           link={sessionRow.link}
           isSelfStarted={sessionRow.isSelfStarted}
+          manager={sessionRow.manager}
         />
         <ActionMenu
           label="Session actions"

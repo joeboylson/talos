@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, type CSSProperties } from "react";
 import type { CurrentUserResponse, MachineSummary } from "talos-shared";
 import { removeMachine, signOut } from "@/api";
 import { AppSidebar } from "@/components/app-sidebar";
+import { BoardArea } from "@/components/board-page";
+import { BoardsList } from "@/components/boards-list";
 import { BottomNav } from "@/components/bottom-nav";
 import { FolderColumns } from "@/components/folder-columns";
 import { MachinesTable } from "@/components/machines-table";
@@ -17,7 +19,7 @@ import { findDefaultFocus, focusDefaultOnClick } from "@/default-focus";
 import type { FolderAddress } from "@/folder-lists";
 import { useLocalStatus } from "@/hooks/use-local-status";
 import { useRecentSessions } from "@/hooks/use-recent-sessions";
-import { buildLocationPath, folderLocation, usePagePath } from "@/hooks/use-page-path";
+import { boardLocation, buildLocationPath, folderLocation, usePagePath, type BoardAddress } from "@/hooks/use-page-path";
 import { useServerSocket } from "@/hooks/use-server-socket";
 import { isStillThere } from "@/page-state";
 import { findSessionRow, sessionKey, type SessionRow } from "@/session-rows";
@@ -72,7 +74,13 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
       depth === labels.length - 1 ? { label } : { label, onOpen: () => openPage(folderLocation({ ...folder, subfolderPath: subfolderPath.slice(0, depth) })) },
     );
   };
-  const crumbs: Crumb[] = openFolder
+  // Boards › site › T3
+  const openBoard = activeView === "boards" ? pageLocation.board : undefined;
+  const boardCrumbs = ({ boardName, taskId }: BoardAddress): Crumb[] =>
+    taskId === null ? [{ label: boardName }] : [{ label: boardName, onOpen: () => openPage(boardLocation({ boardName, taskId: null })) }, { label: taskId }];
+  const crumbs: Crumb[] = openBoard
+    ? [{ label: VIEWS.boards.title, onOpen: () => openView("boards") }, ...boardCrumbs(openBoard)]
+    : openFolder
     ? [{ label: VIEWS.folders.title, onOpen: () => openView("folders") }, ...folderCrumbs(openFolder)]
     : isSessionOpen
       ? [
@@ -225,6 +233,8 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
               onReturnedTaken={takeOpenReturned}
             />
           )}
+          {activeView === "boards" && !openBoard && <BoardsList onOpenPage={openPage} />}
+          {openBoard && <BoardArea address={openBoard} machines={machines} onOpenPage={openPage} onStopSession={serverSocket.stopSession} />}
           {activeView === "settings" && currentUser.isAdmin && <SettingsView />}
         </div>
         {/* A session needs the room, and its header goes back. */}

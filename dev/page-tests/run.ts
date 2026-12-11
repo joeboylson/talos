@@ -3,7 +3,8 @@
 // stops the throwaway server. Each check gets a page of its own.
 import { chromium, type Page } from "playwright-core";
 import { LIMITS, type HandoffSettings, type LoopShown } from "../../talos-shared/src";
-import { DESKTOP, MADE_UP_ACCOUNTS, PHONE, SERVER, adminSession, connectMachine, pairMachine, type MadeUpAnswer, type MadeUpCommand, type MadeUpRequest } from "../screenshots/made-up";
+import type { BoardView } from "../../talos-shared/src";
+import { DESKTOP, MADE_UP_ACCOUNTS, PHONE, SERVER, addMadeUpBoard, adminSession, connectMachine, pairMachine, type MadeUpAnswer, type MadeUpCommand, type MadeUpRequest } from "../screenshots/made-up";
 
 // 1200 by 300 pixels, wider than a phone.
 const WIDE_PNG =
@@ -146,6 +147,125 @@ const see = (page: Page, text: string) => page.getByText(text, { exact: true }).
 const focusedLabel = (page: Page) => page.evaluate("document.activeElement?.getAttribute('aria-label') ?? (document.activeElement?.matches('button') ? document.activeElement.textContent : null)");
 
 type Check = { name: string; path: string; isPhone?: boolean; run: (page: Page) => Promise<void> };
+
+// Each board check gets a made-up board of its own, and reads it back as the server keeps it.
+let boardCount = 0;
+const freshBoard = async (): Promise<string> => {
+  boardCount += 1;
+  const boardName = `board-${boardCount}`;
+  await addMadeUpBoard(boardName);
+  return boardName;
+};
+const readBoard = async (boardName: string): Promise<BoardView> =>
+  (await fetch(`${SERVER}/api/boards/${boardName}`, { headers: { Cookie: `talos_session=${adminSession}` } })).json() as Promise<BoardView>;
+const taskIn = async (boardName: string, taskId: string) => (await readBoard(boardName)).tasks.find((task) => task.id === taskId)!;
+const dialog = (page: Page) => page.getByRole("dialog");
+const BOARD_CHECKS: Check[] = [
+  ...[false, true].map((isPhone) => ({
+    name: `a board shows its steps and their tasks, and a task opens on its own page${isPhone ? " (phone)" : ""}`,
+    path: "/boards",
+    isPhone,
+    run: async (page: Page) => {
+      const boardName = await freshBoard();
+      await page.reload();
+      await row(page, boardName).click();
+      await atPath(page, `/boards/${boardName}`);
+      await page.getByRole("region", { name: "approve" }).getByRole("link", { name: "Refund for Jo's broken kettle", exact: true }).waitFor();
+      const steps = await page.locator("section[aria-label]").evaluateAll((sections) => sections.map((section) => section.getAttribute("aria-label")));
+      expectEqual(steps, ["Questions", "sort", "draft", "check", "approve", "send", "Done", "Managers"], "the sections");
+      await page.getByRole("region", { name: "send" }).getByText("Held").waitFor();
+      await row(page, "Refund for Jo's broken kettle").click();
+      await atPath(page, `/boards/${boardName}/T2`);
+      await see(page, "dropped the date");
+      if (isPhone) await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Boards" }).waitFor();
+    },
+  })),
+  {
+    name: "a go-ahead asks first, and Cancel sends nothing",
+    path: "/boards",
+    run: async (page) => {
+      const boardName = await freshBoard();
+      await page.goto(`${SERVER}/boards/${boardName}/T2`);
+      await button(page, "Go ahead").click();
+      await dialog(page).getByText("Refund for Jo's broken kettle").waitFor();
+      await dialog(page).getByRole("button", { name: "Cancel" }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      expectEqual((await taskIn(boardName, "T2")).step, "approve", "after Cancel");
+      await button(page, "Go ahead").click();
+      await dialog(page).getByRole("button", { name: "Go ahead" }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      await button(page, "Go ahead").waitFor({ state: "detached" });
+      expectEqual((await taskIn(boardName, "T2")).step, "send", "after the go-ahead");
+    },
+  },
+  {
+    name: "a release asks first, and why",
+    path: "/boards",
+    isPhone: true,
+    run: async (page) => {
+      const boardName = await freshBoard();
+      await page.goto(`${SERVER}/boards/${boardName}/T3`);
+      await button(page, "Release").click();
+      const release = dialog(page).getByRole("button", { name: "Release" });
+      expectEqual(await release.isDisabled(), true, "Release before a reason");
+      expectEqual((await taskIn(boardName, "T3")).heldBecause !== undefined, true, "held while asking");
+      await dialog(page).getByLabel("Why").fill("emptied the mailbox");
+      await release.click();
+      await dialog(page).waitFor({ state: "detached" });
+      await button(page, "Release").waitFor({ state: "detached" });
+      const task = await taskIn(boardName, "T3");
+      expectEqual([task.heldBecause, task.notes.at(-1)?.text], [undefined, "emptied the mailbox"], "after the release");
+    },
+  },
+  {
+    name: "accepting the suggestion adds it; rejecting asks why first",
+    path: "/boards",
+    run: async (page) => {
+      const accepted = await freshBoard();
+      await page.goto(`${SERVER}/boards/${accepted}`);
+      await see(page, "Never promise a date; say when we'll write again instead.");
+      await button(page, "Accept").click();
+      await button(page, "Accept").waitFor({ state: "detached" });
+      expectEqual((await readBoard(accepted)).suggestion, undefined, "after Accept");
+      const rejected = await freshBoard();
+      await page.goto(`${SERVER}/boards/${rejected}`);
+      await button(page, "Reject").click();
+      await dialog(page).getByLabel("Why").fill("dates are fine when we know them");
+      await dialog(page).getByRole("button", { name: "Reject" }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      await button(page, "Accept").waitFor({ state: "detached" });
+      expectEqual((await readBoard(rejected)).suggestion, undefined, "after Reject");
+    },
+  },
+  {
+    name: "a question is answered on the board, and leaves it",
+    path: "/boards",
+    isPhone: true,
+    run: async (page) => {
+      const boardName = await freshBoard();
+      await page.goto(`${SERVER}/boards/${boardName}`);
+      await page.getByText("Blocks shipping").waitFor();
+      await page.getByLabel("Copy Acme's account manager on the reply?").fill("Yes, copy them");
+      await button(page, "Answer q2").click();
+      await page.getByText("Copy Acme's account manager on the reply?").waitFor({ state: "detached" });
+      expectEqual((await readBoard(boardName)).questions.map((question) => question.id), ["q1"], "the open questions");
+    },
+  },
+  {
+    name: "a person's requirement is ticked after a confirm",
+    path: "/boards",
+    run: async (page) => {
+      const boardName = await freshBoard();
+      await page.goto(`${SERVER}/boards/${boardName}/T7`);
+      await button(page, "Tick R1").click();
+      await dialog(page).getByText("The prices match Globex's contract").waitFor();
+      await dialog(page).getByRole("button", { name: "Tick" }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      const task = await taskIn(boardName, "T7");
+      expectEqual([task.requirements.find((requirement) => requirement.id === "R1")?.isTicked, task.step], [true, "approve"], "after the tick");
+    },
+  },
+];
 const CHECKS: Check[] = [
   {
     name: "clicking down, then back, forward, a column above and the breadcrumbs, with the focus following",
@@ -367,7 +487,7 @@ const CHECKS: Check[] = [
       await see(page, "Offline");
       await onArea("refresh turned off");
 
-      // The dialog, closed once + is off.
+      // Escape closes the dialog after + turns off.
       machine = await connectAtlas();
       await waitUntil(() => button(page, "Start a session").isEnabled(), "+ to be on");
       await button(page, "Start a session").click();
@@ -1109,7 +1229,7 @@ const CHECKS: Check[] = [
       await page.mouse.wheel(0, -1500);
       const arrow = button(page, "Scroll to end");
       await waitUntil(async () => (await arrow.getAttribute("data-active")) === "true", "the arrow");
-      // It slides in.
+      // Wait for it to finish sliding in.
       await Bun.sleep(500);
       const box = (await arrow.boundingBox())!;
       expectEqual(box.x >= view.x && box.x + box.width <= view.x + view.width, true, `inside the conversation (${JSON.stringify({ box, view })})`);
@@ -1651,6 +1771,7 @@ const CHECKS: Check[] = [
       expectEqual(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "nothing past the edge");
     },
   })),
+  ...BOARD_CHECKS,
 ];
 
 const runCheck = async ({ name, path, isPhone = false, run }: Check): Promise<boolean> => {
@@ -1689,6 +1810,13 @@ const runCheck = async ({ name, path, isPhone = false, run }: Check): Promise<bo
     await context.close();
   }
 };
+
+// The first page load builds the page in the development server, which can
+// take longer than a check waits, so it's done once before them.
+const FIRST_LOAD_MS = 60_000;
+const warmUp = await browser.newPage();
+await warmUp.goto(`${SERVER}/machines`, { timeout: FIRST_LOAD_MS });
+await warmUp.close();
 
 // One after another: they share the machine.
 const results = await CHECKS.reduce<Promise<boolean[]>>(async (done, check) => [...(await done), await runCheck(check)], Promise.resolve([]));

@@ -54,7 +54,7 @@ export const parseCron = (text: string): Cron | null => {
   if (!minutes || !hours || !days || !months || !weekdaysWithSeven) return null;
   const weekdays = new Set([...weekdaysWithSeven].map((weekday) => weekday % 7));
   const isFixedTime = parseWholeNumber(fields[0]!) !== null && parseWholeNumber(fields[1]!) !== null;
-  return { minutes, hours, days, months, weekdays, isDayOrWeekday: fields[2] !== "*" && fields[4] !== "*", isFixedTime };
+  return { minutes, hours, days, months, weekdays, isDayOrWeekday: !fields[2]!.startsWith("*") && !fields[4]!.startsWith("*"), isFixedTime };
 };
 
 const matchesCron = (cron: Cron, date: Date): boolean => {

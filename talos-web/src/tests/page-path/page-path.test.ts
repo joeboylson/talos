@@ -43,3 +43,15 @@ test.each(["/folders/atlas", "/folders/atlas/code/%", "/folders/atlas/code/%ff",
 test("a badly encoded address elsewhere doesn't throw either", () => {
   expect(readPageLocation("/sessions/%/x").pageKind).toBe("sessions");
 });
+
+test.each([
+  ["/boards", undefined],
+  ["/boards/site", { boardName: "site", taskId: null }],
+  ["/boards/site/T3", { boardName: "site", taskId: "T3" }],
+  ["/boards/site/a%20b", { boardName: "site", taskId: "a b" }],
+] as const)("%s is the boards page, a board or a task", (pathname, board) => {
+  const location = readPageLocation(pathname);
+  expect(location.pageKind).toBe("boards");
+  expect(location.board).toEqual(board);
+  expect(buildLocationPath(location)).toBe(pathname);
+});

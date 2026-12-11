@@ -1,11 +1,13 @@
 // Starting a session, holding it, and ending it.
 import { LINK_ENV_KEYS } from "../link/link-protocol";
-import type { StartSessionRequest } from "../client/runner-protocol";
-import { buildSessionEnv, withOpenFileLimit } from "../claude/session-env";
+import type { LockedSession, StartSessionRequest } from "../client/runner-protocol";
+import { withOpenFileLimit } from "../../talos-utils";
+import { buildSessionEnv } from "../claude/session-env";
 import { buildSessionSettings } from "../claude/session-settings";
 import { NO_LANE } from "../lanes/lane";
 import { NO_OUTPUTS, NO_PLACING } from "../lanes/outputs";
-import { checkFolder, claudeCommand, handoffInput, log, onSessionEnd, paths, replyLengthInput, startLongestWaitMs } from "./inputs";
+import { catalog, checkFolder, claudeCommand, handoffInput, log, onSessionEnd, paths, replyLengthInput, startLongestWaitMs } from "./inputs";
+import { mcpToolName } from "../kinds";
 import { maxRewrites } from "../reply-length";
 import { NO_REPLY } from "./reply";
 import { noSuchSession, refuse } from "./refuse";
@@ -70,9 +72,18 @@ export const waitForStart = async (sessionId: string): Promise<void> => {
   await startingSessions.get(sessionId)?.catch(() => {});
 };
 
+// A locked session's Claude Code: none of the machine's settings or MCP
+// servers, its file tools kept in its folder (--restricted), only its tools,
+// and nothing asked: what isn't allowed is turned down (dontAsk). talos-sessions'
+// own tools stay allowed, so it can still answer what it's asked for.
+const lockedArgs = (locked: LockedSession): string[] => {
+  const allowed = [...locked.allowedTools, ...catalog().kinds.map((kind) => mcpToolName(kind.toolName))];
+  return ["--setting-sources", "", "--strict-mcp-config", "--restricted", "--tools", locked.tools.join(","), "--allowedTools", allowed.join(","), ...(locked.model ? ["--model", locked.model] : [])];
+};
+
 // Spawns Claude Code in the session's folder. conversationArgs: a new
 // conversation (--session-id) or the one a restart carries on (--resume).
-const spawnClaude = (path: string, env: Record<string, string>, conversationArgs: string[]) => {
+const spawnClaude = (path: string, env: Record<string, string>, conversationArgs: string[], locked: LockedSession | null) => {
   const replyLength = replyLengthInput();
   // The mod reads these from its env to reach the session runner; pinned in
   // --settings (below) as well as the spawn env so a project's own settings
@@ -106,20 +117,21 @@ const spawnClaude = (path: string, env: Record<string, string>, conversationArgs
     "stdio",
     ...conversationArgs,
     "--settings",
-    buildSessionSettings(sessionEnv, handoffInput() !== undefined),
+    buildSessionSettings(sessionEnv, handoffInput() !== undefined, locked?.settings),
     "--plugin-dir",
     runnerState.modSnapshotFolder,
+    ...(locked ? lockedArgs(locked) : []),
     "--permission-mode",
-    "auto",
+    locked ? "dontAsk" : "auto",
   ];
   const child = Bun.spawn(
-    [...withOpenFileLimit(SESSION_LIMITS.maxSessionOpenFiles), ...claudeArgs],
+    [...withOpenFileLimit(SESSION_LIMITS.maxSessionOpenFiles, "talos-session"), ...claudeArgs],
     {
       cwd: path,
       // The caller's env goes in the spawn env only, never --settings, which
       // anything on the machine can read in the process list. Talos's own
       // variables still win, and Claude Code's session marks are still dropped.
-      env: buildSessionEnv({ ...process.env, ...env }, { ...sessionEnv, [LINK_ENV_KEYS.token]: linkToken }),
+      env: buildSessionEnv({ ...process.env, ...env, ...locked?.env }, { ...sessionEnv, [LINK_ENV_KEYS.token]: linkToken }),
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
@@ -144,7 +156,17 @@ const followClaude = (sessionId: string, heldId: string): void => {
   broadcastSessions();
 };
 
-const startHeldSession = async ({ sessionId, name, folderName, path, env = {} }: StartSessionRequest): Promise<Response> => {
+// A locked session past its time is ended, unless it's gone (or another
+// started under its name) by then.
+const stopWhenDue = (sessionId: string, stopAtMs: number): void => {
+  const session = heldSessions.get(sessionId);
+  if (session?.locked?.stopAtMs !== stopAtMs || session.isStopping) return;
+  log.event(`runner: ${sessionId} reached its time; stopping it`);
+  updateHeldSession(sessionId, session.heldId, { isStopping: true });
+  void endSession(session).catch((error: unknown) => log.warn(`runner: couldn't stop ${sessionId}: ${error}`));
+};
+
+const startHeldSession = async ({ sessionId, name, folderName, path, env = {}, locked }: StartSessionRequest): Promise<Response> => {
   // The session runner checks the folder itself, so nothing that reaches its
   // socket can start Claude anywhere else.
   const folder = await checkFolder(folderName, path);
@@ -158,7 +180,8 @@ const startHeldSession = async ({ sessionId, name, folderName, path, env = {} }:
   const heldId = crypto.randomUUID();
   const conversationId = crypto.randomUUID();
   const replyLength = replyLengthInput();
-  const spawned = spawnClaude(path, env, ["--session-id", conversationId]);
+  const spawned = spawnClaude(path, env, ["--session-id", conversationId], locked ?? null);
+  const stopAtMs = locked?.stopAfterMs === undefined ? undefined : Date.now() + locked.stopAfterMs;
   heldSessions.set(sessionId, {
     ...spawned,
     summary: { sessionId, name, folderName, path, state: "starting", asks: {}, openOutputs: [], ...(replyLength && { replyLevel: replyLength.defaultLevel }) },
@@ -182,8 +205,11 @@ const startHeldSession = async ({ sessionId, name, folderName, path, env = {} }:
     contextAskedAtMs: 0,
     conversationId,
     restartEnv: null,
+    isStopping: false,
+    locked: locked ? { ...locked, ...(stopAtMs !== undefined && { stopAtMs }) } : null,
   });
   followClaude(sessionId, heldId);
+  if (stopAtMs !== undefined) setTimeout(() => stopWhenDue(sessionId, stopAtMs), stopAtMs - Date.now()).unref();
   log.event(`runner: started session ${sessionId} in ${path}`);
   return new Response(null, { status: 201 });
 };
@@ -213,7 +239,7 @@ export const restartClaude = (sessionId: string, session: HeldSession, env: Reco
     const current = heldSessions.get(sessionId);
     if (runnerState.isStopping || current?.heldId !== heldId) return forgetSession(sessionId, heldId);
     // The old Claude Code had no tool or permission question left: its turn was over.
-    const spawned = spawnClaude(current.summary.path, env, ["--resume", current.conversationId]);
+    const spawned = spawnClaude(current.summary.path, env, ["--resume", current.conversationId], current.locked);
     heldSessions.set(sessionId, { ...current, ...spawned, runningTools: new Map(), waitingPermissions: [], isInterrupting: false });
     followClaude(sessionId, heldId);
   })()

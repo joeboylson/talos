@@ -3,6 +3,10 @@
   "include": [
     "src",
     "../dev/sessions",
+    "../dev/workers-guard.ts",
+    "../dev/managers-guard.ts",
+    "../dev/email-test.ts",
+    "../dev/boards-e2e",
     "../dev/screenshots",
     "../dev/page-tests"
   ],

@@ -112,6 +112,10 @@ const CANT_SEND_MESSAGE = "That message can't be sent";
 // Not a page's ping, so its answer only says talos is there.
 const KEEP_ALIVE_PING_ID = "keep-alive";
 
+// The owner answered a decision in one of their sessions: the session, its
+// question, the choice's text and who they are.
+export type DecisionAnswered = (ownerPersonId: string, sessionId: string, question: string, answer: string, by: string) => Promise<void>;
+
 // Talos's half of the server's live hub: it reads what machines and pages
 // send, and tells talos-relay what to send, keep and remember.
 export const createConnections = (
@@ -119,6 +123,7 @@ export const createConnections = (
   findSignIn: SignInsTable["findSignIn"],
   log: Logger,
   relayCoalesceMs: number = SERVER_LIMITS.machineListRelayCoalesceMs,
+  onDecisionAnswered: DecisionAnswered = async () => {},
 ) => {
   // At most one unanswered ping per machine, so a flood of pings from a page
   // can't grow this map or make each ping scan a big one.
@@ -452,7 +457,16 @@ export const createConnections = (
     if (message.type === "answer-output") {
       const { sessionId, outputId, choice } = message;
       log.detail(`${displayName} answered a question in session "${sessionId}" on "${machineName}"`);
-      return send({ type: "answer-output", sessionId, outputId, choice, ...forwarded() });
+      send({ type: "answer-output", sessionId, outputId, choice, ...forwarded() });
+      // A manager's decision can carry one of its board's questions.
+      const session = report.sessions?.find((each) => each.sessionId === sessionId);
+      const decision = session?.manager === undefined ? null : session.openOutputs.find((output) => output.id === outputId && output.kind === "decision");
+      const question = decision?.fields.question;
+      const choices: unknown = decision?.fields.choices;
+      const chosen: unknown = Array.isArray(choices) ? choices[choice] : undefined;
+      if (typeof question !== "string" || typeof chosen !== "string") return;
+      void onDecisionAnswered(personId, sessionId, question, chosen, displayName).catch((error: unknown) => log.warn(`couldn't answer the board's question from session "${sessionId}": ${error}`));
+      return;
     }
 
     const text = message.text.trim();

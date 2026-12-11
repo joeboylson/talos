@@ -15,7 +15,7 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
-    "rootDir": "."
+    "rootDir": ".."
   },
   "include": [
     "."

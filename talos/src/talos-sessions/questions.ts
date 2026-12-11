@@ -2,6 +2,7 @@
 // permission question, and the answers go back in the call's input.
 import { removeControlCharacters } from "./clean";
 import { COPIED_LIMITS as LIMITS } from "./limits";
+import { isPlainObject } from "./shapes";
 
 export const QUESTIONS_TOOL = "AskUserQuestion";
 
@@ -9,7 +10,6 @@ export type AskedQuestion = { question: string; header: string; options: { label
 // choices: the options picked, by position. text: an answer in the person's own words.
 export type QuestionAnswer = { choices: number[]; text?: string };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isList = (value: unknown, maxLength: number): value is unknown[] => Array.isArray(value) && value.length > 0 && value.length <= maxLength;
 const shownText = (value: unknown): string => (typeof value === "string" ? removeControlCharacters(value).slice(0, LIMITS.maxQuestionTextLength) : "");
 
@@ -18,8 +18,8 @@ const shownText = (value: unknown): string => (typeof value === "string" ? remov
 export const readAskedQuestions = (value: unknown): AskedQuestion[] | null => {
   if (!isList(value, LIMITS.maxAskedQuestions)) return null;
   const questions = value.map((asked): AskedQuestion | null => {
-    if (!isRecord(asked) || !isList(asked.options, LIMITS.maxQuestionOptions)) return null;
-    const options = asked.options.map((option) => (isRecord(option) ? { label: shownText(option.label), description: shownText(option.description) } : { label: "", description: "" }));
+    if (!isPlainObject(asked) || !isList(asked.options, LIMITS.maxQuestionOptions)) return null;
+    const options = asked.options.map((option) => (isPlainObject(option) ? { label: shownText(option.label), description: shownText(option.description) } : { label: "", description: "" }));
     const question = shownText(asked.question);
     const canShow = question.trim() !== "" && options.every(({ label }) => label.trim() !== "");
     return canShow ? { question, header: shownText(asked.header), options, multiSelect: asked.multiSelect === true } : null;
@@ -30,7 +30,7 @@ export const readAskedQuestions = (value: unknown): AskedQuestion[] | null => {
 // Every question needs an answer: one option or the person's own words, or any
 // number of both when it takes several.
 const isAnswer = (value: unknown, { options, multiSelect }: AskedQuestion): value is QuestionAnswer => {
-  if (!isRecord(value) || !Array.isArray(value.choices)) return false;
+  if (!isPlainObject(value) || !Array.isArray(value.choices)) return false;
   const { choices, text } = value;
   const areChoices = new Set(choices).size === choices.length && choices.every((choice) => Number.isInteger(choice) && choice >= 0 && choice < options.length);
   const isText = text === undefined || (typeof text === "string" && text.trim() !== "" && text.length <= LIMITS.maxOwnAnswerLength);
@@ -42,7 +42,7 @@ const isAnswer = (value: unknown, { options, multiSelect }: AskedQuestion): valu
 // question's own text with what was picked, or null if they don't fit. The
 // labels come from the call itself, whole, never from whoever answered.
 export const withAnswers = (input: unknown, answers: unknown): Record<string, unknown> | null => {
-  if (!isRecord(input) || !Array.isArray(answers)) return null;
+  if (!isPlainObject(input) || !Array.isArray(answers)) return null;
   const questions = readAskedQuestions(input.questions);
   if (!questions || answers.length !== questions.length || !questions.every((question, index) => isAnswer(answers[index], question))) return null;
   const asked = input.questions as { question: string; options: { label: string }[] }[];

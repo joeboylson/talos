@@ -8,7 +8,7 @@ again on it, as a real process, which says which login it got.
 
 It shows:
 
-- **rules per worker**: a pin, a switch that moves, and a switch that only
+- **rules per user**: a pin, a switch that moves, and a switch that only
   notifies (`onLimit: "notify"`), side by side on the same usage
 - **every account at its limit**: `tests` stays where it is (`all-at-limit`)
 - **telling about a limit once**: `newHits` against the runner's last choice

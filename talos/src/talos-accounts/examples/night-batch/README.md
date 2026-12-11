@@ -8,7 +8,7 @@ studio; when home's limit resets, the batch moves back.
 It shows:
 
 - **moving at a percent**: the switch rules (`readRules`) and
-  `chooseAccount` with the worker's current account
+  `chooseAccount` with the user's current account
 - **moving back on reset**: a limit past its reset time counts as empty
   (`windowAt`), so home has room again
 - **the start settings**: each job would start with `startSettings`; only the

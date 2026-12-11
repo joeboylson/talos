@@ -33,8 +33,8 @@ export type SessionRow = {
   replyLevel?: number;
   // Permission questions waiting, answered here.
   permissionAsks?: PermissionAsk[];
-  // The Claude account it runs on.
   account?: string;
+  manager?: string;
 };
 
 export const sessionKey = (machineId: string, sessionId: string): string => `${machineId}:${sessionId}`;
@@ -49,7 +49,7 @@ export const buildSessionRows = (machines: MachineSummary[]): SessionRow[] =>
         const status = statusOf(session);
         const decision = openDecisionOf(session);
         const progress = progressOf(session);
-        const { sessionId, name, path, state, link, isSelfStarted, waitingMessages, permissionAsks, context, handoff, handoffSettings, loop, replyLevel, account } = session;
+        const { sessionId, name, path, state, link, isSelfStarted, waitingMessages, permissionAsks, context, handoff, handoffSettings, loop, replyLevel, account, manager } = session;
         const isPromptShowing = state === "needs-you" && session.isTurnOver === false;
         return {
           machineId,
@@ -74,6 +74,7 @@ export const buildSessionRows = (machines: MachineSummary[]): SessionRow[] =>
           ...(progress && { progress }),
           ...(replyLevel && { replyLevel }),
           ...(account && { account }),
+          ...(manager && { manager }),
         };
       }),
     )

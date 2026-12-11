@@ -13,7 +13,9 @@ const entriesBySession = new Map<string, SessionEntry[]>();
 const latest = new Map<string, SessionSummary>();
 const everListed = new Set<string>();
 const droppedFromList = new Set<string>();
+const failedRestarts: { sessionId: string; reason: string }[] = [];
 const onEvent = (event: RunnerEvent) => {
+  if (event.type === "restart-failed") failedRestarts.push({ sessionId: event.sessionId, reason: event.reason });
   if (event.type === "sessions") {
     const listed = new Set(event.sessions.map(({ sessionId }) => sessionId));
     everListed.forEach((sessionId) => !listed.has(sessionId) && droppedFromList.add(sessionId));
@@ -103,7 +105,7 @@ test(
 );
 
 test(
-  "after a /clear, a restart carries on the cleared conversation",
+  "after a /clear, a restart starts the cleared conversation under its new id, since nothing's saved in it yet",
   async () => {
     const folder = folderFor("clear-work");
     await calls.start("cleared", "clear-work", folder);
@@ -111,10 +113,52 @@ test(
     await calls.send("cleared", "/clear");
     await waitUntil(() => readFileSync(join(folder, "transcript.jsonl"), "utf8").includes("conversation_reset") && isIdle("cleared"), "the clear");
     await calls.restart("cleared", { env: {} });
-    await waitUntil(() => startsOf(folder).length === 2, "the restart");
+    await waitUntil(() => startsOf(folder).length === 2 && isIdle("cleared"), "the restart");
     const [started, restarted] = startsOf(folder);
-    expect(restarted).toStartWith("--resume ");
-    expect(restarted!.slice("--resume ".length)).not.toBe(started!.slice("--session-id ".length));
+    expect(restarted).toStartWith("--session-id ");
+    expect(restarted).not.toBe(started);
+    expect(hasEnded("cleared")).toBe(false);
+  },
+  30_000,
+);
+
+test(
+  "a session nothing was sent to restarts on another account under its own id, and is still listed",
+  async () => {
+    const folder = folderFor("unused-work");
+    await calls.start("unused", "unused-work", folder, { env: { ACCOUNT_LOGIN: "first" } });
+    await waitUntil(() => isIdle("unused"), "the session to be ready");
+    expect(await calls.restart("unused", { env: { ACCOUNT_LOGIN: "second" } })).toEqual({ ok: true });
+    await waitUntil(() => startsOf(folder).length === 2 && isIdle("unused"), "the restart");
+    const [started, restarted] = startsOf(folder);
+    expect(restarted).toBe(started);
+    expect((await calls.sessions()).some(({ sessionId }) => sessionId === "unused")).toBe(true);
+    await calls.send("unused", "env ACCOUNT_LOGIN");
+    await waitUntil(() => hasText("unused", "ACCOUNT_LOGIN=second"), "the new login");
+    expect(hasEnded("unused")).toBe(false);
+    expect(failedRestarts.some(({ sessionId }) => sessionId === "unused")).toBe(false);
+  },
+  30_000,
+);
+
+test(
+  "a restart whose new Claude Code fails to start keeps the session on its old env, and says so",
+  async () => {
+    const folder = folderFor("failing-restart-work");
+    await calls.start("kept", "failing-restart-work", folder, { env: { ACCOUNT_LOGIN: "first" } });
+    await waitUntil(() => isIdle("kept"), "the session to be ready");
+    await calls.send("kept", "env ACCOUNT_LOGIN");
+    await waitUntil(() => hasText("kept", "ACCOUNT_LOGIN=first") && isIdle("kept"), "the first login");
+
+    expect(await calls.restart("kept", { env: { ACCOUNT_LOGIN: "second", FAKE_CLAUDE_FAILS_TO_START: "1" } })).toEqual({ ok: true });
+    await waitUntil(() => startsOf(folder).length === 3 && isIdle("kept"), "the start again on the old env");
+    expect(startsOf(folder).slice(1)).toEqual([startsOf(folder)[0]!.replace("--session-id", "--resume"), startsOf(folder)[0]!.replace("--session-id", "--resume")]);
+    expect(failedRestarts).toContainEqual({ sessionId: "kept", reason: "its new Claude Code exited as it started" });
+    expect(droppedFromList.has("kept")).toBe(false);
+    expect(hasEnded("kept")).toBe(false);
+
+    await calls.send("kept", "env ACCOUNT_LOGIN");
+    await waitUntil(() => (entriesBySession.get("kept") ?? []).filter((entry) => entry.kind === "text" && entry.text === "ACCOUNT_LOGIN=first").length === 2, "the old login, again");
   },
   30_000,
 );

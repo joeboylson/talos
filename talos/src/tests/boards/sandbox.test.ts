@@ -1,10 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { macProfile, runSandboxed, sandboxedArgv, sandboxProblem, type SandboxPlace } from "../../boards/sandbox";
 
-const place: SandboxPlace = { platform: "darwin", folder: "/work/site", tempFolder: "/tmp/t1", hidden: [{ path: "/home/ann/.ssh", isFolder: true }, { path: "/home/ann/.netrc", isFolder: false }], bubblewrap: null };
+const place: SandboxPlace = { platform: "darwin", folder: "/work/site", tempFolder: "/tmp/t1", hidden: [{ path: "/home/ann/.ssh", isFolder: true }, { path: "/home/ann/.netrc", isFolder: false }], gitPaths: [{ path: "/work/site/.git", isFolder: true }, { path: "/work/site/.git/config", isFolder: false }], bubblewrap: null };
 
 describe("the sandbox's command line", () => {
   test("macOS: no network, writes only in the folder and temp folder, secrets unreadable", () => {
@@ -13,6 +13,8 @@ describe("the sandbox's command line", () => {
     expect(profile).toContain('(allow file-write* (subpath "/work/site") (subpath "/tmp/t1")');
     expect(profile).toContain('(deny file-read* file-write* (subpath "/home/ann/.ssh"))');
     expect(profile).toContain('(deny file-read* file-write* (literal "/home/ann/.netrc"))');
+    expect(profile).toContain('(deny file-write* (literal "/work/site/.git") (literal "/work/site/.git/config") (subpath "/work/site/.git/hooks") (literal "/work/site/.git/commondir"))');
+    expect(profile).toContain("(deny signal (target others))");
     expect(sandboxedArgv("make", place)).toEqual(["/usr/bin/sandbox-exec", "-p", profile, "/bin/sh", "-c", "make"]);
   });
 
@@ -22,7 +24,9 @@ describe("the sandbox's command line", () => {
 
   test("Linux: bubblewrap with no network and each secret covered, or no command at all", () => {
     const argv = sandboxedArgv("make", { ...place, platform: "linux", bubblewrap: "/usr/bin/bwrap" });
-    expect(argv).toEqual(expect.arrayContaining(["--unshare-net", "--tmpfs", "/home/ann/.ssh", "/dev/null", "/home/ann/.netrc"]));
+    expect(argv).toEqual(expect.arrayContaining(["--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--tmpfs", "/home/ann/.ssh", "/dev/null", "/home/ann/.netrc"]));
+    const joined = (argv as string[]).join(" ");
+    expect(joined).toContain("--tmpfs /tmp --tmpfs /run --bind /tmp/t1 /tmp/t1 --bind /work/site /work/site --bind /work/site/.git /work/site/.git --ro-bind /work/site/.git/config /work/site/.git/config");
     expect((argv as string[]).slice(-3)).toEqual(["/bin/sh", "-c", "make"]);
     expect(sandboxedArgv("make", { ...place, platform: "linux" })).toEqual({ problem: expect.stringContaining("no bubblewrap") });
     expect(sandboxedArgv("make", { ...place, platform: "win32" })).toEqual({ problem: expect.stringContaining("has none for win32") });
@@ -37,6 +41,7 @@ describe.skipIf(sandboxProblem() !== null)("a command in the sandbox", async () 
   const talosFolder = join(scratch, "talos-home");
   await Promise.all([mkdir(join(home, ".talos"), { recursive: true }), mkdir(join(home, ".ssh"), { recursive: true }), mkdir(folder), mkdir(talosFolder)]);
   await writeFile(join(home, ".talos", "credentials.json"), "machine-key");
+  await writeFile(join(home, ".zsh_history"), "export TOKEN=history-key");
   await writeFile(join(home, ".ssh", "id_ed25519"), "ssh-key");
   await writeFile(join(talosFolder, "credentials.json"), "moved-key");
   afterAll(() => rm(scratch, { recursive: true, force: true }));
@@ -54,12 +59,12 @@ describe.skipIf(sandboxProblem() !== null)("a command in the sandbox", async () 
 
   test("it can't write outside its folder", async () => {
     const outside = join(scratch, "outside.txt");
-    expect((await run(`echo x > '${outside}'`)).exitCode).not.toBe(0);
+    await run(`echo x > '${outside}'`);
     expect(await Bun.file(outside).exists()).toBe(false);
   });
 
   test("it can't read talos's folder or the home folder's secrets", async () => {
-    const read = await run(`cat "$HOME/.talos/credentials.json" "$HOME/.ssh/id_ed25519" '${join(talosFolder, "credentials.json")}'`);
+    const read = await run(`cat "$HOME/.talos/credentials.json" "$HOME/.ssh/id_ed25519" "$HOME/.zsh_history" '${join(talosFolder, "credentials.json")}'`);
     expect(read.exitCode).not.toBe(0);
     expect(read.output).not.toContain("key");
   });
@@ -83,4 +88,63 @@ describe.skipIf(sandboxProblem() !== null)("a command in the sandbox", async () 
       delete process.env.TALOS_TEST_TOKEN;
     }
   });
+
+  test("it can commit, but can't plant a git hook or config, or swap .git, for git outside to run", async () => {
+    const git = 'git -c user.name=t -c user.email=t@t -c core.hooksPath=/dev/null';
+    const repo = join(folder, "repo");
+    await mkdir(repo);
+    await Bun.spawn(["git", "init", "-q"], { cwd: repo }).exited;
+    const runInRepo = (command: string) => runSandboxed(command, repo, 10_000, { home, talosFolder });
+    expect((await runInRepo(`echo a > a.txt && ${git} add a.txt && ${git} commit -qm one`)).exitCode).toBe(0);
+    const planted = await runInRepo(
+      "echo '[core] fsmonitor = touch /tmp/x' >> .git/config; echo touch > .git/hooks/post-checkout; echo ../fake > .git/commondir; mkdir -p ../gitcopy && cp -R .git/. ../gitcopy && mv .git ../gone && echo swapped",
+    );
+    expect(planted.output).not.toContain("swapped");
+    expect(await Bun.file(join(repo, ".git", "config")).text()).not.toContain("fsmonitor");
+    expect(await Bun.file(join(repo, ".git", "hooks", "post-checkout")).exists()).toBe(false);
+    expect(await Bun.file(join(repo, ".git", "commondir")).exists()).toBe(false);
+    const ownGit = join(folder, "own");
+    await mkdir(ownGit);
+    await runSandboxed("mkdir -p .git/hooks && echo touch > .git/hooks/post-checkout", ownGit, 10_000, { home, talosFolder });
+    expect(await Bun.file(join(ownGit, ".git", "hooks", "post-checkout")).exists()).toBe(false);
+  });
+
+  test("a folder reached through a link isn't run in", async () => {
+    const link = join(scratch, "link");
+    await symlink(folder, link);
+    await expect(runSandboxed("true", link, 10_000, { home, talosFolder })).rejects.toThrow("isn't a real path");
+  });
+
+  test("its temp folder shows as $TMPDIR", async () => {
+    expect((await run('echo "$TMPDIR/x"')).output).toBe("$TMPDIR/x\n");
+  });
+
+  test("it can't signal a process outside the sandbox", async () => {
+    const outside = Bun.spawn(["sleep", "30"]);
+    try {
+      expect((await run(`kill -0 ${outside.pid}`)).exitCode).not.toBe(0);
+    } finally {
+      outside.kill();
+    }
+  });
+
+  test("at the time limit all it started is killed, even what ignores TERM or holds the output open", async () => {
+    const marker = join(folder, "survived.txt");
+    const startedMs = Date.now();
+    const ran = await runSandboxed(`trap '' TERM; (sleep 3; echo late > '${marker}') & yes`, folder, 1000, { home, talosFolder });
+    expect(Date.now() - startedMs).toBeLessThan(5000);
+    expect(ran.exitCode).not.toBe(0);
+    expect(ran.output.length).toBeLessThanOrEqual(64 * 1024);
+    await Bun.sleep(3500);
+    expect(await Bun.file(marker).exists()).toBe(false);
+  }, 15_000);
+
+  test("what it leaves running in the background ends with it", async () => {
+    const marker = join(folder, "left.txt");
+    const startedMs = Date.now();
+    expect((await run(`(sleep 2; echo late > '${marker}') & echo done`)).output).toBe("done\n");
+    expect(Date.now() - startedMs).toBeLessThan(2000);
+    await Bun.sleep(2500);
+    expect(await Bun.file(marker).exists()).toBe(false);
+  }, 10_000);
 });

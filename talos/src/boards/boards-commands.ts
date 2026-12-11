@@ -187,11 +187,12 @@ export const prepareStep = async (plan: StepPlan, deps: BoardsDeps): Promise<Pre
   const runsCommands = plan.how === "run" || plan.setup !== undefined || Object.keys(facts).length > 0;
   const noSandbox = runsCommands ? sandboxProblem() : null;
   if (noSandbox !== null) throw cliError(noSandbox);
+  const taskEnv = stepEnvOf(taskId, plan.refs);
   if (plan.setup !== undefined) {
-    const setUp = await runSetupOnce(plan.boardId, taskId, plan.setup, place.path, deps.runCommand);
+    const setUp = await runSetupOnce(plan.boardId, taskId, plan.setup, place.path, deps.runCommand, taskEnv);
     if (setUp !== null && setUp.exitCode !== 0) throw cliError(`${taskId}'s setup failed (exit code ${setUp.exitCode}): ${outputForBoard(setUp.output, place.path, homedir())}`);
   }
-  return { place, facts: await gatherFacts(facts, place.path, homedir(), deps.runCommand) };
+  return { place, facts: await gatherFacts(facts, place.path, homedir(), deps.runCommand, taskEnv) };
 };
 
 // Takes the step (through `calls`) and does it here: a worker's step with a

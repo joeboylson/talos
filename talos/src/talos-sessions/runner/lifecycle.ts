@@ -20,7 +20,7 @@ import { sendWhenSettled, setSessionState } from "./session-state";
 import { START_REQUEST_ID, followErrors, followStream } from "./stream";
 import { writeLine } from "./submit";
 import { writeWhole } from "./write-whole";
-import { broadcastSessions, heldSessions, runnerState, startingSessions, updateHeldSession, type HeldSession } from "./store";
+import { broadcast, broadcastSessions, heldSessions, runnerState, startingSessions, updateHeldSession, type HeldSession } from "./store";
 import { SESSION_LIMITS } from "../limits";
 
 // Written on every start and end, so it lists the groups of the sessions held now.
@@ -152,8 +152,43 @@ const followClaude = (sessionId: string, heldId: string): void => {
   // The Agent SDK's first line too: Claude Code answers it once it's ready.
   writeLine(heldSessions.get(sessionId)!, `${JSON.stringify({ type: "control_request", request_id: START_REQUEST_ID, request: { subtype: "initialize" } })}\n`);
   setTimeout(() => showStuckStart(sessionId, heldId), startLongestWaitMs()).unref();
-  void child.exited.then(() => forgetSession(sessionId, heldId)).catch((error: unknown) => log.warn(`runner: couldn't clean up ${sessionId}: ${error}`));
+  void child.exited.then(() => endOrFallBack(sessionId, heldId)).catch((error: unknown) => log.warn(`runner: couldn't clean up ${sessionId}: ${error}`));
   broadcastSessions();
+};
+
+// A restart's new Claude Code that exits before it's ready doesn't end the
+// session: it starts again on its old env. Any other exit ends it.
+const endOrFallBack = (sessionId: string, heldId: string): void => {
+  const session = heldSessions.get(sessionId);
+  const fallbackEnv = session?.heldId === heldId ? session.restartFallbackEnv : null;
+  if (!session || !fallbackEnv || runnerState.isStopping || session.isStopping) return forgetSession(sessionId, heldId);
+  fallBack(sessionId, session, fallbackEnv, "its new Claude Code exited as it started");
+};
+
+// Resumes only a conversation Claude Code has saved: a resume of one it
+// hasn't (nothing sent yet, or just cleared) makes it exit at once.
+const startClaudeAgain = (sessionId: string, session: HeldSession, heldId: string, env: Record<string, string>, restartFallbackEnv: Record<string, string> | null): void => {
+  const conversationArgs = [session.hasConversation ? "--resume" : "--session-id", session.conversationId];
+  const spawned = spawnClaude(session.summary.path, env, conversationArgs, session.locked);
+  // The old Claude Code had no tool or permission question left: its turn was over.
+  heldSessions.set(sessionId, { ...session, ...spawned, heldId, env, restartFallbackEnv, runningTools: new Map(), waitingPermissions: [], isInterrupting: false });
+  followClaude(sessionId, heldId);
+};
+
+// Only when even the old env can't start it again does the session end, as
+// nothing is left running it.
+const fallBack = (sessionId: string, session: HeldSession, env: Record<string, string>, why: string): void => {
+  log.warn(`runner: couldn't restart ${sessionId} (${why}); starting it again as it was`);
+  broadcast({ type: "restart-failed", sessionId, reason: why });
+  const heldId = crypto.randomUUID();
+  const { link: _linkShown, ...summary } = session.summary;
+  heldSessions.set(sessionId, { ...session, heldId, summary: { ...summary, state: "starting", isTurnOver: false } });
+  try {
+    startClaudeAgain(sessionId, heldSessions.get(sessionId)!, heldId, env, null);
+  } catch (error) {
+    log.warn(`runner: couldn't start ${sessionId} again: ${error}`);
+    forgetSession(sessionId, heldId);
+  }
 };
 
 // A locked session past its time is ended, unless it's gone (or another
@@ -205,6 +240,8 @@ const startHeldSession = async ({ sessionId, name, folderName, path, env = {}, l
     contextAskedAtMs: 0,
     conversationId,
     restartEnv: null,
+    env,
+    restartFallbackEnv: null,
     isStopping: false,
     locked: locked ? { ...locked, ...(stopAtMs !== undefined && { stopAtMs }) } : null,
   });
@@ -238,14 +275,12 @@ export const restartClaude = (sessionId: string, session: HeldSession, env: Reco
     await endSession(session);
     const current = heldSessions.get(sessionId);
     if (runnerState.isStopping || current?.heldId !== heldId) return forgetSession(sessionId, heldId);
-    // The old Claude Code had no tool or permission question left: its turn was over.
-    const spawned = spawnClaude(current.summary.path, env, ["--resume", current.conversationId], current.locked);
-    heldSessions.set(sessionId, { ...current, ...spawned, runningTools: new Map(), waitingPermissions: [], isInterrupting: false });
-    followClaude(sessionId, heldId);
+    startClaudeAgain(sessionId, current, heldId, env, session.env);
   })()
     .catch((error: unknown) => {
-      log.warn(`runner: couldn't restart ${sessionId}: ${error}`);
-      forgetSession(sessionId, heldId);
+      const current = heldSessions.get(sessionId);
+      if (runnerState.isStopping || current?.heldId !== heldId || current.isStopping) return forgetSession(sessionId, heldId);
+      fallBack(sessionId, current, session.env, String(error));
     })
     .then(() => new Response(null, { status: 204 }))
     .finally(() => startingSessions.delete(sessionId));

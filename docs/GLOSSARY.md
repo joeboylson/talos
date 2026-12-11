@@ -133,7 +133,9 @@ docs. Use these and no others.
 - **restart**: running a session on a new Claude Code with new env (like
   another login), carrying on the same conversation. It waits for the
   running turn (and any handoff) to end; the session keeps its id, name and
-  entries, and waiting messages go in after it.
+  entries, and waiting messages go in after it. A new Claude Code that
+  fails to start doesn't end the session: it starts again on its old env,
+  and a `restart-failed` event says so.
 - **context**: how much of what a session's Claude can hold its conversation
   fills, in tokens and as a percent.
 - **handoff**: making room in a session without compacting it. It writes a

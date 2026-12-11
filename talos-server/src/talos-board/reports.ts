@@ -99,6 +99,10 @@ const proofOf = (outputs: Output[], assignment: string): Record<string, string> 
   return Object.fromEntries([["assignment", assignment] as [string, string], ...said]);
 };
 
+// A worker's visit keeps only which assignment it was: the report is kept once,
+// in the assignment, and its proof is read back from there.
+export const reportProof = (report: FhirTask): Record<string, string> => proofOf(outputsIn(report).filter(isOutput), report.id);
+
 // A worker's report for the step its task is at, read into an outcome for
 // applyOutcome, or refused with why. `kept` is the assignment as it was given out.
 // The decision says where the task goes ("pass" is the step's first next); a failed
@@ -135,7 +139,7 @@ export const readReport = (board: Board, taskId: string, sent: unknown, kept: Fh
 
   const proof = proofOf(outputs, kept.id);
   const notes = notesOf(outputs, taskId, kept.owner.display, atIso);
-  const base = { proof, by: WORKER, atIso };
+  const base = { proof, assignment: kept.id, by: WORKER, atIso };
   if (fhir.status === "failed") return { outcome: { ...base, move: step.on_fail ?? task.step, note: `failed: ${fhir.statusReason?.text ?? ""}`, failed: true }, questions, notes, report: fhir };
 
   const spinoffs = spinoffsRead as Found[];

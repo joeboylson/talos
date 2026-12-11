@@ -46,3 +46,12 @@ test.each([
   },
   60_000,
 );
+
+test("a runner's start time is read in any locale (ps's dates are only parsed in English)", () => {
+  const read = Bun.spawnSync([process.execPath, "-e", `import { startedAtMsOf } from ${JSON.stringify(lockModule)}; console.log(Date.now() - (startedAtMsOf(process.pid) ?? Number.NaN));`], {
+    env: { ...process.env, LC_ALL: "de_DE.UTF-8", LANG: "de_DE.UTF-8" },
+  });
+  const agoMs = Number(read.stdout.toString().trim());
+  expect(agoMs).toBeGreaterThanOrEqual(-1_000);
+  expect(agoMs).toBeLessThan(60_000);
+});

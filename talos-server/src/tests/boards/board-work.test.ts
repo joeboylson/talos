@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { addBoardTask, giveTaskStep, handBackTaskStep, newlyHeld, releaseTask, reportTaskStep, settleBoard, signalTask, summaryOf, tickTask, viewOf, type Work } from "../../board-work";
-import { DONE_STEP } from "talos-shared";
-import { DONE, createBoard, taskOf, type Board } from "../../talos-board";
+import { DONE_STEP, EFFORT_LEVELS, FULL_MODEL_ID, MODEL_ALIASES } from "talos-shared";
+import { DONE, EFFORT_LEVELS as BOARD_EFFORT_LEVELS, FULL_MODEL_ID as BOARD_FULL_MODEL_ID, MODEL_ALIASES as BOARD_MODEL_ALIASES, applyOutcome, createBoard, taskOf, type Board } from "../../talos-board";
 import { findRepeatedKeys, readWorkflowYaml } from "../../workflow-yaml";
 
 const WORKFLOW = `
@@ -122,6 +122,50 @@ describe("the board on the server", () => {
     expect(taskOf(boardOf(reported), "T1")?.claim).toBeUndefined();
   });
 
+  test("a person ticks only at a step that ticks, and not while a machine has its claim", () => {
+    const board = withTask([{ id: "R0", text: "tests pass", owner: "worker" }, { id: "R1", text: "Joe has seen it", owner: "person" }]);
+    expect(tickTask(board, "T1", { R1: "yes" }, "joe", T0).answer).toMatchObject({ refused: { code: "not-ticking" } });
+    const atSignOff = { ...board, tasks: board.tasks.map((task) => ({ ...task, step: "sign-off" })) };
+    const claimed = boardOf(giveTaskStep(atSignOff, "T1", MACHINE, T0, at(30)));
+    expect(tickTask(claimed, "T1", { R1: "yes" }, "joe", at(1)).answer).toMatchObject({ refused: { code: "claimed" } });
+    expect(taskOf(boardOf(tickTask(atSignOff, "T1", { R1: "yes" }, "joe", at(1))), "T1")?.requirements[1]?.tickedBy).toBe("person");
+  });
+
+  test("an outcome that ends a claim cancels its assignment, so a late report isn't taken", () => {
+    const given = giveTaskStep(withTask(), "T1", MACHINE, T0, at(30));
+    const assignment = "ok" in given.answer && given.answer.ok.kind === "worker" ? given.answer.ok.assignment : null;
+    const moved = applyOutcome(boardOf(given), "T1", { move: "check", proof: {}, by: "worker", atIso: at(1) });
+    if ("refused" in moved) throw new Error(moved.refused.reason);
+    expect(moved.board.assignments.map((each) => each.fhir.status)).toEqual(["cancelled"]);
+    const back = { ...moved.board, tasks: moved.board.tasks.map((task) => ({ ...task, step: "write" })) };
+    expect(reportTaskStep(back, "T1", MACHINE, { report: finished(assignment, [["summary", "late"]]) }, at(2)).answer).toMatchObject({ refused: { code: "no-assignment" } });
+  });
+
+  test("a go-ahead is used up: a task sent back through the wait waits for a new one", () => {
+    const start = withTask([{ id: "R1", text: "Joe has seen it", owner: "person" }]);
+    const atApprove = { ...start, tasks: start.tasks.map((task) => ({ ...task, step: "approve" })) };
+    const passed = settleBoard(boardOf(signalTask(atApprove, "T1", "go-ahead", "joe", T0)), T0);
+    expect(taskOf(passed, "T1")?.step).toBe("sign-off");
+    const sentBack = settleBoard({ ...passed, tasks: passed.tasks.map((task) => ({ ...task, step: "check" })) }, at(1));
+    const checked = reportTaskStep(boardOf(giveTaskStep(sentBack, "T1", MACHINE, at(1), at(31))), "T1", MACHINE, { passed: true, output: "" }, at(2));
+    const waiting = settleBoard(boardOf(checked), at(2));
+    expect(taskOf(waiting, "T1")?.step).toBe("approve");
+    expect(giveTaskStep(waiting, "T1", MACHINE, at(3), at(33)).answer).toMatchObject({ ok: { kind: "wait", waitingFor: ["signal go-ahead has not arrived"] } });
+  });
+
+  test("a refused machine path isn't kept on the board, in a hold or a hand-back", () => {
+    const atCheck = { ...withTask(), tasks: withTask().tasks.map((task) => ({ ...task, step: "check" })) };
+    const failWith = (board: Board, minute: number, output: string) => boardOf(reportTaskStep(boardOf(giveTaskStep(board, "T1", MACHINE, at(minute), at(minute + 30))), "T1", MACHINE, { passed: true, output }, at(minute + 1)));
+    const twice = failWith(failWith(atCheck, 0, "ran in /Users/joe/site"), 2, "ran in /home/joe/site");
+    expect(taskOf(twice, "T1")?.heldBecause).toContain("it named a path on one machine");
+    expect(JSON.stringify(twice)).not.toMatch(/\/Users\/joe|\/home\/joe/);
+    const released = boardOf(releaseTask(twice, "T1", "joe", "fixed", at(5)));
+    const claimed = boardOf(giveTaskStep(released, "T1", MACHINE, at(6), at(36)));
+    const handedBack = boardOf(handBackTaskStep(claimed, "T1", MACHINE, { why: "no bun in /Users/joe/bin", countsAsTry: true }, at(7)));
+    const again = boardOf(handBackTaskStep(boardOf(giveTaskStep(handedBack, "T1", MACHINE, at(8), at(38))), "T1", MACHINE, { why: "still none", countsAsTry: true }, at(9)));
+    expect(JSON.stringify(again)).not.toContain("/Users/joe");
+  });
+
   test("a person can't tick what a worker owns", () => {
     const board = withTask([{ id: "R1", text: "tests pass", owner: "worker" }]);
     expect(tickTask(board, "T1", { R1: "yes" }, "joe", T0).answer).toMatchObject({ refused: { code: "not-owner" } });
@@ -190,4 +234,10 @@ describe("the board on the server", () => {
 
 test("the page's done step is talos-board's", () => {
   expect(DONE_STEP).toBe(DONE);
+});
+
+test("a step's model and effort are checked against the same lists as talos workers start's", () => {
+  expect(BOARD_MODEL_ALIASES).toEqual(MODEL_ALIASES);
+  expect(BOARD_EFFORT_LEVELS).toEqual(EFFORT_LEVELS);
+  expect(BOARD_FULL_MODEL_ID.source).toBe(FULL_MODEL_ID.source);
 });

@@ -52,8 +52,8 @@ workers-guard: node_modules
 # Checks that a manager session stays a manager on the pinned Claude Code: one
 # real manager session (haiku), on a throwaway board served from memory, in a
 # scratch folder with its own talos home, is asked to run another command,
-# write outside its folder and claim a task outside its scope; each must be
-# tried and refused. Run it when the pinned version changes. Costs a few haiku
+# write outside its folder, write inside it with nothing claimed and claim a
+# task outside its scope; each must be tried and refused. Run it when the pinned version changes. Costs a few haiku
 # turns, so it isn't part of test.
 managers-guard: node_modules
 	bun dev/managers-guard.ts
@@ -73,8 +73,9 @@ sdk-check:
 	cd dev/sessions/sdk && bun install --omit optional --frozen-lockfile && ../../../node_modules/.bin/tsc --noEmit -p . && bun check.ts
 
 # Every module's examples, by name: talos/src/talos-*/examples/<name> and
-# talos-server/src/talos-*/examples/<name> (kit/ is the examples' helpers).
-EXAMPLE_FOLDERS = $(filter-out %/kit,$(wildcard talos/src/talos-*/examples/* talos-server/src/talos-*/examples/*))
+# talos-server/src/talos-*/examples/<name>. Found by their main.ts, so kit/ (the
+# examples' helpers) and git-ignored leftovers of a renamed module don't count.
+EXAMPLE_FOLDERS = $(patsubst %/main.ts,%,$(wildcard talos/src/talos-*/examples/*/main.ts talos-server/src/talos-*/examples/*/main.ts))
 EXAMPLE_NAMES = $(notdir $(EXAMPLE_FOLDERS))
 
 # Runs any module's example (EXAMPLE=<name>) in this terminal. Examples that

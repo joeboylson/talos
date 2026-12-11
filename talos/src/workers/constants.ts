@@ -16,11 +16,8 @@ export const SLOT_COUNT = 4;
 export const PERMISSION_SETS = { read: READ_TOOLS, edit: EDIT_TOOLS } as const;
 export type PermissionSet = keyof typeof PERMISSION_SETS;
 
-// What --model takes: one of Claude Code's aliases, or a full model id.
-export const MODEL_ALIASES = ["sonnet", "opus", "haiku", "fable"] as const;
-export const FULL_MODEL_ID = /^claude-[a-z0-9-]+$/;
-// What --effort takes, as Claude Code names them.
-export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+// What --model and --effort take; a workflow step's model and effort are checked against the same.
+export { EFFORT_LEVELS, FULL_MODEL_ID, MODEL_ALIASES } from "talos-shared";
 
 export const DEFAULT_TIMEOUT_MS = 30 * 60_000;
 export const MAX_TIMEOUT_MS = 2 * 60 * 60_000;

@@ -7,7 +7,9 @@ import { openPalette } from "./attach-palette";
 import { createAttachScreen, type AttachPlace } from "./attach-screen";
 import { callBlock, entryBlock, isTurnRunning, noteBlock, pendingMessages, permissionParts, questionParts, readTyped, reportedStatus, statusParts, withoutSaved, type AttachAction, type Block, type PendingMessage, type SentMessage } from "./attach-view";
 import { cliError } from "./cli";
+import { loopNoteAfter, readHistory, readLoop } from "./loops";
 import { LOADING_STEP_MS } from "./marks";
+import type { LoopRun } from "./talos-loops";
 import type { PermissionAskShown, QuestionAnswer, RunnerEvent, SessionEntry, SessionSummary, SessionsConnection } from "./talos-sessions";
 
 type AttachedSessions = Pick<SessionsConnection, "follow" | "send" | "sendNow" | "answer" | "answerPermission" | "answerQuestions" | "interrupt">;
@@ -37,6 +39,10 @@ export const runAttach = async (
   let isMenuOpen = false;
   let hasEnded = false;
   let loadingStep = 0;
+  // The loop's history as last read: null before the first read, which only sets it.
+  let loopHistory: readonly LoopRun[] | null = null;
+  let isReadingLoop = false;
+  let shownLoopProblem = "";
   // A tool shows once it has finished; until then it's the running one.
   const shownEntries = new Set<string>();
   const runningTools = new Map<string, string>();
@@ -184,6 +190,16 @@ export const runAttach = async (
     screen.addBlocks(drawn.map(({ block }) => block), drawn.map(({ id }) => id));
     showState();
   };
+  // The runner tells the session nothing about a loop's runs, so its history
+  // is read again on each report, and a new run gets a line with the next time.
+  const noteLoopRun = async () => {
+    if (isReadingLoop) return;
+    isReadingLoop = true;
+    const [loop, history] = await Promise.all([readLoop(sessionId), readHistory(sessionId)]).finally(() => (isReadingLoop = false));
+    const said = loop && loopHistory && loopNoteAfter(loop, session?.name ?? sessionId, loopHistory, history, Date.now());
+    loopHistory = history;
+    if (said) note(said);
+  };
   const takeBack = (text: string, requestId: string | undefined) => {
     const isOurs = sent.some((message) => message.requestId === requestId);
     // Sent from here before this chat was closed and opened again.
@@ -196,6 +212,7 @@ export const runAttach = async (
     if (renderer.isDestroyed || hasEnded) return;
     if (event.type === "session-entries" && event.sessionId === sessionId) showEntries(event.entries);
     if (event.type === "notice" && event.sessionId === sessionId) note(event.message);
+    if (event.type === "restart-failed" && event.sessionId === sessionId) note(`couldn't switch accounts (${event.reason}); kept the old one`);
     if (event.type === "message-returned" && event.sessionId === sessionId) takeBack(event.text, event.requestId);
     if (event.type !== "sessions") return;
     const shownName = session?.name ?? sessionId;
@@ -204,6 +221,8 @@ export const runAttach = async (
     const status = reportedStatus(session);
     if (status && status !== shownStatus) note((shownStatus = status));
     showState();
+    // Shown once, not on every report, while a loop file stays broken.
+    void noteLoopRun().catch((error: unknown) => String(error) !== shownLoopProblem && problem((shownLoopProblem = String(error))));
   };
   const following = sessions.follow(onEvent);
   void following.ended.then(

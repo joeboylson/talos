@@ -53,3 +53,8 @@ export const loopDetails = (loop: Loop, history: readonly LoopRun[], nowMs: numb
 
 export const loopChangedLine = (loop: Loop, sessionName: string, history: readonly LoopRun[], nowMs: number): string =>
   hasLoopEnded(loop, history) ? `${sessionName}'s loop reached its limit` : `looping ${sessionName}: next run ${describeNextRun(loop, history, nowMs)}`;
+
+// Attach's line after each run, with the next one's time: null until the
+// history has a run it hadn't before.
+export const loopNoteAfter = (loop: Loop, sessionName: string, oldHistory: readonly LoopRun[], newHistory: readonly LoopRun[], nowMs: number): string | null =>
+  newHistory.length > oldHistory.length ? loopChangedLine(loop, sessionName, newHistory, nowMs) : null;

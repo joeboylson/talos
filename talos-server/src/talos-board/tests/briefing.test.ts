@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { BRIEFING_BUDGET_CHARS, KEEP_WHOLE, briefingFor } from "../briefing";
 import type { Briefing } from "../briefing";
-import { REPORT_FORMAT } from "../fhir";
+import { REPORT_FORMAT, type FhirTask } from "../fhir";
 import { DONE } from "../shapes";
 import type { Board, Change, Note, Requirement, Task, Visit, Workflow } from "../shapes";
 import { addTask, createBoard } from "../tasks";
@@ -79,6 +79,12 @@ describe("briefingFor: what it holds", () => {
     expect(shown).toContain(`- build -> review at ${NOW}: built it\n  file 1: src/a.ts`);
     expect(shown).toContain(`- review -> build (sent back) at ${NOW}: tests fail\n  spinoffs made: fix x\n  follow-ups noted: tidy y`);
     expect(shown.indexOf("built it")).toBeLessThan(shown.indexOf("tests fail"));
+  });
+
+  test("a worker's visit names its assignment, and its report's outputs are read from there", () => {
+    const fhir = { resourceType: "Task", id: "a1", status: "completed", intent: "order", output: [{ type: { text: "summary" }, valueString: "built it" }, { type: { text: "check" }, valueString: "pass: tests" }] } as unknown as FhirTask;
+    const board = { ...taskAt("review", {}, { history: [visit("build", "review", { note: "built it", proof: { assignment: "a1" } })] }), assignments: [{ task: "T", step: "build", fhir, isAccepted: true }] };
+    expect(briefing(board)).toContain(`- build -> review at ${NOW}: built it\n  assignment: a1\n  summary 1: built it\n  check 2: pass: tests`);
   });
 
   test("the task's own notes, and no one else's", () => {

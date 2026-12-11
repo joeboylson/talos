@@ -5,6 +5,8 @@ import { run } from "../main";
 const said: string[] = [];
 const board = run((line) => void said.push(line));
 const task = (id: string) => taskOf(board, id)!;
+// Signals are used up once a task moves on, so the notes are what show each arrived.
+const signalled = (name: string): string[] => board.notes.filter((note) => note.text === `signal "${name}" arrived`).map((note) => note.task).sort();
 const visited = (id: string) => task(id).history.map((visit) => visit.step);
 
 describe("hiring", () => {
@@ -58,7 +60,8 @@ describe("hiring", () => {
   });
 
   test("each offer waited for the candidate's answer, and moved on only when it came", () => {
-    expect(board.signals).toEqual({ C1: ["offer-answered"], C2: ["offer-answered"] });
+    expect(signalled("offer-answered")).toEqual(["C1", "C2"]);
+    expect(board.signals).toEqual({ C1: [], C2: [] });
     expect(said.some((line) => line.includes("C1: answer -> done"))).toBe(true);
     expect(said.some((line) => line.includes("C2: answer -> done"))).toBe(true);
   });

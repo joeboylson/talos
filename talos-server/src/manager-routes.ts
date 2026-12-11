@@ -8,8 +8,8 @@ import type { BunRequest } from "bun";
 import { FORWARDED_QUESTION_ID, LIMITS, MANAGER_TOKEN_HEADER, forwardedQuestion, isIdentifierName, type Logger, type ManagerStarted, type ManagerTune, type ManagerView, type StepGiven, type StepReported } from "talos-shared";
 import { answerQuestion, shippingHolds } from "./board-questions";
 import { readHandBack, readStepAsked, readStepReport, readSuggestionSent, readTextField, type Read } from "./board-requests";
-import { answerResponse, giveUnlessHeld, readKept, refusalResponse, reportKeepingQuestions, type BoardStore, type Caller, type Kept, type KeptWork } from "./board-store";
-import { CLAIM_MS, giveTaskStep, handBackTaskStep, reportTaskStep, settleBoard } from "./board-work";
+import { answerResponse, giveUnlessHeld, logAskedQuestions, readKept, refusalResponse, reportKeepingQuestions, type BoardStore, type Caller, type Kept, type KeptWork } from "./board-store";
+import { CLAIM_MS, giveTaskStep, handBackTaskStep, reportTaskStep, settleBoard, type Answer } from "./board-work";
 import type { BoardRecord } from "./boards-table";
 import { NO_STORE } from "./constants";
 import { managerClaimer, managerNext, managerRefusal, newManager, readManagerSettings, settingsOf, unknownSteps, viewOfManager, withManager, type ManagerAction, type ManagerRecord } from "./managers";
@@ -92,14 +92,19 @@ export const createManagerRoutes = (store: BoardStore, log: Logger, nowMs: () =>
     return answerResponse(started);
   };
 
+  // A machine telling of one session that ended names it: a newer run (another
+  // session) keeps going. A person's stop stops whichever runs.
   const stop = async (request: BunRequest, clientAddress: string): Promise<Response> => {
     const found = await findNamed(request, clientAddress);
     if (found instanceof Response) return found;
-    const stopped = await changeManager(found.record, found.manager.name, ({ tokenHash: _tokenHash, sessionId: _sessionId, ...manager }, kept): KeptWork<{ name: string }> => ({
-      kept: { ...kept, managers: withManager(kept.managers, manager) },
-      answer: { ok: { name: manager.name } },
-    }));
-    if ("ok" in stopped) log.event(`${found.caller.by} stopped manager ${found.manager.name}`);
+    const ended = readTextField(await readJsonBody(request), "sessionId");
+    const isThisRun = (sessionId: string | undefined): boolean => !isRead(ended) || ended.value === sessionId;
+    const name = found.manager.name;
+    if (!isThisRun(found.manager.sessionId)) return answerResponse({ ok: { name } });
+    const stopped = await changeManager(found.record, name, ({ tokenHash: _tokenHash, sessionId, ...manager }, kept): KeptWork<{ name: string }> =>
+      isThisRun(sessionId) ? { kept: { ...kept, managers: withManager(kept.managers, manager) }, answer: { ok: { name } } } : { answer: { ok: { name } } },
+    );
+    if ("ok" in stopped) log.event(`${found.caller.by} stopped manager ${name}`);
     return answerResponse(stopped);
   };
 
@@ -142,9 +147,9 @@ export const createManagerRoutes = (store: BoardStore, log: Logger, nowMs: () =>
   // A manager's action on a task: checked against its scope, its way of
   // working and its limits on the newest board, then done as the board's
   // own route does it, with the claim in the manager's name. Every refusal
-  // is logged and counted.
+  // is logged; those for its scope, way and limits are counted too.
   const managerAction =
-    <In, Out>(action: ManagerAction, readInput: (body: unknown) => Read<In>, work: (kept: Kept, taskId: string, name: string, input: In, atIso: string, boardName: string) => KeptWork<Out>) =>
+    <In, Out>(action: ManagerAction, readInput: (body: unknown) => Read<In>, work: (kept: Kept, taskId: string, name: string, input: In, atIso: string, boardName: string) => KeptWork<Out>, afterSaved?: (answer: Answer<Out>, taskId: string, boardName: string) => void) =>
     async (request: BunRequest, clientAddress: string): Promise<Response> => {
       const found = await findManagerCall(request, clientAddress);
       if (found instanceof Response) return found;
@@ -157,11 +162,12 @@ export const createManagerRoutes = (store: BoardStore, log: Logger, nowMs: () =>
         if (manager.tokenHash !== tokenHash) return { answer: { refused: { code: "not-running", reason: `manager ${name} was stopped` } } };
         const refused = managerRefusal(kept.board, manager, taskId, action, Date.parse(atIso));
         if (refused !== undefined) return { kept: countRefusal(kept, manager), answer: { refused } };
-        const worked = work(kept, taskId, name, input.value, atIso, boardName);
-        const after = worked.kept ?? kept;
-        return "refused" in worked.answer ? { kept: countRefusal(after, manager), answer: worked.answer } : worked;
+        // The board's own refusals (claimed already, held) are races any
+        // worker meets, not the manager stepping out of line.
+        return work(kept, taskId, name, input.value, atIso, boardName);
       });
       if ("refused" in answer) logRefusal(name, boardName, `${action} ${taskId}`, answer.refused);
+      afterSaved?.(answer, taskId, boardName);
       return answerResponse(answer);
     };
 
@@ -180,8 +186,11 @@ export const createManagerRoutes = (store: BoardStore, log: Logger, nowMs: () =>
   const step = managerAction("step", readStepAsked, (kept, taskId, name, asked, atIso) => takeStep(kept, taskId, name, asked.facts, atIso));
   const claim = managerAction("claim", readStepAsked, (kept, taskId, name, asked, atIso) => takeStep(kept, taskId, name, asked.facts, atIso));
 
-  const report = managerAction("report", readStepReport, (kept, taskId, name, sent, atIso, boardName): KeptWork<StepReported> =>
-    reportKeepingQuestions(kept, taskId, managerClaimer(name), atIso, log, boardName, (board) => reportTaskStep(board, taskId, managerClaimer(name), sent, atIso)),
+  const report = managerAction(
+    "report",
+    readStepReport,
+    (kept, taskId, name, sent, atIso): KeptWork<StepReported> => reportKeepingQuestions(kept, taskId, managerClaimer(name), atIso, (board) => reportTaskStep(board, taskId, managerClaimer(name), sent, atIso)),
+    (answer, taskId, boardName) => logAskedQuestions(log, answer, taskId, boardName),
   );
 
   const handBack = managerAction("hand-back", readHandBack, (kept, taskId, name, sent, atIso): KeptWork<{ id: string; step: string }> => {

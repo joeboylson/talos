@@ -95,10 +95,16 @@ describe("suggestions", () => {
     expect((await call(routes.managers.tune, fixer, { manager: "fixer" })).body).toMatchObject({ pending: { step: "build" } });
 
     // No machine key and no manager accepts it.
-    expect((await call(routes.acceptSuggestion, "machine", { board: "site" })).status).toBe(403);
-    expect((await call(routes.acceptSuggestion, fixer, { board: "site" })).status).toBe(403);
-    expect((await call(routes.rejectSuggestion, fixer, { board: "site" }, { why: "no" })).status).toBe(403);
-    expect(await call(routes.acceptSuggestion, "joe", { board: "site" })).toMatchObject({ status: 200, body: { step: "build", change: SUGGESTION.change } });
+    const shownSuggestion = (await show()).suggestion!;
+    const shown = { atIso: shownSuggestion.atIso, change: shownSuggestion.change };
+    expect((await call(routes.acceptSuggestion, "machine", { board: "site" }, shown)).status).toBe(403);
+    expect((await call(routes.acceptSuggestion, fixer, { board: "site" }, shown)).status).toBe(403);
+    expect((await call(routes.rejectSuggestion, fixer, { board: "site" }, { ...shown, why: "no" })).status).toBe(403);
+    // Joe accepts only the suggestion the page showed him.
+    expect(await call(routes.acceptSuggestion, "joe", { board: "site" })).toMatchObject({ status: 400, body: { code: "invalid" } });
+    expect(await call(routes.acceptSuggestion, "joe", { board: "site" }, { ...shown, change: "Something he never saw." })).toEqual({ status: 409, body: { code: "suggestion-changed", reason: "the suggestion changed; look again" } });
+    expect(await call(routes.rejectSuggestion, "joe", { board: "site" }, { ...shown, atIso: new Date(0).toISOString(), why: "no" })).toMatchObject({ status: 409, body: { code: "suggestion-changed" } });
+    expect(await call(routes.acceptSuggestion, "joe", { board: "site" }, shown)).toMatchObject({ status: 200, body: { step: "build", change: SUGGESTION.change } });
     const view = await show();
     expect(view.suggestion).toBeUndefined();
     // The next claim of build is briefed with the new line.
@@ -107,9 +113,10 @@ describe("suggestions", () => {
   });
 
   test("a rejected change is remembered, and the same change can't come back reworded a little", async () => {
-    const { routes, call, fixer } = await setUp();
+    const { routes, call, fixer, show } = await setUp();
     await call(routes.managers.suggest, fixer, { manager: "fixer" }, SUGGESTION);
-    expect((await call(routes.rejectSuggestion, "joe", { board: "site" }, { why: "too narrow" })).status).toBe(200);
+    const { atIso, change } = (await show()).suggestion!;
+    expect((await call(routes.rejectSuggestion, "joe", { board: "site" }, { atIso, change, why: "too narrow" })).status).toBe(200);
     expect(await call(routes.managers.suggest, fixer, { manager: "fixer" }, { ...SUGGESTION, change: "Check the page title before you report it." })).toMatchObject({ body: { code: "rejected-before", reason: expect.stringContaining("too narrow") } });
     expect((await call(routes.managers.tune, fixer, { manager: "fixer" })).body).toMatchObject({ pending: null });
   });

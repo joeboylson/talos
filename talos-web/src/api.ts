@@ -1,6 +1,7 @@
 import {
   SERVER_ROUTES,
   type BoardRefusal,
+  type BoardSuggestion,
   type BoardSummary,
   type BoardView,
   type CurrentUserResponse,
@@ -111,6 +112,10 @@ export const tickRequirement = (boardName: string, taskId: string, requirementId
   sendBoardChange(`${taskPath(boardName, taskId)}/tick`, { ticks: { [requirementId]: TICKED_ON_PAGE } });
 export const answerBoardQuestion = (boardName: string, questionId: string, answer: string) =>
   sendBoardChange(`${boardPath(boardName)}/questions/${encodeURIComponent(questionId)}/answer`, { answer });
-export const acceptSuggestion = (boardName: string) => sendBoardChange(`${boardPath(boardName)}/suggestion/accept`);
-export const rejectSuggestion = (boardName: string, why: string) => sendBoardChange(`${boardPath(boardName)}/suggestion/reject`, { why });
+// The suggestion as it was shown: the server refuses when the waiting one is
+// another, so nobody decides on one they never saw.
+type ShownSuggestion = Pick<BoardSuggestion, "atIso" | "change">;
+export const acceptSuggestion = (boardName: string, { atIso, change }: ShownSuggestion) => sendBoardChange(`${boardPath(boardName)}/suggestion/accept`, { atIso, change });
+export const rejectSuggestion = (boardName: string, { atIso, change }: ShownSuggestion, why: string) =>
+  sendBoardChange(`${boardPath(boardName)}/suggestion/reject`, { atIso, change, why });
 export const stopManager = (name: string) => sendBoardChange(`${SERVER_ROUTES.managers}/${encodeURIComponent(name)}/stop`);

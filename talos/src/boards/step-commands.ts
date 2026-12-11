@@ -43,10 +43,13 @@ const keep = async (path: string, text: string): Promise<void> => {
 };
 
 // The task's setup, unless it passed here before. Null: nothing ran.
-export const runSetupOnce = async (boardId: string, taskId: string, setup: string, folder: string, runCommand: RunCommand): Promise<CommandRun | null> => {
+// `env`: the task's (stepEnvOf), so one setup can prepare each task its own way.
+// shortcut: setup runs in the task's folder, so a setup that makes a worktree
+// per task has to put it there; give setup a place of its own if that bites.
+export const runSetupOnce = async (boardId: string, taskId: string, setup: string, folder: string, runCommand: RunCommand, env: Record<string, string>): Promise<CommandRun | null> => {
   const marker = fileFor("setup", boardId, taskId, setup, folder);
   if ((await readIfThere(marker)) !== null) return null;
-  const ran = await runCommand(setup, folder, SETUP_TIMEOUT_MS);
+  const ran = await runCommand(setup, folder, SETUP_TIMEOUT_MS, { env });
   if (ran.exitCode === 0) await keep(marker, new Date().toISOString());
   return ran;
 };
@@ -62,16 +65,17 @@ export const gitHead = async (folder: string): Promise<string | null> => {
 };
 
 // Each fact's output, one after another. In a git repo a fact is kept by
-// commit, so it runs again only once the commit changes.
+// commit and task (`env` is the task's, from stepEnvOf), so it runs again only
+// once the commit changes, and one task's fact never stands in for another's.
 // shortcut: changes not yet committed don't change the commit, so a kept fact
 // can be out of date while a step edits; add the diff's hash to the key if that bites.
-export const gatherFacts = async (facts: Record<string, string>, folder: string, home: string, runCommand: RunCommand): Promise<Record<string, string>> => {
+export const gatherFacts = async (facts: Record<string, string>, folder: string, home: string, runCommand: RunCommand, env: Record<string, string>): Promise<Record<string, string>> => {
   const head = await gitHead(folder);
   const factFor = async (command: string): Promise<string> => {
-    const cacheFile = head === null ? null : fileFor("fact", command, folder, head);
+    const cacheFile = head === null ? null : fileFor("fact", command, folder, head, JSON.stringify(env));
     const cached = cacheFile === null ? null : await readIfThere(cacheFile);
     if (cached !== null) return cached;
-    const fact = factOf(await runCommand(command, folder, FACT_TIMEOUT_MS), folder, home);
+    const fact = factOf(await runCommand(command, folder, FACT_TIMEOUT_MS, { env }), folder, home);
     if (cacheFile !== null) await keep(cacheFile, fact);
     return fact;
   };

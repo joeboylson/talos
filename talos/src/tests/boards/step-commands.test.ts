@@ -7,15 +7,18 @@ import { factOf, gatherFacts, gitHead, runSetupOnce, stepEnvOf, type RunCommand 
 const scratch = await realpath(await mkdtemp(join(tmpdir(), "talos-step-commands-test-")));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 const HOME = "/Users/ann";
+const ENV = { TALOS_TASK: "T1" };
 
-// A fake runner that counts what it ran and answers from a list.
+// A fake runner that counts what it ran, and for which task, and answers from a list.
 const counting = (answers: Record<string, { exitCode: number; output: string }>) => {
   const ran: string[] = [];
-  const run: RunCommand = async (command) => {
+  const tasks: (string | undefined)[] = [];
+  const run: RunCommand = async (command, _folder, _timeoutMs, options) => {
     ran.push(command);
+    tasks.push(options?.env?.TALOS_TASK);
     return answers[command] ?? { exitCode: 0, output: "" };
   };
-  return { ran, run };
+  return { ran, tasks, run };
 };
 
 const git = async (folder: string, ...args: string[]) => {
@@ -35,13 +38,14 @@ describe("setup", () => {
   test("runs once per task on this machine, and again only if it failed", async () => {
     const folder = join(scratch, "setup");
     await mkdir(folder);
-    const { ran, run } = counting({ "make broken": { exitCode: 2, output: "no" } });
-    expect(await runSetupOnce("b1", "T1", "make worktree", folder, run)).toEqual({ exitCode: 0, output: "" });
-    expect(await runSetupOnce("b1", "T1", "make worktree", folder, run)).toBeNull();
-    expect(await runSetupOnce("b1", "T2", "make worktree", folder, run)).not.toBeNull();
-    expect((await runSetupOnce("b1", "T3", "make broken", folder, run))?.exitCode).toBe(2);
-    expect((await runSetupOnce("b1", "T3", "make broken", folder, run))?.exitCode).toBe(2);
+    const { ran, tasks, run } = counting({ "make broken": { exitCode: 2, output: "no" } });
+    expect(await runSetupOnce("b1", "T1", "make worktree", folder, run, { TALOS_TASK: "T1" })).toEqual({ exitCode: 0, output: "" });
+    expect(await runSetupOnce("b1", "T1", "make worktree", folder, run, { TALOS_TASK: "T1" })).toBeNull();
+    expect(await runSetupOnce("b1", "T2", "make worktree", folder, run, { TALOS_TASK: "T2" })).not.toBeNull();
+    expect((await runSetupOnce("b1", "T3", "make broken", folder, run, { TALOS_TASK: "T3" }))?.exitCode).toBe(2);
+    expect((await runSetupOnce("b1", "T3", "make broken", folder, run, { TALOS_TASK: "T3" }))?.exitCode).toBe(2);
     expect(ran).toEqual(["make worktree", "make worktree", "make broken", "make broken"]);
+    expect(tasks).toEqual(["T1", "T2", "T3", "T3"]);
   });
 });
 
@@ -51,8 +55,8 @@ describe("facts", () => {
     await mkdir(folder);
     expect(await gitHead(folder)).toBeNull();
     const { ran, run } = counting({ "bun test": { exitCode: 0, output: `3 pass in ${folder}` } });
-    expect(await gatherFacts({ tests: "bun test", files: "ls" }, folder, HOME, run)).toEqual({ tests: "3 pass in .", files: "" });
-    await gatherFacts({ tests: "bun test" }, folder, HOME, run);
+    expect(await gatherFacts({ tests: "bun test", files: "ls" }, folder, HOME, run, ENV)).toEqual({ tests: "3 pass in .", files: "" });
+    await gatherFacts({ tests: "bun test" }, folder, HOME, run, ENV);
     expect(ran).toEqual(["bun test", "ls", "bun test"]);
   });
 
@@ -63,12 +67,25 @@ describe("facts", () => {
     await git(folder, "commit", "-q", "--allow-empty", "-m", "one");
     expect(await gitHead(folder)).toMatch(/^[0-9a-f]{40}$/);
     const { ran, run } = counting({ "bun test": { exitCode: 0, output: "3 pass" } });
-    expect(await gatherFacts({ tests: "bun test" }, folder, HOME, run)).toEqual({ tests: "3 pass" });
-    expect(await gatherFacts({ tests: "bun test" }, folder, HOME, run)).toEqual({ tests: "3 pass" });
+    expect(await gatherFacts({ tests: "bun test" }, folder, HOME, run, ENV)).toEqual({ tests: "3 pass" });
+    expect(await gatherFacts({ tests: "bun test" }, folder, HOME, run, ENV)).toEqual({ tests: "3 pass" });
     expect(ran).toEqual(["bun test"]);
     await git(folder, "commit", "-q", "--allow-empty", "-m", "two");
-    await gatherFacts({ tests: "bun test" }, folder, HOME, run);
+    await gatherFacts({ tests: "bun test" }, folder, HOME, run, ENV);
     expect(ran).toEqual(["bun test", "bun test"]);
+  });
+
+  test("each task's fact is its own, run with that task's environment", async () => {
+    const folder = join(scratch, "repo-tasks");
+    await mkdir(folder);
+    await git(folder, "init", "-q");
+    await git(folder, "commit", "-q", "--allow-empty", "-m", "one");
+    const { ran, tasks, run } = counting({});
+    await gatherFacts({ tests: "bun test" }, folder, HOME, run, { TALOS_TASK: "T1" });
+    await gatherFacts({ tests: "bun test" }, folder, HOME, run, { TALOS_TASK: "T2" });
+    await gatherFacts({ tests: "bun test" }, folder, HOME, run, { TALOS_TASK: "T1" });
+    expect(ran).toEqual(["bun test", "bun test"]);
+    expect(tasks).toEqual(["T1", "T2"]);
   });
 });
 

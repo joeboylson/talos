@@ -162,7 +162,12 @@ describe("applyReport: a report that is refused", () => {
   test("a machine path is refused and counted", () => {
     const result = send(given(atStep("review")), review(["note", "see /Users/someone/app/a.ts"]));
     expect(refusedBy(result)).toBe("machine-path");
+    expect("refused" in result && result.refused.reason).toContain("/Users/someone");
     expect(task(result.board).tries).toEqual({ review: 1 });
+    // The answer names the path for the worker to fix; the board doesn't keep it.
+    const twice = send(given(result.board, "a2"), review(["note", "see /Users/someone/app/b.ts"]));
+    expect(task(twice.board).heldBecause).toContain("it named a path on one machine");
+    expect(JSON.stringify(twice.board)).not.toContain("/Users/someone");
   });
 
   test("the refusal says why", () => {
@@ -214,6 +219,14 @@ describe("applyReport: one hold system", () => {
     const again = send(given(back, "a3"), unreadable);
     expect(task(again.board).tries).toEqual({ review: 1 });
     expect(task(again.board).heldBecause).toBeUndefined();
+  });
+});
+
+describe("applyReport: kept once", () => {
+  test("the report is kept in its assignment, and the visit names only the assignment", () => {
+    const board = taken(send(given(atStep("review")), review())).board;
+    expect(task(board).history.at(-1)!.proof).toEqual({ assignment: "a1" });
+    expect(board.assignments[0]!.fhir.output).toEqual(outputs(["summary", "reviewed"], ["check", "pass: tests"], ["decision", "pass"]));
   });
 });
 

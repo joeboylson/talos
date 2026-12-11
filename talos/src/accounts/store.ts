@@ -78,8 +78,11 @@ export const loadSessionAccounts = async (): Promise<Record<string, string>> => 
 
 const saveSessionAccounts = (byId: Record<string, string>): Promise<void> => writePrivately(SESSION_ACCOUNTS_FILE, JSON.stringify(byId, null, 2));
 
-export const setSessionAccount = async (sessionId: string, account: string): Promise<void> =>
-  saveSessionAccounts({ ...(await loadSessionAccounts()), [sessionId]: account });
+// null: back on the machine's own login.
+export const setSessionAccount = async (sessionId: string, account: string | null): Promise<void> => {
+  const { [sessionId]: _previous, ...others } = await loadSessionAccounts();
+  return saveSessionAccounts(account === null ? others : { ...others, [sessionId]: account });
+};
 
 // Drops the sessions that have ended; saved only when one has.
 export const keepSessionAccounts = async (liveSessionIds: readonly string[]): Promise<Record<string, string>> => {

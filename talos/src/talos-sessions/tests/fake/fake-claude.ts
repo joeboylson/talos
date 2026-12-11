@@ -35,13 +35,16 @@
 // ("<text> behind <n>"). Every stream line is also saved in transcript.jsonl,
 // and every input line in input.jsonl.
 // It notes how it was started in starts.log: "--session-id <id>" for a new
-// conversation, "--resume <id>" for one carried on (it remembers nothing of it).
+// conversation, "--resume <id>" for one carried on (it remembers nothing of it
+// but its id). As Claude Code does, it saves a conversation once a message
+// goes in (in saved.log), and exits at once on a resume of one it hasn't. With
+// FAKE_CLAUDE_FAILS_TO_START set, it exits at once too.
 // It saves its process id in claude.pid. In a folder named stubborn… it ignores
 // being told to stop; in one named spawner… it starts a process that ignores
 // the terminal closing, and saves that one's id in child.pid. In one named
 // late… it says it's ready after 1.5 s; in one named mute…, never. In one named
 // prompting… it starts a turn on its own with a permission question at once.
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { callTalosTool, contextForPrompt, linkLikeTheMod, mayCallTool, stopWith } from "./fake-mod";
 
@@ -203,6 +206,11 @@ const runReplies = async (text: string): Promise<boolean> => {
   return false;
 };
 
+const savedFile = join(process.cwd(), "saved.log");
+const savedConversations = (): string[] => (existsSync(savedFile) ? readFileSync(savedFile, "utf8").split("\n").filter(Boolean) : []);
+const conversationArg = process.argv.findIndex((arg) => arg === "--session-id" || arg === "--resume");
+let conversationId = process.argv[conversationArg + 1] ?? "";
+
 let isTurnRunning = false;
 let turns = Promise.resolve();
 let messagesNotStarted = 0;
@@ -214,13 +222,15 @@ const runTurn = async (text: string, content: unknown) => {
   if (text === "/clear") {
     if (!isFolder("unclearing")) {
       tokens = FRESH_TOKENS;
-      emit({ type: "conversation_reset", new_conversation_id: crypto.randomUUID(), trigger: "clear" });
+      conversationId = crypto.randomUUID();
+      emit({ type: "conversation_reset", new_conversation_id: conversationId, trigger: "clear" });
     }
     endTurn();
     isTurnRunning = false;
     return;
   }
   emit({ type: "user", isReplay: true, parent_tool_use_id: null, message: { role: "user", content } });
+  if (!savedConversations().includes(conversationId)) appendFileSync(savedFile, `${conversationId}\n`);
   const isReplies = /^(tool-)?replies /.test(text);
   const isError = isReplies ? await runReplies(text) : await runTurnSteps(text);
   if (!isError && !isReplies) saveText("done");
@@ -280,8 +290,12 @@ const onLine = (line: Record<string, unknown>) => {
 };
 
 writeFileSync(join(process.cwd(), "claude.pid"), String(process.pid));
-const conversationFlag = process.argv.findIndex((arg) => arg === "--session-id" || arg === "--resume");
-appendFileSync(join(process.cwd(), "starts.log"), `${process.argv.slice(conversationFlag, conversationFlag + 2).join(" ")}\n`);
+appendFileSync(join(process.cwd(), "starts.log"), `${process.argv.slice(conversationArg, conversationArg + 2).join(" ")}\n`);
+const isResumingUnsaved = process.argv[conversationArg] === "--resume" && !savedConversations().includes(conversationId);
+if (isResumingUnsaved || process.env.FAKE_CLAUDE_FAILS_TO_START) {
+  process.stderr.write(isResumingUnsaved ? `No conversation found with session ID: ${conversationId}\n` : "failed to start\n");
+  process.exit(1);
+}
 writeFileSync(transcriptFile, "");
 if (isFolder("stubborn")) for (const signal of ["SIGTERM", "SIGHUP"] as const) process.on(signal, () => {});
 if (isFolder("spawner")) {

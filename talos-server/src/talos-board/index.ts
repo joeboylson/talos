@@ -1,7 +1,7 @@
 // The only way into talos-board: everything a program passes in and gets out.
 // See docs/MODULES.md.
 export { DONE, type Assignment, type Board, type Change, type Found, type Input, type Note, type Owner, type Refusal, type Requirement, type Step, type Suggestion, type Task, type TaskType, type Visit, type Workflow } from "./shapes";
-export { durationMs, readWorkflow } from "./workflow";
+export { EFFORT_LEVELS, FULL_MODEL_ID, MODEL_ALIASES, durationMs, readWorkflow } from "./workflow";
 export { REPORT_FORMAT, type AssignmentStatus, type FhirTask, type OutputType } from "./fhir";
 export { ASSIGNMENT_LIMITS } from "./limits";
 export { addTask, ancestorsOf, childrenOf, createBoard, taskOf, type NewTask } from "./tasks";

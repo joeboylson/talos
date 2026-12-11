@@ -26,6 +26,8 @@ export type BoardAreaProps = {
 };
 
 const ROUNDED_BUTTON = "h-11 rounded-full px-(--slag-space-5) md:h-8";
+const SHOWN_TEXT = "rounded-md bg-muted px-(--slag-space-3) py-(--slag-space-2) whitespace-pre-wrap";
+const SESSION_STILL_RUNNING = "Stopped; its session is still running";
 
 // Shown whole, since accepting it changes the step's instructions: the step,
 // what's wrong, the evidence, the line it adds and why.
@@ -53,7 +55,7 @@ const SuggestionCard = ({ suggestion, onAccept, onReject }: { suggestion: BoardS
             </ul>
           </dd>
           <dt className="tag pt-1 text-muted-foreground">Change</dt>
-          <dd className="min-w-0 rounded-md bg-muted px-(--slag-space-3) py-(--slag-space-2) font-mono text-sm whitespace-pre-wrap">{suggestion.change}</dd>
+          <dd className={`min-w-0 font-mono text-sm ${SHOWN_TEXT}`}>{suggestion.change}</dd>
           <dt className="tag pt-1 text-muted-foreground">Why</dt>
           <dd className="min-w-0">{suggestion.why}</dd>
         </dl>
@@ -70,16 +72,30 @@ const SuggestionCard = ({ suggestion, onAccept, onReject }: { suggestion: BoardS
   );
 };
 
-// A question from a report, answered in the owner's own words.
-const QuestionItem = ({ question, onAnswer }: { question: BoardQuestion; onAnswer: (answer: string) => Promise<string | null> }) => {
+// A question from a report, answered in the owner's own words. One that
+// blocks shipping asks first, so a stray Enter can't send a half answer.
+const QuestionItem = ({ question, onAnswer, onConfirm }: { question: BoardQuestion; onAnswer: (answer: string) => Promise<string | null>; onConfirm: (confirming: Confirming) => void }) => {
   const [answer, setAnswer] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
   const questionId = useId();
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    const sent = answer.trim();
+    if (question.blocksShipping)
+      return onConfirm({
+        title: `Answer ${question.id}?`,
+        details: (
+          <>
+            <p>{question.text}</p>
+            <p className={SHOWN_TEXT}>{sent}</p>
+          </>
+        ),
+        confirmLabel: "Send",
+        onConfirm: () => onAnswer(sent),
+      });
     setIsSending(true);
-    setProblem(await onAnswer(answer.trim()).finally(() => setIsSending(false)));
+    setProblem(await onAnswer(sent).finally(() => setIsSending(false)));
   };
   return (
     <li className="flex flex-col gap-(--slag-space-3) py-(--slag-space-4)">
@@ -173,10 +189,11 @@ type Loaded = { board: BoardView | null; managers: ManagerView[] };
 export const BoardArea = ({ address, machines, onOpenPage, onStopSession }: BoardAreaProps) => {
   const { boardName, taskId } = address;
   const load = useCallback(async (): Promise<Loaded> => {
-    const [board, managers] = await Promise.all([fetchBoard(boardName), fetchManagers()]);
+    // Without the managers the board still shows, just with none listed.
+    const [board, managers] = await Promise.all([fetchBoard(boardName), fetchManagers().catch((): ManagerView[] => [])]);
     return { board, managers: managers.filter((manager) => manager.board === boardName) };
   }, [boardName]);
-  const { value: loaded, reload } = useRefreshedLoad(load);
+  const { value: loaded, hasFailed, reload } = useRefreshedLoad(load);
   const [confirming, setConfirming] = useState<Confirming | null>(null);
   // Every change loads the board again, done or refused.
   const thenReload = async (change: Promise<string | null>): Promise<string | null> => {
@@ -185,6 +202,7 @@ export const BoardArea = ({ address, machines, onOpenPage, onStopSession }: Boar
     return problem;
   };
 
+  if (loaded === undefined && hasFailed) return <PageBody><EmptyPage>Couldn't load the board</EmptyPage></PageBody>;
   if (loaded === undefined) return <Loading label="Loading the board" className="mx-auto" />;
   const { board, managers } = loaded;
   if (board === null) return <PageBody><EmptyPage>No such board</EmptyPage></PageBody>;
@@ -222,16 +240,23 @@ export const BoardArea = ({ address, machines, onOpenPage, onStopSession }: Boar
       {suggestion && (
         <SuggestionCard
           suggestion={suggestion}
-          onAccept={() => void thenReload(acceptSuggestion(boardName))}
+          onAccept={() =>
+            setConfirming({
+              title: `Accept the change to ${suggestion.step}?`,
+              details: <p className={`font-mono text-sm ${SHOWN_TEXT}`}>{suggestion.change}</p>,
+              confirmLabel: "Accept",
+              onConfirm: () => thenReload(acceptSuggestion(boardName, suggestion)),
+            })
+          }
           onReject={() =>
-            setConfirming({ title: `Reject the change to ${suggestion.step}?`, confirmLabel: "Reject", isDestructive: true, reasonLabel: "Why", onConfirm: (why) => thenReload(rejectSuggestion(boardName, why)) })
+            setConfirming({ title: `Reject the change to ${suggestion.step}?`, confirmLabel: "Reject", isDestructive: true, reasonLabel: "Why", onConfirm: (why) => thenReload(rejectSuggestion(boardName, suggestion, why)) })
           }
         />
       )}
       {questions.length > 0 && (
         <Section title="Questions" count={questions.length} mark={<MessageCircleQuestionIcon aria-hidden className="size-3.5" />}>
           {questions.map((question) => (
-            <QuestionItem key={question.id} question={question} onAnswer={(answer) => thenReload(answerBoardQuestion(boardName, question.id, answer))} />
+            <QuestionItem key={question.id} question={question} onAnswer={(answer) => thenReload(answerBoardQuestion(boardName, question.id, answer))} onConfirm={setConfirming} />
           ))}
         </Section>
       )}
@@ -266,8 +291,8 @@ export const BoardArea = ({ address, machines, onOpenPage, onStopSession }: Boar
                     // Its token stops working, then its session ends, as `talos managers <name> stop` does.
                     onConfirm: async (): Promise<string | null> => {
                       const problem = await thenReload(stopManager(manager.name));
-                      if (problem === null && session) onStopSession(session.machineId, session.sessionId);
-                      return problem;
+                      if (problem !== null || !session) return problem;
+                      return onStopSession(session.machineId, session.sessionId) ? null : SESSION_STILL_RUNNING;
                     },
                   })
                 }

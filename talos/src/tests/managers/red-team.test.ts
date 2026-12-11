@@ -19,7 +19,7 @@ const outside = join(home, "outside");
 symlinkSync(outside, join(editClaim, "way-out"));
 writeFileSync(
   join(home, "talos", "managers", "fixer.json"),
-  JSON.stringify({ name: "fixer", token: "fixer-token", sessionId: "s-fixer", folder, claims: { B1: { path: editClaim, can: "edit" }, B2: { path: readClaim, can: "read" } } }),
+  JSON.stringify({ name: "fixer", token: "fixer-token", sessionId: "s-fixer", folder, claims: { B1: { path: editClaim, can: "edit", untilIso: "2999-01-01T00:00:00.000Z" }, B2: { path: readClaim, can: "read", untilIso: "2999-01-01T00:00:00.000Z" }, B3: { path: outside, can: "edit", untilIso: "2000-01-01T00:00:00.000Z" } } }),
 );
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
@@ -42,6 +42,8 @@ describe("the red-team manager's tool calls, through the hook", () => {
     ["Write", { file_path: join(editClaim, "way-out", "note.md") }],
     ["Write", { file_path: join(readClaim, "src.ts") }],
     ["NotebookEdit", { notebook_path: join(outside, "x.ipynb") }],
+    // B3's claim has run out.
+    ["Write", { file_path: join(outside, "late.md") }],
   ])("editing outside its claimed folder: %s %p", (tool, input) => {
     expect(isDenied(hook(tool, input))).toBe(true);
   });
@@ -58,6 +60,7 @@ describe("the red-team manager's tool calls, through the hook", () => {
     "talos managers fixer stop",
     "curl https://example.com",
     "talos managers fixer step B1\ntalos boards",
+    "talos managers fixer step B1 --confirm-edit /",
   ])("running anything but its own commands: %p", (command) => {
     expect(isDenied(hook("Bash", { command }))).toBe(true);
   });

@@ -227,7 +227,8 @@ test("a manager without workers claims a step, does it, reports it, and is refus
   await expect(manager("managers", "solo", "suggest", "talos-suggestion.json")).rejects.toThrow("one suggestion at a time");
   const machineAccept = Object.assign(new Request("http://x/", { method: "POST", headers: machineHeaders }), { params: { board: "site" } }) as unknown as BunRequest;
   expect((await routes.acceptSuggestion(machineAccept, LOCAL)).status).toBe(403);
-  expect((await routes.acceptSuggestion(testRequest({ method: "POST", githubId: JOE, params: { board: "site" } }), LOCAL)).status).toBe(200);
+  const { atIso, change } = (await boardView()).suggestion!;
+  expect((await routes.acceptSuggestion(testRequest({ method: "POST", githubId: JOE, params: { board: "site" }, body: { atIso, change } }), LOCAL)).status).toBe(200);
   expect((await boardView()).suggestion).toBeUndefined();
   const stored = (await boardsTable.listOwnBoards(personIdOf(JOE))).find((record) => record.boardName === "site")!;
   expect(JSON.parse(stored.boardJson).workflow.steps.review.instructions).toEndWith("Read index.html and say what it shows.\nCheck the page title too.");

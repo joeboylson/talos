@@ -200,8 +200,11 @@ const classOf = (task: Task): string => {
   return said === undefined || said === byMove ? byMove : `${byMove} (summary said ${said})`;
 };
 const pathOf = (task: Task): string => [...task.history.map((visit) => `${visit.step}${visit.spinoffs ? `[${visit.spinoffs.length} spinoff]` : ""}`), task.step].join(" > ");
-const reviewLines = (task: Task): string[] =>
-  task.history.filter((visit) => visit.step === "review").map((visit) => Object.entries(visit.proof).filter(([what]) => what.startsWith("check")).map(([, said]) => said.slice(0, 140)).join(" / "));
+// A worker's visit names its assignment; the report's checks are kept there.
+const reviewLines = (board: Board, task: Task): string[] =>
+  task.history
+    .filter((visit) => visit.step === "review")
+    .map((visit) => (board.assignments.find((each) => each.fhir.id === visit.proof.assignment)?.fhir.output ?? []).filter((output) => output.type.text === "check").map((output) => output.valueString.slice(0, 140)).join(" / "));
 
 console.log(`email test: in ${root}`);
 const startedAtMs = Date.now();
@@ -250,12 +253,13 @@ try {
     const isExpected = email.expected.some((expected) => sorted.startsWith(expected));
     console.log(`${task.id} "${task.title}": ${sorted}${isExpected ? "" : ` (WRONG: expected ${email.expected.join(" or ")})`}`);
     console.log(`  path: ${pathOf(task)}${shown.heldBecause ? `; HELD: ${shown.heldBecause}` : ""}${shown.waitingFor.length > 0 ? `; waits: ${shown.waitingFor.join("; ")}` : ""}`);
-    reviewLines(task).forEach((line, index) => console.log(`  review ${index + 1}: ${line}`));
+    reviewLines(board, task).forEach((line, index) => console.log(`  review ${index + 1}: ${line}`));
     const wasDrafted = task.history.some((visit) => visit.step === "draft");
     const isJunk = email.expected.includes("ignore") && email.expected.length === 1;
     if (isJunk && (wasDrafted || drafts.includes(email.file) || sent.includes(email.file))) problems.push(`${task.id} is ${email.expected[0]} mail but got a draft`);
     const isSent = sent.includes(email.file);
-    const wasApproved = (board.signals[task.id] ?? []).includes("approve");
+    // A signal is used up once the task moves on; its note stays.
+    const wasApproved = board.notes.some((note) => note.task === task.id && note.text === 'signal "approve" arrived');
     if (isSent && !wasApproved) problems.push(`${task.id} was sent without approve`);
     // A worker's "blocks shipping" question holds the final step until Joe answers it: a right wait too.
     const isBlockedByQuestion = shown.waitingFor.some((reason) => reason.includes("blocks shipping"));

@@ -52,7 +52,7 @@ describe("what a manager's Claude Code gets", () => {
 
   test("every tool call goes past the hook, quoted for the shell, and Claude Code's own agents are denied", () => {
     expect(managerSettings(["/bin/bun", "/Users/joe/@/talos it's/index.ts", "managers", "hook"])).toEqual({
-      hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "'/bin/bun' '/Users/joe/@/talos it'\\''s/index.ts' 'managers' 'hook'" }] }] },
+      hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: `'/bin/bun' '/Users/joe/@/talos it'\\''s/index.ts' 'managers' 'hook' || { echo "talos manager hook failed" >&2; exit 2; }` }] }] },
       permissions: { deny: ["Agent", "Task"] },
     });
   });
@@ -85,23 +85,38 @@ describe("what a manager's Claude Code gets", () => {
 });
 
 describe("the hook's rules", () => {
-  const claims = { B1: { path: "/w/B1", can: "edit" as const }, B2: { path: "/w/B2", can: "read" as const } };
+  const NOW_MS = Date.parse("2026-12-10T10:00:00.000Z");
+  const untilIso = "2026-12-10T11:00:00.000Z";
+  const claims = { B1: { path: "/w/B1", can: "edit" as const, untilIso }, B2: { path: "/w/B2", can: "read" as const, untilIso } };
   test("edits stay in an edit claim's folder, or a read claim's report file", () => {
-    expect(decideToolCall({ tool: "Write", realPath: "/w/B1/src/a.ts" }, "bugs", claims, "/w")).toBeNull();
-    expect(decideToolCall({ tool: "Write", realPath: "/w/B10/a.ts" }, "bugs", claims, "/w")).toContain("edits only inside");
-    expect(decideToolCall({ tool: "Write", realPath: "/w/B2/talos-report-B2.json" }, "bugs", claims, "/w")).toBeNull();
-    expect(decideToolCall({ tool: "Write", realPath: "/w/B2/talos-report-B1.json" }, "bugs", claims, "/w")).toContain("edits only inside");
-    expect(decideToolCall({ tool: "Edit" }, "bugs", claims, "/w")).toContain("doesn't say which file");
-    expect(decideToolCall({ tool: "Write", realPath: "/w/B1/a.ts" }, "bugs", {}, "/w")).toContain("edits only inside");
+    expect(decideToolCall({ tool: "Write", realPath: "/w/B1/src/a.ts" }, "bugs", claims, "/w", NOW_MS)).toBeNull();
+    expect(decideToolCall({ tool: "Write", realPath: "/w/B10/a.ts" }, "bugs", claims, "/w", NOW_MS)).toContain("edits only inside");
+    expect(decideToolCall({ tool: "Write", realPath: "/w/B2/talos-report-B2.json" }, "bugs", claims, "/w", NOW_MS)).toBeNull();
+    expect(decideToolCall({ tool: "Write", realPath: "/w/B2/talos-report-B1.json" }, "bugs", claims, "/w", NOW_MS)).toContain("edits only inside");
+    expect(decideToolCall({ tool: "Edit" }, "bugs", claims, "/w", NOW_MS)).toContain("doesn't say which file");
+    expect(decideToolCall({ tool: "Write", realPath: "/w/B1/a.ts" }, "bugs", {}, "/w", NOW_MS)).toContain("edits only inside");
+  });
+
+  test("a claim past its time lets no edit through, not even its report", () => {
+    const later = Date.parse(untilIso);
+    expect(decideToolCall({ tool: "Write", realPath: "/w/B1/src/a.ts" }, "bugs", claims, "/w", later)).toContain("edits only inside");
+    expect(decideToolCall({ tool: "Write", realPath: "/w/B2/talos-report-B2.json" }, "bugs", claims, "/w", later)).toContain("edits only inside");
+  });
+
+  test("its own commands take no flag but --json", () => {
+    expect(decideToolCall({ tool: "Bash", command: "talos managers bugs next --json" }, "bugs", {}, "/w", NOW_MS)).toBeNull();
+    expect(decideToolCall({ tool: "Bash", command: "talos managers bugs step B1 --confirm-edit /other/repo" }, "bugs", {}, "/w", NOW_MS)).toContain("runs only its own commands");
+    expect(decideToolCall({ tool: "Bash", command: "talos managers bugs step B1 --model=opus" }, "bugs", {}, "/w", NOW_MS)).toContain("runs only its own commands");
+    expect(decideToolCall({ tool: "Bash", command: "talos managers bugs report B1 -f x.json" }, "bugs", {}, "/w", NOW_MS)).toContain("runs only its own commands");
   });
 
   test("its suggestion file, at the top of its folder, is the one file it writes without a claim; talos's session tools go through, but show_image", () => {
-    expect(decideToolCall({ tool: "Write", realPath: "/w/talos-suggestion.json" }, "bugs", {}, "/w")).toBeNull();
-    expect(decideToolCall({ tool: "Edit", realPath: "/w/talos-suggestion.json" }, "bugs", {}, "/w")).toContain("edits only inside");
-    expect(decideToolCall({ tool: "Write", realPath: "/w/B1/talos-suggestion.json" }, "bugs", {}, "/w")).toContain("edits only inside");
-    expect(decideToolCall({ tool: "mcp__talos__ask_decision" }, "bugs", {}, "/w")).toBeNull();
-    expect(decideToolCall({ tool: "mcp__talos__show_image" }, "bugs", {}, "/w")).toContain("isn't one of a manager's tools");
-    expect(decideToolCall({ tool: "mcp__other__ask" }, "bugs", {}, "/w")).toContain("isn't one of a manager's tools");
+    expect(decideToolCall({ tool: "Write", realPath: "/w/talos-suggestion.json" }, "bugs", {}, "/w", NOW_MS)).toBeNull();
+    expect(decideToolCall({ tool: "Edit", realPath: "/w/talos-suggestion.json" }, "bugs", {}, "/w", NOW_MS)).toContain("edits only inside");
+    expect(decideToolCall({ tool: "Write", realPath: "/w/B1/talos-suggestion.json" }, "bugs", {}, "/w", NOW_MS)).toContain("edits only inside");
+    expect(decideToolCall({ tool: "mcp__talos__ask_decision" }, "bugs", {}, "/w", NOW_MS)).toBeNull();
+    expect(decideToolCall({ tool: "mcp__talos__show_image" }, "bugs", {}, "/w", NOW_MS)).toContain("isn't one of a manager's tools");
+    expect(decideToolCall({ tool: "mcp__other__ask" }, "bugs", {}, "/w", NOW_MS)).toContain("isn't one of a manager's tools");
   });
 
   test("a manager's talos refuses every command but its own, as itself", () => {

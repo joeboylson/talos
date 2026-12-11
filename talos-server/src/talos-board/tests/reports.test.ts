@@ -60,7 +60,7 @@ const reason = (result: Read) => ("refused" in result ? result.refused.reason : 
 describe("readReport: the move", () => {
   test("a pass decision goes to the step's first next, with the summary as the note and the outputs as proof", () => {
     const { outcome } = got(read(atStep("review"), review()));
-    expect(outcome).toEqual({ move: "accept", note: "reviewed", proof: { assignment: "a1", "summary 1": "reviewed", "check 2": "pass: tests", "decision 3": "pass" }, by: "worker", atIso: LATER });
+    expect(outcome).toEqual({ move: "accept", note: "reviewed", proof: { assignment: "a1", "summary 1": "reviewed", "check 2": "pass: tests", "decision 3": "pass" }, assignment: "a1", by: "worker", atIso: LATER });
   });
 
   test("next:<step> goes to that step, and so does the old send-back:<step>", () => {

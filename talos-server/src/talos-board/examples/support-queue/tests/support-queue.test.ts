@@ -5,6 +5,8 @@ import { run } from "../main";
 const said: string[] = [];
 const board = run((line) => void said.push(line));
 const task = (id: string) => taskOf(board, id)!;
+// Signals are used up once a task moves on, so the notes are what show each arrived.
+const signalled = (name: string): string[] => board.notes.filter((note) => note.text === `signal "${name}" arrived`).map((note) => note.task).sort();
 const visited = (id: string) => task(id).history.map((visit) => visit.step);
 
 describe("support-queue", () => {
@@ -63,7 +65,8 @@ describe("support-queue", () => {
   });
 
   test("every ticket waited for its customer's signal, and moved on only when it came", () => {
-    expect(board.signals).toEqual({ T1: ["customer-replied"], T2: ["customer-replied"], T3: ["customer-replied"], FU1: ["customer-replied"] });
+    expect(signalled("customer-replied")).toEqual(["FU1", "T1", "T2", "T3"]);
+    expect(board.signals).toEqual({ T1: [], T2: [], T3: [], FU1: [] });
     expect(said.some((line) => line.includes("T1: await-customer -> done"))).toBe(true);
   });
 

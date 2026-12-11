@@ -449,6 +449,11 @@ await takeShot({ name: "board-held", path: BOARD, viewport: PHONE, before: async
   await clickButton("Held")(page);
 } });
 await takeShot({ name: "board-reject-dialog", path: BOARD, viewport: PHONE, before: clickButton("Reject") });
+await takeShot({ name: "board-accept-dialog", path: BOARD, before: clickButton("Accept") });
+await takeShot({ name: "board-answer-dialog", path: BOARD, viewport: PHONE, before: async (page) => {
+  await page.getByLabel("Jo's kettle is past its warranty by a week. Refund in full anyway?").fill("Yes, in full");
+  await clickButton("Answer q1")(page);
+} });
 await takeShot({ name: "board-stop-manager-dialog", path: BOARD, before: clickButton("Stop triage") });
 await takeShot({ name: "board-task", path: `${BOARD}/T2` });
 await takeShot({ name: "board-task-dark", path: `${BOARD}/T2`, dark: true });

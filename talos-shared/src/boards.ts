@@ -136,5 +136,17 @@ export const BOARD_LIMITS = {
   maxFacts: 20,
 } as const;
 
+// What a worker's model and effort may be (`talos workers start --model/--effort`
+// and a workflow step's model and effort): one of Claude Code's aliases or a full
+// model id, and its effort levels. talos-board keeps a copy, which a test keeps the same.
+export const MODEL_ALIASES = ["sonnet", "opus", "haiku", "fable"] as const;
+export const FULL_MODEL_ID = /^claude-[a-z0-9-]+$/;
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+// What the page sends to accept or reject the waiting suggestion: the one it
+// showed, so a suggestion that changed since isn't decided unseen.
+export type SuggestionShown = Pick<BoardSuggestion, "atIso" | "change">;
+export type SuggestionRejected = SuggestionShown & { why: string };
+
 // Where a finished task is: talos-board's own DONE, which a talos test keeps the same.
 export const DONE_STEP = "done";

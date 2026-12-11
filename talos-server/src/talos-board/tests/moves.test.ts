@@ -360,6 +360,14 @@ describe("applyOutcome: held and waiting", () => {
     expect(task(apply(board, "T", out("ship")), "T").step).toBe("ship");
   });
 
+  test("a signal is used up: moving on clears it, and one sent before the task reached its wait doesn't count", () => {
+    const passed = apply({ ...patch(taskAt("gate"), "T", { history: [visit("docs", "gate")] }), signals: { T: ["approved", "other"] } }, "T", out("ship"));
+    expect(passed.signals).toEqual({ T: ["other"] });
+    const early = { ...taskAt("docs"), signals: { T: ["approved"] } };
+    const arrived = apply(early, "T", out("gate"));
+    expect(waitingFor(arrived, "T")).toEqual(["signal approved has not arrived"]);
+  });
+
   test("staying at a wait step is no way past another wait", () => {
     const board = at(add(add(empty(), "T"), "T-1", { parent: "T" }), "T", "gate");
     expect(code(applyOutcome(board, "T", out("gate")))).toBe("waiting");

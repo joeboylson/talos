@@ -103,6 +103,7 @@ test("add, list, hold, switch and remove accounts, without a login ever shown", 
 
 // The running talos's check, once: the session on no account restarts on the
 // current one, with its login only in the env, and nothing logged holds it.
+// A move the runner then couldn't make is put back, with a notice.
 test("the watcher restarts a session on no account onto the current one", () => {
   expect(talos("ok", "accounts", "add", "home", "--from-stdin").exitCode).toBe(0);
   const watcher = join(root, "watch.ts");
@@ -118,9 +119,10 @@ test("the watcher restarts a session on no account onto the current one", () => 
       restart: async (sessionId, { env }) => (restarts.push({ sessionId, env }), { ok: true }),
     };
     const log = { event: console.log, detail: console.log, warn: console.log };
-    watchAccounts({ sessions, log, runClaudeCode, tellPage: (notice) => console.log("page: " + notice), onChange: (shown, byId) => {
+    const watcher = watchAccounts({ sessions, log, runClaudeCode, tellPage: (notice) => console.log("page: " + notice), onChange: (shown, byId) => {
       console.log(JSON.stringify({ restarts: restarts.map(({ sessionId, env }) => ({ sessionId, isHome: env.CLAUDE_CODE_OAUTH_TOKEN === ${JSON.stringify(LOGIN)} })), byId, current: shown.current }));
-      process.exit(0);
+      // The runner then couldn't start it on home, so it's still on the machine's own login.
+      void watcher.noteRestartFailed("s1", "website", "its new Claude Code exited as it started").then(() => process.exit(0));
     } });
   `,
   );
@@ -129,7 +131,10 @@ test("the watcher restarts a session on no account onto the current one", () => 
   expect(output).not.toContain(LOGIN);
   expect(output).toContain("talos: website restarts on home after its turn");
   expect(output).toContain("page: Accounts: sessions now run on home; 1 session(s) restart on it between turns");
-  expect(JSON.parse(output.trim().split("\n").at(-1)!)).toEqual({ restarts: [{ sessionId: "s1", isHome: true }], byId: { s1: "home" }, current: "home" });
+  expect(JSON.parse(output.split("\n").find((line) => line.startsWith("{"))!)).toEqual({ restarts: [{ sessionId: "s1", isHome: true }], byId: { s1: "home" }, current: "home" });
+  expect(output).toContain("talos: couldn't move website to home; kept the machine's own login (its new Claude Code exited as it started)");
+  expect(output).toContain("page: Accounts: couldn't move website to home; kept the machine's own login");
+  expect(JSON.parse(readFileSync(join(home, "session-accounts.json"), "utf8"))).toEqual({});
   expect(statSync(join(home, "session-accounts.json")).mode & 0o777).toBe(0o600);
   expect(readFileSync(join(home, "account-state.json"), "utf8")).not.toContain(LOGIN);
 }, 30_000);

@@ -57,7 +57,7 @@ const applyStreamEvent = (sessionId: string, session: HeldSession, event: Stream
   const isTurnUnderWay = session.waitingPermissions.length > 0 || session.summary.isSelfStarted === true;
   if (event.type === "control-answer" && event.requestId === START_REQUEST_ID && !isTurnUnderWay) {
     // No turn has run yet, so none is being stopped.
-    updateHeldSession(sessionId, session.heldId, { isInterrupting: false });
+    updateHeldSession(sessionId, session.heldId, { isInterrupting: false, ...(event.isOk && { restartFallbackEnv: null }) });
     setSessionState(sessionId, event.isOk ? "idle" : "needs-you", event.isOk);
     if (event.isOk) askContextUse(sessionId);
   }

@@ -37,7 +37,7 @@ import {
 import { accountToStartOn, recordSessionAccount, watchAccounts } from "./accounts";
 import { SWEEP_EVERY_MS, sweepWorkers } from "./workers";
 import { LOOPS_REPORT_MS, changeLoopFromPage, readShownLoops, removeLoop } from "./loops";
-import { managerSessions } from "./managers";
+import { endManagerSession, managerSessions } from "./managers";
 import { createStatusLine } from "./status-line";
 import { readCredentials, saveCredentials } from "./credentials";
 import { changeFolders, readFolders, renameFolder } from "./folders";
@@ -202,7 +202,7 @@ export const runConnect = async (): Promise<void> => {
       .finally(() => setTimeout(reportLoopsThenWait, LOOPS_REPORT_MS));
   };
 
-  const keepLatest = (runnerEvent: Exclude<SharedRunnerEvent, { type: "notice" | "message-returned" | "usage-limits" }>) => {
+  const keepLatest = (runnerEvent: Exclude<SharedRunnerEvent, { type: "notice" | "message-returned" | "usage-limits" | "restart-failed" }>) => {
     if (runnerEvent.type === "sessions") {
       latestSessions = runnerEvent.sessions;
       const liveSessionIds = new Set(latestSessions.map(({ sessionId }) => sessionId));
@@ -230,15 +230,16 @@ export const runConnect = async (): Promise<void> => {
   // rejection, which would take this machine offline.
   const sendFoldersOrWarn = () => void sendFolders().catch((error: unknown) => log.warn(`talos: couldn't send the folders (${error})`));
 
+  const sessionNameOf = (id: string): string => latestSessions.find(({ sessionId }) => sessionId === id)?.name ?? id;
   const forwardRunnerEvent = (runnerEvent: SharedRunnerEvent) => {
     if (runnerEvent.type === "message-returned") {
       const { sessionId, text, requestId } = runnerEvent;
       return sendToServer({ type: "message-returned", sessionId, text, ...(requestId && { requestId }) });
     }
     if (runnerEvent.type === "usage-limits") return accounts.noteUsageLimits(runnerEvent.sessionId, runnerEvent.limits);
+    if (runnerEvent.type === "restart-failed") return void accounts.noteRestartFailed(runnerEvent.sessionId, sessionNameOf(runnerEvent.sessionId), runnerEvent.reason);
     if (runnerEvent.type === "notice") {
-      const sessionName = latestSessions.find(({ sessionId }) => sessionId === runnerEvent.sessionId)?.name ?? runnerEvent.sessionId;
-      return sendToServer({ type: "error", message: `${sessionName}: ${runnerEvent.message}`.slice(0, LIMITS.maxMachineErrorLength) });
+      return sendToServer({ type: "error", message: `${sessionNameOf(runnerEvent.sessionId)}: ${runnerEvent.message}`.slice(0, LIMITS.maxMachineErrorLength) });
     }
     keepLatest(runnerEvent);
   };
@@ -248,9 +249,15 @@ export const runConnect = async (): Promise<void> => {
   // which sessions ended with the runner; otherwise they, and anything waiting
   // in them, vanish without a word. It asks first, because the runner also cuts
   // off a reader that fell behind while its sessions keep running.
+  // A manager whose session went with the runner is stopped on the server too
+  // (the runner can't tell it, as it does when a session ends), but only
+  // when the runner said what still runs.
   const forgetRunnerSessions = async () => {
-    const stillRunning = await sessions.sessions().catch(() => []);
+    const answered = await sessions.sessions().catch(() => null);
+    const stillRunning = answered ?? [];
     const stillIds = new Set(stillRunning.map(({ sessionId }) => sessionId));
+    const endedManagers = answered === null ? [] : Object.keys(await managerSessions()).filter((sessionId) => !stillIds.has(sessionId));
+    endedManagers.forEach((sessionId) => void endManagerSession(sessionId).catch((error: unknown) => log.warn(`managers: couldn't tell the server ${sessionId}'s manager stopped (${error})`)));
     const ended = latestSessions.filter(({ sessionId }) => !stillIds.has(sessionId)).map(({ name }) => name);
     if (ended.length > 0) tellPage(`The session runner stopped; ended ${ended.join(", ")}`);
     forwardRunnerEvent(toSharedEvent({ type: "sessions", sessions: stillRunning }));

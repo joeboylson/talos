@@ -6,15 +6,17 @@
 import type { BunRequest } from "bun";
 import { BOARD_LIMITS, isIdentifierName, toIdentifierName, type Logger } from "talos-shared";
 import { answerQuestion } from "./board-questions";
-import { readHandBack, readNewTask, readScope, readStepAsked, readStepReport, readTextField, readTicks, type Read } from "./board-requests";
-import { answerResponse, createBoardStore, giveUnlessHeld, onBoard, readKept, refusalResponse, reportKeepingQuestions, type FindMachine, type Kept, type KeptWork } from "./board-store";
+import { readHandBack, readNewTask, readScope, readStepAsked, readStepReport, readSuggestionRejected, readSuggestionShown, readTextField, readTicks, type Read } from "./board-requests";
+import { answerResponse, createBoardStore, giveUnlessHeld, logAskedQuestions, onBoard, readKept, refusalResponse, reportKeepingQuestions, type FindMachine, type Kept, type KeptWork } from "./board-store";
 import { createManagerRoutes } from "./manager-routes";
 import {
   CLAIM_MS,
+  acceptShownSuggestion,
   addBoardTask,
   giveTaskStep,
   handBackTaskStep,
   releaseTask,
+  rejectShownSuggestion,
   reportTaskStep,
   settleBoard,
   signalTask,
@@ -27,7 +29,7 @@ import type { BoardRecord, BoardsTable } from "./boards-table";
 import { NO_STORE } from "./constants";
 import type { MachinesTable } from "./machines-table";
 import type { RequestChecks } from "./request-checks";
-import { accept, createBoard, nextFor, reject, type Board } from "./talos-board";
+import { createBoard, nextFor, type Board } from "./talos-board";
 import { readJsonBody } from "./utils/request";
 import { readWorkflowYaml } from "./workflow-yaml";
 
@@ -124,10 +126,16 @@ export const createBoardRoutes = (
       return answerResponse(await changeKept(found.record, work(found, input.value, taskIdOf(request))));
     };
 
-  const addTask = withBody("anyone", readNewTask, ({ caller, record }, task) => (board, atIso) => {
-    log.event(`${caller.by} added task ${task.id} to board ${record.boardName}`);
-    return addBoardTask(board, task, atIso);
-  }, 201);
+  // Logged once it's saved: the work inside changeKept may run again on a clash.
+  const addTask = async (request: BunRequest, clientAddress: string): Promise<Response> => {
+    const found = await findBoardFor(request, clientAddress, "anyone");
+    if (found instanceof Response) return found;
+    const task = readNewTask(await readJsonBody(request));
+    if (!isRead(task)) return refusalResponse({ code: "invalid", reason: task.unreadable });
+    const added = await changeKept(found.record, onBoard((board, atIso) => addBoardTask(board, task.value, atIso)));
+    if ("ok" in added) log.event(`${found.caller.by} added task ${task.value.id} to board ${found.record.boardName}`);
+    return answerResponse(added, 201);
+  };
 
   // Approvals (a go-ahead, a release, a tick) come only from the owner signed
   // in on the page, never from a machine's key (docs/LOOP_PLAN.md, section 10).
@@ -143,8 +151,17 @@ export const createBoardRoutes = (
   const handBack = withBody("machine", readHandBack, ({ caller }, sent, taskId) => (board, atIso) => handBackTaskStep(board, taskId, caller.by, sent, atIso));
 
   // A report's questions are kept for the owner to answer on the page.
-  const report = withBodyKept("machine", readStepReport, ({ caller, record }, sent, taskId) => (kept, atIso) =>
-    reportKeepingQuestions(kept, taskId, caller.by, atIso, log, record.boardName, (board) => reportTaskStep(board, taskId, caller.by, sent, atIso)));
+  const report = async (request: BunRequest, clientAddress: string): Promise<Response> => {
+    const found = await findBoardFor(request, clientAddress, "machine");
+    if (found instanceof Response) return found;
+    const sent = readStepReport(await readJsonBody(request));
+    if (!isRead(sent)) return refusalResponse({ code: "invalid", reason: sent.unreadable });
+    const taskId = taskIdOf(request);
+    const { by } = found.caller;
+    const reported = await changeKept(found.record, (kept, atIso) => reportKeepingQuestions(kept, taskId, by, atIso, (board) => reportTaskStep(board, taskId, by, sent.value, atIso)));
+    logAskedQuestions(log, reported, taskId, found.record.boardName);
+    return answerResponse(reported);
+  };
 
   // Only the owner, signed in, answers a question.
   const answer = async (request: BunRequest, clientAddress: string): Promise<Response> => {
@@ -164,22 +181,26 @@ export const createBoardRoutes = (
   // Accepting adds its line to the step's instructions in the board's own
   // workflow, which the server keeps; a rejected one is remembered with why,
   // so it isn't proposed again.
+  // Logged once it's saved: the work inside changeKept may run again on a clash.
   const acceptSuggestion = async (request: BunRequest, clientAddress: string): Promise<Response> => {
     const found = await findBoardFor(request, clientAddress, "person");
     if (found instanceof Response) return found;
-    const accepted = await changeKept(found.record, onBoard((board) => {
-      const worked = accept(board);
-      return "refused" in worked ? { answer: worked } : { board: worked.board, answer: { ok: { step: worked.step, change: worked.change } } };
-    }));
+    const shown = readSuggestionShown(await readJsonBody(request));
+    if (!isRead(shown)) return refusalResponse({ code: "invalid", reason: shown.unreadable });
+    const accepted = await changeKept(found.record, onBoard((board) => acceptShownSuggestion(board, shown.value)));
     if ("ok" in accepted) log.event(`${found.caller.by} accepted the suggestion for ${accepted.ok.step} on board ${found.record.boardName}`);
     return answerResponse(accepted);
   };
 
-  const rejectSuggestion = withBody("person", (body) => readTextField(body, "why"), ({ caller, record }, why) => (board) => {
-    log.event(`${caller.by} rejected the suggestion on board ${record.boardName}`);
-    const worked = reject(board, why);
-    return "refused" in worked ? { answer: worked } : { board: worked.board, answer: { ok: null } };
-  });
+  const rejectSuggestion = async (request: BunRequest, clientAddress: string): Promise<Response> => {
+    const found = await findBoardFor(request, clientAddress, "person");
+    if (found instanceof Response) return found;
+    const sent = readSuggestionRejected(await readJsonBody(request));
+    if (!isRead(sent)) return refusalResponse({ code: "invalid", reason: sent.unreadable });
+    const rejected = await changeKept(found.record, onBoard((board) => rejectShownSuggestion(board, sent.value, sent.value.why)));
+    if ("ok" in rejected) log.event(`${found.caller.by} rejected the suggestion on board ${found.record.boardName}`);
+    return answerResponse(rejected);
+  };
 
   // Every board settled and saved if that changed it, so a wait past its
   // deadline is held (and its owner told) even when nobody touches the board.

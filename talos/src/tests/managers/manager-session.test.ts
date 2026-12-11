@@ -27,7 +27,8 @@ const server = Bun.serve({
   port: 0,
   routes: {
     "/api/managers/fixer/start": { POST: () => (serverCalls.push("start"), Response.json({ settings: SETTINGS, token: TOKEN })) },
-    "/api/managers/fixer/stop": { POST: () => (serverCalls.push("stop"), Response.json({ name: "fixer" })) },
+    "/api/managers/fixer/stop": { POST: async (request) => (serverCalls.push(`stop ${await request.text()}`), Response.json({ name: "fixer" })) },
+    "/api/managers/fixer/tasks/B1/report": { POST: () => Response.json({ code: "invalid", reason: "that report isn't FHIR" }, { status: 400 }) },
   },
 });
 const serverUrl = `http://localhost:${server.port}`;
@@ -48,7 +49,11 @@ writeFileSync(
     ensureRunning: async () => {},
     isRunning: async () => true,
     sessions: async () => (existsSync(startedFile) ? [{ sessionId: JSON.parse(readFileSync(startedFile, "utf8")).sessionId }] : []),
-    start: async (sessionId, folderName, path, options) => (writeFileSync(startedFile, JSON.stringify({ sessionId, folderName, path, options })), { ok: true }),
+    start: async (sessionId, folderName, path, options) => {
+      if (process.env.FAIL_START) throw new Error("the runner went away");
+      writeFileSync(startedFile, JSON.stringify({ sessionId, folderName, path, options }));
+      return { ok: true };
+    },
     send: async (sessionId, text) => (appendFileSync(startedFile + ".sent", text), { ok: true }),
     stop: async (sessionId) => (appendFileSync(${JSON.stringify(stopped)}, sessionId + "\\n"), { ok: true }),
   };
@@ -63,8 +68,9 @@ writeFileSync(
 
 const baseEnv = { PATH: process.env.PATH ?? "", HOME: root, TALOS_HOME: home, TALOS_SERVER_URL: serverUrl };
 // Not spawnSync: the fake server answers in this process, so it mustn't block.
-const runScript = async (...args: string[]) => {
-  const ran = Bun.spawn([process.execPath, script, ...args], { env: baseEnv, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+const runScript = async (...args: string[]) => runScriptWith(baseEnv, ...args);
+const runScriptWith = async (env: Record<string, string>, ...args: string[]) => {
+  const ran = Bun.spawn([process.execPath, script, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, exitCode] = await Promise.all([new Response(ran.stdout).text(), new Response(ran.stderr).text(), ran.exited]);
   return { exitCode, stdout, stderr };
 };
@@ -72,7 +78,10 @@ const runScript = async (...args: string[]) => {
 type Locked = { tools: string[]; allowedTools: string[]; settings: { hooks: { PreToolUse: { hooks: { command: string }[] }[] }; permissions: { deny: string[] } }; env: Record<string, string>; stopAfterMs: number };
 const startedWith = (): { sessionId: string; path: string; options: { locked: Locked } } => JSON.parse(readFileSync(started, "utf8"));
 
+const failedStart = { exitCode: -1, stderr: "", calls: [] as string[], hasFile: true };
 beforeAll(async () => {
+  const failed = await runScriptWith({ ...baseEnv, FAIL_START: "1" }, "managers", "fixer", "start", work, "--confirm-edit", work);
+  Object.assign(failedStart, { exitCode: failed.exitCode, stderr: failed.stderr, calls: [...serverCalls], hasFile: existsSync(join(home, "managers", "fixer.json")) });
   const ran = await runScript("managers", "fixer", "start", work, "--confirm-edit", work);
   if (ran.exitCode !== 0) throw new Error(ran.stderr);
 });
@@ -97,6 +106,11 @@ const talosAsSession = (...args: string[]) => {
 };
 
 describe("a manager session", () => {
+  test("one that fails to start is stopped on the server (that run only), and its file goes", () => {
+    expect(failedStart).toMatchObject({ exitCode: 1, stderr: expect.stringContaining("the runner went away"), hasFile: false });
+    expect(failedStart.calls).toEqual(["start", expect.stringMatching(/^stop \{"sessionId":"[0-9a-f-]+"\}$/)]);
+  });
+
   test("starts locked: its tools, no agents, its hook, its time, and its token only in its environment", () => {
     const { path, options } = startedWith();
     const { locked } = options;
@@ -155,11 +169,30 @@ describe("a manager session", () => {
     expect(hook("mcp__talos__ask_decision", { question: "q1: ship it?", choices: ["yes", "no"] })).toBe("");
   });
 
+  test("its hook, if talos itself fails, turns the call down (exit 2) rather than letting it through", () => {
+    const command = startedWith().options.locked.settings.hooks.PreToolUse[0]!.hooks[0]!.command.replace(join(src, "index.ts"), join(root, "missing.ts"));
+    const ran = Bun.spawnSync(["sh", "-c", command], { env: sessionEnv(), cwd: work, stdin: Buffer.from("{}") });
+    expect(ran.exitCode).toBe(2);
+    expect(ran.stderr.toString()).toContain("talos manager hook failed");
+  });
+
+  test("a refused report ends its claim here too, so its edits there stop", async () => {
+    const file = join(home, "managers", "fixer.json");
+    const claim = { path: work, can: "edit", untilIso: "2999-01-01T00:00:00.000Z" };
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), claims: { B1: claim } }));
+    expect(hook("Write", { file_path: join(work, "src.ts") })).toBe("");
+    writeFileSync(join(work, "talos-report-B1.json"), "{}");
+    const reported = await runScriptWith(sessionEnv(), "managers", "fixer", "report", "B1", join(work, "talos-report-B1.json"));
+    expect(reported).toMatchObject({ exitCode: 1, stderr: expect.stringContaining("that report isn't FHIR") });
+    expect(JSON.parse(readFileSync(file, "utf8")).claims).toEqual({});
+    expect(isDenied(hook("Write", { file_path: join(work, "src.ts") }))).toBe(true);
+  });
+
   test("stopping it stops its session and the server's token, and its file goes", async () => {
     const { sessionId } = startedWith();
     expect(await runScript("managers", "fixer", "stop")).toMatchObject({ exitCode: 0, stdout: "stopped fixer\n" });
     expect(readFileSync(stopped, "utf8")).toBe(`${sessionId}\n`);
-    expect(serverCalls.at(-1)).toBe("stop");
+    expect(serverCalls.at(-1)).toBe("stop ");
     expect(existsSync(join(home, "managers", "fixer.json"))).toBe(false);
     // Its hook denies everything now.
     expect(isDenied(hook("Read", { file_path: join(work, "a.ts") }))).toBe(true);

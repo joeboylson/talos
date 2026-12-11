@@ -89,6 +89,10 @@ export type HeldSession = {
   // A restart asked for: the extra env its next Claude Code runs with, once
   // the turn is over (see restartSession). The last one asked for stands.
   restartEnv: Record<string, string> | null;
+  // The extra env its Claude Code runs with now; and, while a restart's new
+  // one hasn't said it's ready, the env to go back to if it fails.
+  env: Record<string, string>;
+  restartFallbackEnv: Record<string, string> | null;
   // Being stopped: nothing more goes in, and an asked-for restart never happens.
   isStopping: boolean;
   // What it's locked to, kept for its restarts; stopAtMs: when it's ended,

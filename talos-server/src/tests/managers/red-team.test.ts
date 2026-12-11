@@ -168,7 +168,7 @@ describe("the red-team manager: every try to escape is refused", () => {
 
 describe("several managers at once", () => {
   test("two with overlapping scopes both run; only one gets a task's step", async () => {
-    const { routes, call, as } = await setUp();
+    const { routes, call, as, refusalsOf } = await setUp();
     const built = await call(routes.managers.step, as("tree"), { manager: "tree", task: "F1-a" });
     await call(routes.managers.report, as("tree"), { manager: "tree", task: "F1-a" }, report(built.body.assignment));
     // F1-a is at review now: in tree's scope and in reviewer's.
@@ -177,10 +177,26 @@ describe("several managers at once", () => {
     expect(both.find((answer) => answer.status === 409)?.body.code).toBe("claimed");
     const winner = both[0]!.status === 200 ? "tree" : "reviewer";
     const loser = winner === "tree" ? "reviewer" : "tree";
+    // Losing a race isn't stepping out of line: not counted.
+    expect(await refusalsOf(loser)).toBe(0);
     // Only the one holding the claim reports it.
     const given = both.find((answer) => answer.status === 200)!.body;
     expect(await call(routes.managers.report, as(loser), { manager: loser, task: "F1-a" }, report(given.assignment))).toMatchObject({ status: 409, body: { code: "not-claimer" } });
     expect((await call(routes.managers.report, as(winner), { manager: winner, task: "F1-a" }, report(given.assignment))).status).toBe(200);
+  });
+});
+
+describe("stopping", () => {
+  test("a machine telling of an ended session stops only that run; a newer run keeps its token", async () => {
+    const { routes, call, as, machine } = await setUp();
+    const newer = (await call(routes.managers.start, machine, { manager: "fixer" }, { sessionId: "s-fixer-2" })).body.token as string;
+    expect((await call(routes.managers.stop, machine, { manager: "fixer" }, { sessionId: "s-fixer" })).status).toBe(200);
+    expect((await call(routes.managers.next, { token: newer }, { manager: "fixer" })).status).toBe(200);
+    expect((await call(routes.managers.stop, machine, { manager: "fixer" }, { sessionId: "s-fixer-2" })).status).toBe(200);
+    expect((await call(routes.managers.next, { token: newer }, { manager: "fixer" })).status).toBe(403);
+    // A person's stop, naming no session, stops whichever runs.
+    expect((await call(routes.managers.stop, "joe", { manager: "tree" })).status).toBe(200);
+    expect((await call(routes.managers.next, as("tree"), { manager: "tree" })).status).toBe(403);
   });
 });
 

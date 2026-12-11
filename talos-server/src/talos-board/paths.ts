@@ -5,3 +5,7 @@ const MACHINE_PATH = /(?<![\w.~/-])(?:\/(?:Users|home|private)\/[^\s"'`)\]>,;]+|
 
 // The first machine path in the text, or undefined when there is none.
 export const findMachinePath = (text: string): string | undefined => MACHINE_PATH.exec(text)?.[0];
+
+// A reason to keep on the board: one that names a machine path (a refused report
+// says which) is kept without it, so the refusal doesn't store what it refused.
+export const keptReason = (text: string): string => (findMachinePath(text) === undefined ? text : "it named a path on one machine");

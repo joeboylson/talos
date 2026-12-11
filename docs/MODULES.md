@@ -82,7 +82,8 @@ Each block below is listed as what goes in → what comes out.
     questions (one answer for each), set how long its replies may be,
     restart it on new extra env (like another login) carrying on its
     conversation, once its turn and any handoff are over (the last env asked
-    for wins), stop it, ask it for a kind of output, answer an open output by its id, list the sessions,
+    for wins; one that can't start leaves it on its old env, with a
+    `restart-failed` event), stop it, ask it for a kind of output, answer an open output by its id, list the sessions,
     follow events, and start, check or stop the session runner itself.
   - Out: results and refusals for each call; each session's state (from its
     stream), the path of the folder it started in, whether its mod's link is up or lost, whether its running

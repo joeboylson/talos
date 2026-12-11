@@ -119,10 +119,10 @@ export const fakeBoardsTable = () => {
     findBoard: async (boardId) => rows.get(boardId) ?? null,
     saveBoard: async (record, readVersion) => {
       await Promise.resolve();
-      if (rows.get(record.boardId)?.version !== readVersion) return false;
+      if (rows.get(record.boardId)?.version !== readVersion) return "clash";
       rows.set(record.boardId, { ...record, version: readVersion + 1 });
       counts.saves += 1;
-      return true;
+      return "saved";
     },
     listOwnBoards: async (personId) => [...rows.values()].filter((record) => record.ownerPersonId === personId),
     listAllBoards: async () => [...rows.values()],

@@ -1,7 +1,7 @@
 // Reading what a person or a machine sends about boards, at the trust
 // boundary: shapes and sizes only. talos-board checks the rest (ids, paths,
 // moves) and says why it refuses.
-import { BOARD_LIMITS, type StepAsked, type StepHandBack, type StepReport, type SuggestionSent } from "talos-shared";
+import { BOARD_LIMITS, type StepAsked, type StepHandBack, type StepReport, type SuggestionRejected, type SuggestionSent, type SuggestionShown } from "talos-shared";
 import type { NewTask, Requirement, Scope } from "./talos-board";
 
 // What was read, or why it can't be (refused with the code "invalid").
@@ -98,4 +98,18 @@ export const readSuggestionSent = (body: unknown): Read<SuggestionSent> => {
     return unreadable(`a suggestion has step, problem, evidence (a list of short texts), change (the one line to add to the step's instructions) and why, each text up to ${MAX_TEXT} characters`);
   }
   return { value: { step, problem, evidence, change, why } };
+};
+
+// The suggestion the page showed when Accept or Reject was pressed.
+export const readSuggestionShown = (body: unknown): Read<SuggestionShown> => {
+  const atIso = isRecord(body) ? body.atIso : undefined;
+  const change = isRecord(body) ? body.change : undefined;
+  return isText(atIso, MAX_ID) && isText(change) ? { value: { atIso, change } } : unreadable("atIso and change are the suggestion's, as the page showed it");
+};
+
+export const readSuggestionRejected = (body: unknown): Read<SuggestionRejected> => {
+  const shown = readSuggestionShown(body);
+  if (!("value" in shown)) return shown;
+  const why = readTextField(body, "why");
+  return "value" in why ? { value: { ...shown.value, why: why.value } } : why;
 };

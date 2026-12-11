@@ -27,7 +27,12 @@ export type AccountsWatch = {
   runClaudeCode?: RunClaudeCode;
 };
 // noteUsageLimits: what a session's Claude Code reported about its usage.
-export type AccountsWatcher = { noteUsageLimits: (sessionId: string, limits: UsageLimits) => void };
+// noteRestartFailed: the runner couldn't start a session on the account it
+// was moving to, so it's still on its old one.
+export type AccountsWatcher = {
+  noteUsageLimits: (sessionId: string, limits: UsageLimits) => void;
+  noteRestartFailed: (sessionId: string, sessionName: string, reason: string) => Promise<void>;
+};
 
 const NOTHING_READ: UsageCheck = { usage: {}, problems: {}, refused: [] };
 
@@ -41,6 +46,9 @@ export const watchAccounts = ({ sessions, log, tellPage, onChange, runClaudeCode
   // session's account as soon as a talos command records it.
   let knownAccounts: readonly Account[] = [];
   let lastShown: AccountsShown | null = null;
+  // The last move asked for each session, so a failed one can be put back.
+  // null: the machine's own login.
+  let moves: Record<string, { from: string | null; to: string }> = {};
   const report = (shown: AccountsShown, sessionAccounts: Record<string, string>) => {
     lastShown = shown;
     onChange(shown, shown.accounts.length === 0 ? {} : sessionAccounts);
@@ -81,6 +89,7 @@ export const watchAccounts = ({ sessions, log, tellPage, onChange, runClaudeCode
         log.warn(`talos: couldn't move ${nameOf} to ${account!.name} (${result.reason})`);
         continue;
       }
+      moves = { ...moves, [sessionId]: { from: sessionAccounts[sessionId] ?? null, to: account!.name } };
       await setSessionAccount(sessionId, account!.name);
       log.event(`talos: ${nameOf} restarts on ${account!.name} after its turn`);
     }
@@ -120,7 +129,17 @@ export const watchAccounts = ({ sessions, log, tellPage, onChange, runClaudeCode
     const usage = usageFromSession(limits, Date.now());
     if (account && usage) reported = { ...reported, [account]: usage };
   };
+  const noteRestartFailed = async (sessionId: string, sessionName: string, reason: string): Promise<void> => {
+    const { [sessionId]: move, ...otherMoves } = moves;
+    if (!move) return log.warn(`talos: ${sessionName} couldn't restart (${reason})`);
+    moves = otherMoves;
+    const notice = `couldn't move ${sessionName} to ${move.to}; kept ${move.from ?? "the machine's own login"}`;
+    log.warn(`talos: ${notice} (${reason})`);
+    tellPage(`Accounts: ${notice}`);
+    await setSessionAccount(sessionId, move.from).catch((error: unknown) => log.warn(`talos: couldn't save which account ${sessionName} is on (${error})`));
+  };
   return {
+    noteRestartFailed,
     noteUsageLimits: (sessionId, limits) =>
       void noteUsageLimits(sessionId, limits).catch((error: unknown) => log.warn(`talos: couldn't note a session's usage (${error})`)),
   };

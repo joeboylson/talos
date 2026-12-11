@@ -1,7 +1,7 @@
 import type { BunRequest } from "bun";
 import { parseJsonOrNull } from "../json";
 import { SESSION_LIMITS } from "../limits";
-import { readSessionEntries, readSessionList, type SessionEntry, type SessionSummary } from "../shapes";
+import { isPlainObject, readSessionEntries, readSessionList, type SessionEntry, type SessionSummary } from "../shapes";
 import type { UsageLimits } from "../stream/stream-lines";
 
 // What the session runner streams to talos: the session list whenever it
@@ -15,7 +15,10 @@ export type RunnerEvent =
   // given back to the page that sent it (its request id).
   | { type: "message-returned"; sessionId: string; text: string; requestId?: string }
   // What a session's Claude Code reported about its usage limits (see UsageLimits).
-  | { type: "usage-limits"; sessionId: string; limits: UsageLimits };
+  | { type: "usage-limits"; sessionId: string; limits: UsageLimits }
+  // A restart whose new Claude Code didn't start: the session carries on as it
+  // was, on its old env.
+  | { type: "restart-failed"; sessionId: string; reason: string };
 
 // What the session runner sends when it turns a request down: a fixed code a
 // program can check, and a reason to show. A malformed request isn't a refusal:
@@ -87,7 +90,6 @@ export const readSessionEnv = (value: unknown): Record<string, string> | undefin
 const TOOL_RULE = /^[A-Za-z0-9_*:()./@\- ]+$/;
 const isToolRule = (rule: unknown): rule is string => typeof rule === "string" && rule.length <= SESSION_LIMITS.maxToolRuleLength && TOOL_RULE.test(rule);
 const isToolList = (value: unknown): value is string[] => Array.isArray(value) && value.length <= SESSION_LIMITS.maxLockedTools && value.every(isToolRule);
-const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 // undefined when none was sent; null when what was sent isn't one.
 export const readLockedSession = (value: unknown): LockedSession | undefined | null => {
@@ -147,6 +149,11 @@ export const parseRunnerEvent = (line: string): RunnerEvent | null => {
     const sessionId: unknown = Reflect.get(value, "sessionId");
     const message: unknown = Reflect.get(value, "message");
     return typeof sessionId === "string" && typeof message === "string" ? { type: "notice", sessionId, message } : null;
+  }
+  if (eventType === "restart-failed") {
+    const sessionId: unknown = Reflect.get(value, "sessionId");
+    const reason: unknown = Reflect.get(value, "reason");
+    return typeof sessionId === "string" && typeof reason === "string" ? { type: "restart-failed", sessionId, reason } : null;
   }
   if (eventType === "message-returned") {
     const [sessionId, text, requestId] = ["sessionId", "text", "requestId"].map((field) => Reflect.get(value, field));

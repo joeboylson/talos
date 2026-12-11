@@ -36,7 +36,7 @@ writeFileSync(
   // starts a sleeping process group and waits to be stopped.
   const runWorker = async (input) => {
     const { env, set, folder, settings, model, effort } = input;
-    appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ folder, tools: set.tools, settings, model, effort, hasLogin: env.CLAUDE_CODE_OAUTH_TOKEN === ${JSON.stringify(LOGIN)}, hasSessionMark: "CLAUDE_CODE_SESSION_ID" in env }) + "\\n");
+    appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ folder, tools: set.tools, settings, model, effort, hasLogin: env.CLAUDE_CODE_OAUTH_TOKEN === ${JSON.stringify(LOGIN)}, hasSessionMark: "CLAUDE_CODE_SESSION_ID" in env, hasManagerToken: "TALOS_MANAGER_TOKEN" in env || "TALOS_MANAGER_NAME" in env }) + "\\n");
     if (mode === "hold") {
       const child = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
       input.onStarted(child.pid);
@@ -63,7 +63,7 @@ writeFileSync(
 `,
 );
 
-const env = { ...process.env, TALOS_HOME: home, CLAUDE_CODE_SESSION_ID: "claude-conversation-1" };
+const env = { ...process.env, TALOS_HOME: home, CLAUDE_CODE_SESSION_ID: "claude-conversation-1", TALOS_MANAGER_NAME: "fixer", TALOS_MANAGER_TOKEN: "fixer-token" };
 const talos = (mode: "finish" | "hold", ...argv: string[]) => {
   const ran = Bun.spawnSync([process.execPath, script, mode, ...argv], { env, stdin: "ignore" });
   return { stdout: ran.stdout.toString(), stderr: ran.stderr.toString(), exitCode: ran.exitCode };
@@ -108,8 +108,8 @@ test("a finished worker: the reply on stdout, a summary on stderr, and the --jso
   expect(report.name).toMatch(/^web-[a-z0-9]{4}$/);
 
   const call = JSON.parse(readFileSync(calls, "utf8").split("\n")[0]!);
-  // The caller's conversation id is noted, never passed on.
-  expect(call).toMatchObject({ folder: web, tools: ["Read", "Grep", "Glob"], hasSessionMark: false });
+  // The caller's conversation id is noted, never passed on; nor is a manager's token.
+  expect(call).toMatchObject({ folder: web, tools: ["Read", "Grep", "Glob"], hasSessionMark: false, hasManagerToken: false });
 });
 
 test("the ended list: private, newest first, never the message or the reply, and by session", () => {

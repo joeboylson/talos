@@ -1,4 +1,5 @@
 import { ASSIGNMENT_LIMITS as LIMITS } from "./limits";
+import { keptReason } from "./paths";
 import { DONE } from "./shapes";
 import type { Board, Change, Note, Refusal, Task } from "./shapes";
 import { appliesTo, taskOf } from "./tasks";
@@ -20,7 +21,7 @@ export const countTry = (board: Board, taskId: string, step: string, ok: boolean
   if (!task) return refuse("unknown-task", `there is no task ${taskId}`);
   if (!(step in board.workflow.steps)) return refuse("unknown-step", `there is no step ${step}`);
   const failures = ok ? 0 : (task.tries[step] ?? 0) + 1;
-  const reason = `${step} failed ${failures} times in a row${why.trim() === "" ? "" : `; the last said: ${why.trim()}`}`.slice(0, LIMITS.maxTextLength);
+  const reason = `${step} failed ${failures} times in a row${why.trim() === "" ? "" : `; the last said: ${keptReason(why.trim())}`}`.slice(0, LIMITS.maxTextLength);
   const isNowHeld = !ok && failures >= LIMITS.maxFailedTries;
   const heldBecause = task.heldBecause ?? (isNowHeld ? reason : undefined);
   return { board: withTask(board, { ...task, tries: { ...task.tries, [step]: failures }, ...(heldBecause !== undefined && { heldBecause }) }) };

@@ -1,10 +1,11 @@
 // Talos's side of a board: what the server does to a talos-board Board for each
 // request, all pure (the board and the time in, the next board and an answer
 // out). The routes read and save the board; this decides what changes.
-import type { BoardHow, BoardQuestion, BoardStepView, BoardSummary, BoardTaskView, BoardView, StepGiven, StepHandBack, StepReport, StepReported } from "talos-shared";
+import type { BoardHow, BoardQuestion, BoardStepView, BoardSummary, BoardTaskView, BoardView, StepGiven, StepHandBack, StepReport, StepReported, SuggestionShown } from "talos-shared";
 import { openQuestions, shippingHolds } from "./board-questions";
 import {
   DONE,
+  accept,
   addTask,
   applyOutcome,
   applyReport,
@@ -14,6 +15,7 @@ import {
   giveStep,
   holdOverdue,
   nextFor,
+  reject,
   release,
   signal,
   skipStep,
@@ -147,6 +149,9 @@ export const tickTask = (board: Board, taskId: string, ticks: Record<string, str
   const owners = [...new Set(requirementIds.map(ownerOf))];
   const step = board.workflow.steps[task.step];
   if (step === undefined) return refused("unknown-step", `${taskId} is at ${task.step}, which the workflow doesn't have`);
+  // Anywhere else a tick would be an outcome that moves the task on in a worker's place.
+  if (step.ticks !== true) return refused("not-ticking", `${taskId} is at ${task.step}, which isn't a step that ticks`);
+  if (task.claim !== undefined) return refused("claimed", `${taskId} is being worked on; tick once its step is reported`);
   const ticked = owners.reduce<Change>((change, owner) => {
     if ("refused" in change) return change;
     const own = Object.fromEntries(requirementIds.filter((id) => ownerOf(id) === owner).map((id) => [id, ticks[id]!]));
@@ -220,4 +225,23 @@ export const reportTaskStep = (board: Board, taskId: string, by: string, sent: S
   if (step.worker === undefined) return refused("not-worker", `${task.step} isn't a worker's step`);
   const reported = applyReport(board, taskId, sent.report, { nowIso, by });
   return "refused" in reported ? { board: reported.board, answer: reported } : { board: reported.board, answer: { ok: reportedAt(reported.board, taskId, reported.questions) } };
+};
+
+// A person decides only the suggestion they were shown: one that changed (or was
+// decided) since is refused, for them to look again.
+const shownIsPending = (board: Board, shown: SuggestionShown): boolean => {
+  const { pending } = board.suggestions;
+  return pending !== undefined && pending.atIso === shown.atIso && pending.change === shown.change;
+};
+const SUGGESTION_CHANGED = "the suggestion changed; look again";
+
+export const acceptShownSuggestion = (board: Board, shown: SuggestionShown): Work<{ step: string; change: string }> => {
+  if (board.suggestions.pending !== undefined && !shownIsPending(board, shown)) return refused("suggestion-changed", SUGGESTION_CHANGED);
+  const worked = accept(board);
+  return "refused" in worked ? { answer: worked } : { board: worked.board, answer: { ok: { step: worked.step, change: worked.change } } };
+};
+
+export const rejectShownSuggestion = (board: Board, shown: SuggestionShown, why: string): Work<null> => {
+  if (board.suggestions.pending !== undefined && !shownIsPending(board, shown)) return refused("suggestion-changed", SUGGESTION_CHANGED);
+  return fromChange(reject(board, why), () => null);
 };

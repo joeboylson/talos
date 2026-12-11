@@ -160,6 +160,8 @@ const readBoard = async (boardName: string): Promise<BoardView> =>
   (await fetch(`${SERVER}/api/boards/${boardName}`, { headers: { Cookie: `talos_session=${adminSession}` } })).json() as Promise<BoardView>;
 const taskIn = async (boardName: string, taskId: string) => (await readBoard(boardName)).tasks.find((task) => task.id === taskId)!;
 const dialog = (page: Page) => page.getByRole("dialog");
+// Past the Accept's own reload, so the held answer comes last.
+const LATE_ANSWER_MS = 1500;
 const BOARD_CHECKS: Check[] = [
   ...[false, true].map((isPhone) => ({
     name: `a board shows its steps and their tasks, and a task opens on its own page${isPhone ? " (phone)" : ""}`,
@@ -218,13 +220,20 @@ const BOARD_CHECKS: Check[] = [
     },
   },
   {
-    name: "accepting the suggestion adds it; rejecting asks why first",
+    name: "accepting the suggestion asks first and adds it; rejecting asks why first",
     path: "/boards",
     run: async (page) => {
       const accepted = await freshBoard();
       await page.goto(`${SERVER}/boards/${accepted}`);
       await see(page, "Never promise a date; say when we'll write again instead.");
       await button(page, "Accept").click();
+      await dialog(page).getByText("Never promise a date; say when we'll write again instead.").waitFor();
+      await dialog(page).getByRole("button", { name: "Cancel" }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      expectEqual((await readBoard(accepted)).suggestion !== undefined, true, "after Cancel");
+      await button(page, "Accept").click();
+      await dialog(page).getByRole("button", { name: "Accept" }).click();
+      await dialog(page).waitFor({ state: "detached" });
       await button(page, "Accept").waitFor({ state: "detached" });
       expectEqual((await readBoard(accepted)).suggestion, undefined, "after Accept");
       const rejected = await freshBoard();
@@ -235,6 +244,78 @@ const BOARD_CHECKS: Check[] = [
       await dialog(page).waitFor({ state: "detached" });
       await button(page, "Accept").waitFor({ state: "detached" });
       expectEqual((await readBoard(rejected)).suggestion, undefined, "after Reject");
+    },
+  },
+  {
+    name: "a refused Accept says why, in its dialog",
+    path: "/boards",
+    run: async (page) => {
+      const boardName = await freshBoard();
+      await page.goto(`${SERVER}/boards/${boardName}`);
+      await button(page, "Accept").click();
+      // Decided elsewhere while the dialog was open.
+      const rejectedElsewhere = await page.evaluate(
+        `fetch("/api/boards/${boardName}").then((response) => response.json()).then(({ suggestion }) => fetch("/api/boards/${boardName}/suggestion/reject", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ atIso: suggestion.atIso, change: suggestion.change, why: "decided in another tab" }) })).then((response) => response.ok)`,
+      );
+      expectEqual(rejectedElsewhere, true, "rejected in another tab");
+      await dialog(page).getByRole("button", { name: "Accept" }).click();
+      expectEqual(await dialog(page).getByRole("alert").textContent(), "no suggestion is waiting", "the refusal");
+      expectEqual(await dialog(page).getByRole("button", { name: "Accept" }).isEnabled(), true, "Accept after the refusal");
+    },
+  },
+  {
+    name: "a refresh that answers late doesn't bring back the old board",
+    path: "/boards",
+    run: async (page) => {
+      const boardName = await freshBoard();
+      await page.goto(`${SERVER}/boards/${boardName}`);
+      await button(page, "Accept").waitFor();
+      // The next load of the board answers with what it read, but only after the Accept's own reload.
+      let isHoldingNext = true;
+      await page.route(`**/api/boards/${boardName}`, async (route) => {
+        const response = await route.fetch();
+        if (isHoldingNext) {
+          isHoldingNext = false;
+          await Bun.sleep(LATE_ANSWER_MS);
+        }
+        await route.fulfill({ response });
+      });
+      await page.evaluate("dispatchEvent(new Event('focus'))");
+      await button(page, "Accept").click();
+      await dialog(page).getByRole("button", { name: "Accept" }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      await button(page, "Accept").waitFor({ state: "detached" });
+      await Bun.sleep(LATE_ANSWER_MS);
+      expectEqual(await button(page, "Accept").count(), 0, "Accept buttons after the late answer");
+    },
+  },
+  {
+    name: "a board that doesn't load says so, and shows once it does; the managers failing doesn't hide it",
+    path: "/boards",
+    run: async (page) => {
+      const boardName = await freshBoard();
+      await page.route("**/api/managers", (route) => route.fulfill({ status: 500 }));
+      await page.route(`**/api/boards/${boardName}`, (route) => route.fulfill({ status: 500 }));
+      await page.goto(`${SERVER}/boards/${boardName}`);
+      await see(page, "Couldn't load the board");
+      await page.unroute(`**/api/boards/${boardName}`);
+      await page.getByRole("region", { name: "approve" }).waitFor({ timeout: WAIT_MS * 2 });
+      expectEqual(await page.getByRole("region", { name: "Managers" }).count(), 0, "the Managers section");
+    },
+  },
+  {
+    name: "a question that blocks shipping asks before its answer is sent",
+    path: "/boards",
+    run: async (page) => {
+      const boardName = await freshBoard();
+      await page.goto(`${SERVER}/boards/${boardName}`);
+      await page.getByLabel("Jo's kettle is past its warranty by a week. Refund in full anyway?").fill("Yes");
+      await page.keyboard.press("Enter");
+      await dialog(page).getByText("Yes", { exact: true }).waitFor();
+      expectEqual((await readBoard(boardName)).questions.map((question) => question.id), ["q1", "q2"], "the open questions while asking");
+      await dialog(page).getByRole("button", { name: "Send" }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      expectEqual((await readBoard(boardName)).questions.map((question) => question.id), ["q2"], "the open questions after Send");
     },
   },
   {

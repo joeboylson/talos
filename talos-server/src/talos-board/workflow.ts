@@ -5,6 +5,13 @@ const STEP_KEYS = ["worker", "run", "wait", "model", "effort", "for", "instructi
 const DOERS = ["worker", "run", "wait"];
 const WORKER_KINDS = ["read", "edit"];
 const MIN_PASSES = 1;
+// What a worker step's model and effort may be: talos-shared's, copied here (a
+// module imports nothing of talos's), and a talos-server test keeps the two the same.
+export const MODEL_ALIASES = ["sonnet", "opus", "haiku", "fable"] as const;
+export const FULL_MODEL_ID = /^claude-[a-z0-9-]+$/;
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+const TEXT_KEYS = ["instructions", "run", "wait", "lock", "model", "effort"];
+const LIST_KEYS = ["for", "proof", "needs", "inputs"];
 const DURATION = /^([1-9]\d{0,5})(m|h|d)$/;
 const UNIT_MS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000 };
 
@@ -25,7 +32,16 @@ const stepProblems = (name: string, step: unknown, names: string[]): string[] =>
   const hasBadWorker = step.worker !== undefined && !WORKER_KINDS.includes(step.worker as string);
   const deadlineProblem = step.deadline === undefined ? undefined : step.wait === undefined ? "only a wait step has a deadline" : durationMs(step.deadline) === undefined ? "deadline is minutes, hours or days, like 30m, 4h or 2d" : undefined;
   const hasBadPasses = step.max_passes !== undefined && !(typeof step.max_passes === "number" && step.max_passes >= MIN_PASSES);
+  const notText = TEXT_KEYS.filter((key) => step[key] !== undefined && typeof step[key] !== "string");
+  const notList = LIST_KEYS.filter((key) => step[key] !== undefined && !(Array.isArray(step[key]) && (step[key] as unknown[]).every((item) => typeof item === "string")));
+  const hasBadModel = typeof step.model === "string" && !(MODEL_ALIASES as readonly string[]).includes(step.model) && !FULL_MODEL_ID.test(step.model);
+  const hasBadEffort = typeof step.effort === "string" && !(EFFORT_LEVELS as readonly string[]).includes(step.effort);
   return [
+    ...notText.map((key) => `${name}: ${key} must be text`),
+    ...notList.map((key) => `${name}: ${key} must be a list of names`),
+    ...(step.ticks !== undefined && typeof step.ticks !== "boolean" ? [`${name}: ticks is true or false`] : []),
+    ...(hasBadModel ? [`${name}: model is ${MODEL_ALIASES.join(", ")} or a full model id (like claude-sonnet-5-5)`] : []),
+    ...(hasBadEffort ? [`${name}: effort is ${EFFORT_LEVELS.join(", ")}`] : []),
     ...(doers.length === 1 ? [] : [`${name}: needs exactly one of ${DOERS.join(", ")} (has ${doers.length})`]),
     ...(hasBadWorker ? [`${name}: worker is one of ${WORKER_KINDS.join(", ")}`] : []),
     ...(asList(step.next).length > 0 ? [] : [`${name}: next must list at least one step`]),

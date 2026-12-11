@@ -119,3 +119,26 @@ describe("deadlines", () => {
     expect(problemsOf(flow({ a: { wait: "go", deadline: "soon", next: ["done"] } }))).toEqual(["a: deadline is minutes, hours or days, like 30m, 4h or 2d"]);
   });
 });
+
+describe("each value's type", () => {
+  test("texts, lists of names and ticks are checked", () => {
+    expect(problemsOf(flow({ a: step({ instructions: ["do it"], lock: 3, for: "task", proof: [1], needs: "b", inputs: "notes", ticks: "yes" }) }))).toEqual([
+      "a: instructions must be text",
+      "a: lock must be text",
+      "a: for must be a list of names",
+      "a: proof must be a list of names",
+      "a: needs must be a list of names",
+      "a: inputs must be a list of names",
+      "a: ticks is true or false",
+    ]);
+    expect(problemsOf(flow({ a: { run: ["make"], next: ["done"] }, b: { wait: 5, next: ["done"] } }))).toEqual(["a: run must be text", "b: wait must be text"]);
+  });
+
+  test("a model is an alias or a full model id, and an effort is one of the levels", () => {
+    expect(problemsOf(flow({ a: step({ model: "haiku", effort: "xhigh" }), b: step({ model: "claude-sonnet-5-5", effort: "low" }) }))).toEqual([]);
+    expect(problemsOf(flow({ a: step({ model: "gpt", effort: "huge" }) }))).toEqual([
+      "a: model is sonnet, opus, haiku, fable or a full model id (like claude-sonnet-5-5)",
+      "a: effort is low, medium, high, xhigh, max",
+    ]);
+  });
+});

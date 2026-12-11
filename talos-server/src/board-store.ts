@@ -26,7 +26,7 @@ export type KeptWork<T> = { kept?: Kept; answer: Answer<T> };
 const MAX_SAVE_TRIES = 5;
 
 const NOT_FOUND_CODES = ["unknown-task", "unknown-board", "unknown-requirement", "unknown-manager", "unknown-question"];
-const CONFLICT_CODES = ["claimed", "locked", "waiting", "held", "done", "assignment-open", "assignment-closed", "not-claimer", "not-held", "cannot-close", "duplicate-id", "not-claimed", "no-assignment", "busy", "name-taken", "answered", "not-running", "limit-reached"];
+const CONFLICT_CODES = ["claimed", "locked", "waiting", "held", "done", "assignment-open", "assignment-closed", "not-claimer", "not-held", "cannot-close", "duplicate-id", "not-claimed", "no-assignment", "busy", "name-taken", "answered", "not-running", "limit-reached", "suggestion-changed", "not-ticking"];
 const FORBIDDEN_CODES = ["out-of-scope", "wrong-way", "not-you"];
 const statusOf = (code: string): number => (NOT_FOUND_CODES.includes(code) ? 404 : CONFLICT_CODES.includes(code) ? 409 : FORBIDDEN_CODES.includes(code) ? 403 : 400);
 
@@ -57,17 +57,21 @@ export const giveUnlessHeld = (kept: Kept, taskId: string, give: (board: Board) 
   return { ...(worked.board !== undefined && { kept: { ...kept, board: worked.board } }), answer: worked.answer };
 };
 
-// A report's questions are kept for the owner (from: who asked) and logged,
-// and go back with their ids, as a manager forwards them (forwardedQuestion).
-export const reportKeepingQuestions = (kept: Kept, taskId: string, from: string, atIso: string, log: Logger, boardName: string, report: (board: Board) => ReturnType<typeof reportTaskStep>): KeptWork<{ step: string; questions: string[] }> => {
+// A report's questions are kept for the owner (from: who asked), and go back
+// with their ids, as a manager forwards them (forwardedQuestion).
+export const reportKeepingQuestions = (kept: Kept, taskId: string, from: string, atIso: string, report: (board: Board) => ReturnType<typeof reportTaskStep>): KeptWork<{ step: string; questions: string[] }> => {
   const step = kept.board.tasks.find((task) => task.id === taskId)?.step ?? "";
   const worked = report(kept.board);
   const questions = "ok" in worked.answer ? worked.answer.ok.questions : [];
-  if (questions.length > 0) log.event(`questions from ${taskId} on board ${boardName}: ${questions.join(" | ")}`);
   const keptQuestions: BoardQuestion[] = keepQuestions(kept.questions, questions, { task: taskId, step, from, atIso });
   const asked = keptQuestions.slice(kept.questions.length).map((question) => forwardedQuestion(question, LIMITS.maxDecisionQuestionLength));
   const answer = "ok" in worked.answer ? { ok: { ...worked.answer.ok, questions: asked } } : worked.answer;
   return { kept: { ...kept, board: worked.board ?? kept.board, questions: keptQuestions }, answer };
+};
+
+// Logged once the report is saved, not inside the work, which a clash runs again.
+export const logAskedQuestions = (log: Logger, answer: Answer<{ questions: string[] }>, taskId: string, boardName: string): void => {
+  if ("ok" in answer && answer.ok.questions.length > 0) log.event(`questions from ${taskId} on board ${boardName}: ${answer.ok.questions.join(" | ")}`);
 };
 
 export const createBoardStore = (boardsTable: BoardsTable, checks: RequestChecks, findMachineForRequest: FindMachine, log: Logger, nowMs: () => number) => {
@@ -117,7 +121,9 @@ export const createBoardStore = (boardsTable: BoardsTable, checks: RequestChecks
     };
     const isSame = changed.boardJson === record.boardJson && changed.managersJson === record.managersJson && changed.questionsJson === record.questionsJson;
     if (isSame) return worked.answer;
-    if (await boardsTable.saveBoard(changed, record.version)) {
+    const saved = await boardsTable.saveBoard(changed, record.version);
+    if (saved === "full") return { refused: { code: "board-full", reason: "the board is too big to save; start a new board for new tasks" } };
+    if (saved === "saved") {
       noticeHolds(record, before.board, JSON.parse(changed.boardJson) as Board);
       return worked.answer;
     }

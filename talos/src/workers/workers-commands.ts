@@ -1,7 +1,7 @@
 // The workers commands: start one, list those running or ended, stop one.
 // Every one sweeps first, so a leftover worker never holds a slot.
 import { homedir } from "node:os";
-import { isIdentifierName, toIdentifierName, LIMITS } from "talos-shared";
+import { ENV_KEYS, isIdentifierName, toIdentifierName, LIMITS } from "talos-shared";
 import { accountForWorker, noteWorkerUsage, type WorkerAccount } from "../accounts";
 import { askText, isPersonThere, say, tell } from "../ask";
 import { EXIT_CODES, cliError, formatTable, usageError, type Flags } from "../cli";
@@ -245,6 +245,8 @@ const runInSlot = async (
 ): Promise<WorkerResult> => {
   const stopping = new AbortController();
   const stop = () => stopping.abort();
+  // A manager's token stays with the manager: its workers never get it.
+  const { [ENV_KEYS.managerToken]: _token, [ENV_KEYS.managerName]: _name, ...ownEnv } = process.env;
   STOP_SIGNALS.forEach((signal) => process.on(signal, stop));
   try {
     return await deps.runWorker({
@@ -252,7 +254,7 @@ const runInSlot = async (
       folder: place.path,
       message,
       set,
-      env: toEnv(buildSessionEnv(process.env, account?.env ?? {})),
+      env: toEnv(buildSessionEnv(ownEnv, account?.env ?? {})),
       timeoutMs,
       ...(model && { model }),
       ...(effort && { effort }),

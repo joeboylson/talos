@@ -1,3 +1,4 @@
+import { cancelAssignment } from "./claims";
 import { countTry, isHeld } from "./holds";
 import { ASSIGNMENT_LIMITS as LIMITS } from "./limits";
 import { findMachinePath } from "./paths";
@@ -27,6 +28,8 @@ export type Outcome = {
   // The step couldn't be done (a report with status "failed"): a failed try even
   // at a step with no on_fail, where the task stays put.
   failed?: boolean;
+  // The assignment a worker's report is kept in: the visit keeps only its id.
+  assignment?: string;
 };
 
 const refuse = (code: string, reason: string): { refused: Refusal } => ({ refused: { code, reason } });
@@ -183,7 +186,7 @@ const visitOf = (d: Draft): Visit => {
     atIso: d.outcome.atIso,
     move: d.move,
     ...(note !== "" && { note }),
-    proof: d.outcome.proof,
+    proof: d.outcome.assignment === undefined ? d.outcome.proof : { assignment: d.outcome.assignment },
     ...(isSentBack(d) && { sentBack: true as const }),
     ...(d.spinoffs.length > 0 && { spinoffs: d.spinoffs }),
     ...(d.followups.length > 0 && { followups: d.followups }),
@@ -238,12 +241,23 @@ const isFailure = (d: Draft): boolean => d.outcome.failed === true || (d.step.on
 const countThisTry = (board: Board, d: Draft): Change =>
   d.move === d.task.step && !isFailure(d) ? { board } : countTry(board, d.task.id, d.task.step, !isFailure(d), d.outcome.note);
 
+// A go-ahead is used up: leaving a wait clears its signal, and so does arriving at
+// one, so a signal sent before the task got there (or on an earlier pass) doesn't count.
+const withoutUsedSignals = (board: Board, task: Task, to: string): Board => {
+  if (to === task.step || board.signals[task.id] === undefined) return board;
+  const used = [board.workflow.steps[task.step]?.wait, board.workflow.steps[to]?.wait].filter((name) => name !== undefined);
+  const kept = (board.signals[task.id] ?? []).filter((name) => !used.includes(name));
+  return { ...board, signals: { ...board.signals, [task.id]: kept } };
+};
+
 // The outcome is the report a claim was waiting for, so the claim ends with it
-// (and with it the lock it held).
+// (and with it the lock it held). Its assignment is cancelled, so it can't be
+// reported on later; a report that is that assignment's replaces it (applyReport).
 const record = (d: Draft): Change => {
-  const { claim: _reported, ...unclaimed } = d.task;
-  const moved = withTask(d.board, { ...unclaimed, step: d.move, history: [...d.task.history, visitOf(d)] });
-  return then(addSpinoffs(moved, d), (withSpinoffs) => then(addFollowups(withSpinoffs, d), (withFollowups) => countThisTry(withFollowups, d)));
+  const { claim: ended, ...unclaimed } = d.task;
+  const moved = withoutUsedSignals(withTask(d.board, { ...unclaimed, step: d.move, history: [...d.task.history, visitOf(d)] }), d.task, d.move);
+  const cancelled = ended?.assignment === undefined ? moved : cancelAssignment(moved, ended.assignment, d.outcome.atIso);
+  return then(addSpinoffs(cancelled, d), (withSpinoffs) => then(addFollowups(withSpinoffs, d), (withFollowups) => countThisTry(withFollowups, d)));
 };
 
 // What a step came to, written to the board: the move, the ticks, new spinoffs
@@ -272,5 +286,5 @@ export const skipStep = (board: Board, taskId: string, atIso: string): Change =>
   if (appliesTo(step, task)) return refuse("applies", `${task.step} is for ${taskId}, so it can't be skipped`);
   const why = step.ticks === true && task.requirements.length === 0 ? "has nothing to tick" : `is for ${(step.for ?? []).join(", ")}`;
   const visit: Visit = { step: task.step, atIso, move: step.next[0]!, proof: {}, note: `skipped: ${task.step} ${why}` };
-  return { board: withTask(board, { ...task, step: visit.move, history: [...task.history, visit] }) };
+  return { board: withoutUsedSignals(withTask(board, { ...task, step: visit.move, history: [...task.history, visit] }), task, visit.move) };
 };

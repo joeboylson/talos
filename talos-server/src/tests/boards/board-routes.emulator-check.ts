@@ -176,6 +176,17 @@ describe("two writers at once", () => {
   });
 });
 
+describe("a full board", () => {
+  test("a row over DynamoDB's item size is refused as full, and the board is kept as it was", async () => {
+    const { routes } = setUp();
+    const name = await makeBoard(routes);
+    const record = (await realTable.listOwnBoards(personIdOf(JOE))).find((each) => each.boardName === name)!;
+    const tooBig = { ...record, boardJson: "x".repeat(500 * 1024) };
+    expect(await realTable.saveBoard(tooBig, record.version)).toBe("full");
+    expect((await realTable.findBoard(record.boardId))?.boardJson).toBe(record.boardJson);
+  });
+});
+
 describe("claims", () => {
   test("a machine hands a claim back at once; a free wait counts no try, and only the claimer can", async () => {
     const { routes } = setUp();

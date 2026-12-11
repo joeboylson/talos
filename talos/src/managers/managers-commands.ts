@@ -143,30 +143,36 @@ const startManager = async (link: ServerLink, name: string, typedFolder: string 
   await sessions.ensureRunning();
   const sessionId = crypto.randomUUID();
   const { settings, token } = await callManagers<ManagerStarted>(link, "POST", [name, "start"], { sessionId });
-  await writeManagerFile({ name, token, sessionId, folder: place.path, claims: {} });
-  // Recorded first, so the running talos never takes it for one on no account.
-  const account = await accountToStartOn();
-  await recordSessionAccount(sessionId, account);
   const hours = settings.limits.hours ?? MANAGER_LIMITS.defaultHours;
-  const set = managerTools(name, settings.workers);
-  const started = await sessions.start(sessionId, place.folderName, place.path, {
-    name,
-    ...(account && { env: account.env }),
-    locked: {
-      tools: [...set.tools],
-      allowedTools: [...set.allowedTools],
-      settings: managerSettings([...talosCommandLine(), "managers", "hook"]),
-      // In its environment only, so its own talos commands carry it; never in
-      // its command line or its conversation.
-      env: { [ENV_KEYS.managerName]: name, [ENV_KEYS.managerToken]: token },
-      stopAfterMs: hours * MS_PER_HOUR,
-      ...(flags.model !== undefined && { model: flags.model }),
-    },
-  });
-  if (!started.ok) {
-    await callManagers(link, "POST", [name, "stop"]);
+  // However starting fails from here, the server is told, so it isn't left running.
+  const startSession = async (): Promise<void> => {
+    await writeManagerFile({ name, token, sessionId, folder: place.path, claims: {} });
+    // Recorded first, so the running talos never takes it for one on no account.
+    const account = await accountToStartOn();
+    await recordSessionAccount(sessionId, account);
+    const set = managerTools(name, settings.workers);
+    const started = await sessions.start(sessionId, place.folderName, place.path, {
+      name,
+      ...(account && { env: account.env }),
+      locked: {
+        tools: [...set.tools],
+        allowedTools: [...set.allowedTools],
+        settings: managerSettings([...talosCommandLine(), "managers", "hook"]),
+        // In its environment only, so its own talos commands carry it; never in
+        // its command line or its conversation.
+        env: { [ENV_KEYS.managerName]: name, [ENV_KEYS.managerToken]: token },
+        stopAfterMs: hours * MS_PER_HOUR,
+        ...(flags.model !== undefined && { model: flags.model }),
+      },
+    });
+    if (!started.ok) throw cliError(`manager ${name} couldn't start: ${started.reason}`);
+  };
+  try {
+    await startSession();
+  } catch (error) {
     await rm(managerFile(name), { force: true });
-    throw cliError(`manager ${name} couldn't start: ${started.reason}`);
+    await callManagers(link, "POST", [name, "stop"], { sessionId });
+    throw error;
   }
   const sent = await sessions.send(sessionId, managerPrompt(settings));
   if (!sent.ok) tell(`talos: manager ${name} started, but its first message didn't go in (${sent.reason})`);
@@ -201,7 +207,8 @@ export const endManagerSession = async (sessionId: string, readLink: () => Promi
   const ended = (await readManagerFiles()).find((file) => file.sessionId === sessionId);
   if (ended === undefined) return;
   await rm(managerFile(ended.name), { force: true });
-  await callManagers(await readLink(), "POST", [ended.name, "stop"]);
+  // Its session id, so a newer run of the same manager isn't stopped with it.
+  await callManagers(await readLink(), "POST", [ended.name, "stop"], { sessionId });
 };
 
 // A manager past a limit: the reason is told, then its own session is
@@ -270,11 +277,14 @@ const planFor = async (link: ServerLink, name: string, taskId: string, action: "
   return { next, plan };
 };
 
+// A manager's workers edit only where a person confirmed when starting it,
+// never where the manager itself says (--confirm-edit).
 const stepTask = async (link: ServerLink, name: string, taskId: string, flags: Flags, deps: BoardsDeps): Promise<void> => {
   const planned = await planFor(link, name, taskId, "step");
   if (planned === null) return;
   const file = await readManagerFile(name);
-  await doStep(planned.plan, managerStepCalls(link, name, taskId, "step"), flags, deps, file?.folder);
+  const { confirmEdit: _notTheManagers, ...ownFlags } = flags;
+  await doStep(planned.plan, managerStepCalls(link, name, taskId, "step"), ownFlags, deps, file?.folder);
 };
 
 const claimTask = async (link: ServerLink, name: string, taskId: string, deps: BoardsDeps): Promise<void> => {
@@ -287,7 +297,7 @@ const claimTask = async (link: ServerLink, name: string, taskId: string, deps: B
   if (!isInsideFolder(file.folder, place.path)) throw cliError(`${taskId}'s folder ${place.folderName} is outside the folder ${name} was started in, so it can't work there; step it with a worker instead`);
   const given = await callManagers<StepGiven>(link, "POST", [name, "tasks", taskId, "claim"], { facts });
   if (given.kind !== "worker") throw cliError(`${taskId} at ${given.step} isn't a worker's step`);
-  await changeClaims(name, (claims) => ({ ...claims, [taskId]: { path: place.path, can: given.can } }));
+  await changeClaims(name, (claims) => ({ ...claims, [taskId]: { path: place.path, can: given.can, untilIso: given.untilIso } }));
   const reportFile = join(place.path, reportFileName(taskId));
   const readOnly = given.can === "read" ? ["This is a read step: change no files there except your report."] : [];
   const lines = [`Claimed ${taskId} at ${given.step}. Work in: ${place.path}`, ...readOnly, `When done, write your FHIR report (JSON) to ${reportFile} and run: talos managers ${name} report ${taskId} ${reportFile}`];
@@ -313,8 +323,8 @@ const reportTask = async (link: ServerLink, name: string, taskId: string, typedF
   if ((await lstat(path).catch(() => null))?.isFile() !== true) throw cliError(`there's no file ${typedFile}`);
   const report = parseJsonOrNull(await Bun.file(path).text());
   if (report === null) throw cliError(`${typedFile} isn't JSON: write the FHIR report as JSON`);
-  const reported = await callManagers<StepReported>(link, "POST", [name, "tasks", taskId, "report"], { report });
-  await changeClaims(name, ({ [taskId]: _done, ...others }) => others);
+  // A refused report ends the board's claim too: it claims again to retry.
+  const reported = await callManagers<StepReported>(link, "POST", [name, "tasks", taskId, "report"], { report }).finally(() => changeClaims(name, ({ [taskId]: _done, ...others }) => others));
   await rm(path, { force: true });
   reported.questions.forEach((question) => tell(forwardLine(question)));
   say(`${taskId}\t${reported.step}`);
@@ -374,12 +384,15 @@ export const hookAnswer = async (raw: string, env: Record<string, string | undef
   const typedPath = EDIT_PATH_KEYS.map((key) => toolInput[key]).find((value): value is string => typeof value === "string");
   const realPath = typedPath === undefined ? undefined : await realPathOf(isAbsolute(typedPath) ? typedPath : resolve(cwd, typedPath));
   const command = typeof toolInput.command === "string" ? toolInput.command : undefined;
-  const decision = decideToolCall({ tool, ...(command !== undefined && { command }), ...(realPath !== undefined && { realPath }) }, name, file.claims, file.folder);
+  const decision = decideToolCall({ tool, ...(command !== undefined && { command }), ...(realPath !== undefined && { realPath }) }, name, file.claims, file.folder, Date.now());
   return decision === null ? "" : denial(decision);
 };
 
 const runHook = async (deps: BoardsDeps): Promise<void> => {
-  const answer = await hookAnswer(await deps.readStdin(), process.env).catch((error: unknown) => denial(`the manager's hook failed: ${error}`));
+  const answer = await deps
+    .readStdin()
+    .then((raw) => hookAnswer(raw, process.env))
+    .catch((error: unknown) => denial(`the manager's hook failed: ${error}`));
   if (answer !== "") say(answer);
 };
 

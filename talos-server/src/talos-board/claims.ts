@@ -1,6 +1,7 @@
 import { canChange } from "./fhir";
 import { isHeld } from "./holds";
 import { ASSIGNMENT_LIMITS as LIMITS } from "./limits";
+import { keptReason } from "./paths";
 import { DONE } from "./shapes";
 import type { Board, Change, Refusal, Task } from "./shapes";
 import { taskOf } from "./tasks";
@@ -52,7 +53,7 @@ export const cancelAssignment = (board: Board, assignmentId: string, atIso: stri
   ...board,
   assignments: board.assignments.map((each) => {
     if (each.fhir.id !== assignmentId) return each;
-    const why = rejectedBecause?.slice(0, LIMITS.maxTextLength);
+    const why = rejectedBecause === undefined ? undefined : keptReason(rejectedBecause).slice(0, LIMITS.maxTextLength);
     const fhir = canChange(each.fhir.status, "cancelled")
       ? { ...each.fhir, status: "cancelled" as const, ...(each.fhir.executionPeriod !== undefined && { executionPeriod: { ...each.fhir.executionPeriod, end: atIso } }), ...(why !== undefined && { statusReason: { text: why } }) }
       : each.fhir;

@@ -413,6 +413,7 @@ export const runApp = async (renderer: CliRenderer, machine: AppMachine, { isCol
     // An open chat shows its own.
     if (!("sessionId" in event) || (page.kind === "session" && page.sessionId === event.sessionId)) return;
     if (event.type === "notice") show(`${nameOf(event.sessionId)}: ${event.message}`);
+    if (event.type === "restart-failed") show(`${nameOf(event.sessionId)}: couldn't switch accounts; kept the old one`);
     if (event.type !== "message-returned" || !event.requestId || !sentIds.has(event.requestId)) return;
     drafts.giveBack(event.sessionId, event.text);
     show(`${nameOf(event.sessionId)}: a message wasn't sent, so it's back in its message box`);

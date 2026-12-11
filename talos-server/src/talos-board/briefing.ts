@@ -1,6 +1,7 @@
 import { REPORT_FORMAT } from "./fhir";
 import { ASSIGNMENT_LIMITS as LIMITS } from "./limits";
 import { FOLLOWUP, SPINOFF, isFinalPass } from "./moves";
+import { reportProof } from "./reports";
 import { DONE } from "./shapes";
 import type { Board, Input, Refusal, Requirement, Step, Task, Visit } from "./shapes";
 import { childrenOf, taskOf } from "./tasks";
@@ -39,19 +40,25 @@ const subTaskLine = (child: Task): string => {
 const foundTitles = (label: string, found: Visit["spinoffs"]): string[] => (found === undefined ? [] : [`${label}: ${found.map((each) => each.title).join("; ")}`]);
 const visitHead = (visit: Visit): string => `- ${visit.step} -> ${visit.move}${visit.sentBack === true ? " (sent back)" : ""}`;
 
-const visitWhole = (visit: Visit): string =>
+// A worker's visit names its assignment; what its report said is read from there.
+const proofOf = (board: Board, visit: Visit): Record<string, string> => {
+  const kept = visit.proof.assignment === undefined ? undefined : board.assignments.find((each) => each.fhir.id === visit.proof.assignment && each.isAccepted);
+  return kept === undefined ? visit.proof : reportProof(kept.fhir);
+};
+
+const visitWhole = (board: Board, visit: Visit): string =>
   [
     `${visitHead(visit)} at ${visit.atIso}${visit.note === undefined ? "" : `: ${visit.note}`}`,
-    ...Object.entries(visit.proof).map(([what, said]) => indent(`${what}: ${said}`)),
+    ...Object.entries(proofOf(board, visit)).map(([what, said]) => indent(`${what}: ${said}`)),
     ...[...foundTitles("spinoffs made", visit.spinoffs), ...foundTitles("follow-ups noted", visit.followups)].map(indent),
   ].join("\n");
 
 const visitShort = (visit: Visit): string => `${visitHead(visit)}${visit.note === undefined ? "" : `: ${oneLine(visit.note)}`}`;
 
 // Oldest first. Trimmed, the older visits are a line each and the newest stay whole.
-const historyLines = (history: Visit[], isTrimmed: boolean): string[] => {
+const historyLines = (board: Board, history: Visit[], isTrimmed: boolean): string[] => {
   const older = isTrimmed ? history.slice(0, Math.max(0, history.length - KEEP_WHOLE)) : [];
-  return [...older.map(visitShort), ...history.slice(older.length).map(visitWhole)];
+  return [...older.map(visitShort), ...history.slice(older.length).map((visit) => visitWhole(board, visit))];
 };
 
 // "done" is only offered to a task that may close early: nothing under it, nothing to tick.
@@ -107,7 +114,7 @@ const compose = (board: Board, task: Task, step: Step, facts: Record<string, str
     wants(step, "refs") ? section("Its references:", Object.entries(task.refs).map(([name, value]) => `- ${name}: ${value}`)) : "",
     wants(step, "requirements") ? section("Its requirements:", task.requirements.map(requirementLine)) : "",
     wants(step, "tasks") ? section("Its sub-tasks, as the board has them now:", children.map(subTaskLine)) : "",
-    wants(step, "history") ? section("What has been done on it so far (oldest first):", historyLines(task.history, cut.isTrimmed)) : "",
+    wants(step, "history") ? section("What has been done on it so far (oldest first):", historyLines(board, task.history, cut.isTrimmed)) : "",
     wants(step, "notes") ? section("Notes left on it:", notes.map((note) => `- ${note.by} at ${note.atIso}: ${note.text}`)) : "",
     section("Facts the board gathered just now:", factLines(facts)),
     `Your step, ${task.step}:\n${step.instructions?.trim() ?? "(no instructions for this step)"}`,

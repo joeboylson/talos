@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { FhirTask } from "../fhir";
+import { ASSIGNMENT_LIMITS as LIMITS } from "../limits";
 import { applyOutcome } from "../moves";
 import { readReport } from "../reports";
 import type { Read } from "../reports";
@@ -142,9 +143,12 @@ describe("readReport: spinoffs, follow-ups and questions", () => {
     expect(result.notes).toEqual([]);
   });
 
-  test("a report that is only too big with its questions is taken without them", () => {
-    const questions = Array.from({ length: 20 }, (_, index): [string, string] => ["note", `question: ${"?".repeat(250)} ${index}`]);
-    expect(got(read(atStep("review"), review(...questions))).questions).toHaveLength(20);
+  test("questions are held to a count, a length and the path check", () => {
+    const asking = (count: number, text = "which port?") => Array.from({ length: count }, (): [string, string] => ["note", `question: ${text}`]);
+    expect(got(read(atStep("review"), review(...asking(LIMITS.maxQuestions)))).questions).toHaveLength(LIMITS.maxQuestions);
+    expect(code(read(atStep("review"), review(...asking(LIMITS.maxQuestions + 1))))).toBe("bad-report");
+    expect(code(read(atStep("review"), review(...asking(1, "?".repeat(LIMITS.maxTextLength + 1)))))).toBe("bad-report");
+    expect(code(read(atStep("review"), review(...asking(1, "see /Users/joe/.ssh/id_rsa"))))).toBe("machine-path");
   });
 
   test("spinoffs applied by the board keep the task at its step", () => {

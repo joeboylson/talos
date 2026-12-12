@@ -7,7 +7,7 @@ import type { Board, Found, Note, Refusal } from "./shapes";
 import { taskOf } from "./tasks";
 
 // What the board takes from a worker's report: the outcome to apply, the
-// questions for a person (never stored), the notes to keep on tasks, and the
+// questions for a person (not on the board; the program may keep them), the notes to keep on tasks, and the
 // report as it should be kept (ids, times, requester and owner filled in).
 export type Read = { outcome: Outcome; questions: string[]; notes: Note[]; report: FhirTask } | { refused: Refusal };
 
@@ -30,7 +30,8 @@ const isPlainNote = (value: unknown): value is Output => isOutput(value) && valu
 const outputsIn = (sent: unknown): unknown[] => (isRecord(sent) && Array.isArray(sent.output) ? sent.output : []);
 const valuesOf = (outputs: Output[], type: string): string[] => outputs.filter((output) => output.type.text === type).map((output) => output.valueString);
 
-// Questions come out of the report before it is checked, and are never stored.
+// Questions come out of the report before its shape is checked; they are held
+// to their own count and length, and the path check, since the program keeps them.
 const questionsIn = (sent: unknown): string[] => outputsIn(sent).filter(isQuestion).map((output) => output.valueString.replace(QUESTION, "").trim());
 const withoutQuestions = (sent: unknown): unknown => (isRecord(sent) && Array.isArray(sent.output) ? { ...sent, output: sent.output.filter((output) => !isQuestion(output)) } : sent);
 
@@ -116,8 +117,9 @@ export const readReport = (board: Board, taskId: string, sent: unknown, kept: Fh
   if (step.worker === undefined) return refuse("no-worker", `${task.step} isn't done by a worker, so it takes no report`);
 
   const questions = questionsIn(sent);
+  if (questions.length > LIMITS.maxQuestions || questions.some((question) => question.length > LIMITS.maxTextLength)) return refuse("bad-report", `a report asks at most ${LIMITS.maxQuestions} questions, each up to ${LIMITS.maxTextLength} characters`);
   const bare = withoutQuestions(sent);
-  const path = postedTexts(bare).map(findMachinePath).find((found) => found !== undefined);
+  const path = postedTexts(sent).map(findMachinePath).find((found) => found !== undefined);
   if (path !== undefined) return refuse("machine-path", `${path} is a path on one machine; say where it is in the project instead`);
 
   const spinoffsRead = foundsIn(bare, isSpinoff, SPINOFF);

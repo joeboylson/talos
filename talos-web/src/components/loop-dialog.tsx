@@ -151,7 +151,7 @@ export const LoopDialog = ({ sessionRow, notice, onSave, onStop, onClose }: Loop
               )}
             </div>
           </fieldset>
-          {asked && notice && <p className="text-sm text-destructive">{notice}</p>}
+          {asked && notice && <p role="alert" className="text-sm text-destructive">{notice}</p>}
           <div className="flex flex-wrap justify-end gap-(--slag-space-3)">
             {opened && (
               <>

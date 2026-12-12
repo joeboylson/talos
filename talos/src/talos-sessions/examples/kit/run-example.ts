@@ -36,14 +36,14 @@ export const prepareRun = (exampleFolder: string) => {
   // Links are copied as the files they point to: a link left as one would let
   // the session change data/ itself.
   cpSync(join(exampleFolder, "data"), work, { recursive: true, dereference: true });
-  // Its own git repository, so Claude Code keeps the session runner's answers
-  // (trust, CLAUDE.md imports) for this folder, not for the repo around it.
+  // Its own git repository, so Claude Code takes this folder as the project
+  // (its CLAUDE.md and settings), not the repo around it.
   Bun.spawnSync(["git", "init", "--quiet", work]);
   return { home, work };
 };
 
 // A run's folder, prepared fresh, unless another run of the example is using
-// it: preparing would delete its runner's sockets and trust record from under it.
+// it: preparing would delete its runner's sockets and lock from under it.
 // The call to the session runner each action a view asks for makes.
 export const callFor = (calls: SessionsConnection, action: Exclude<Action, { do: "quit" }>): Promise<Result> => {
   if (action.do === "send") return calls.send(SESSION_NAME, action.text);

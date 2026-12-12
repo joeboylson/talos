@@ -38,10 +38,14 @@ export const ancestorsOf = (board: Board, id: string): Task[] => {
 export const appliesTo = (step: Step, task: Task): boolean =>
   (step.for === undefined || step.for.includes(task.type)) && !(step.ticks === true && task.requirements.length === 0);
 
+// Task ids are keys in the board's records (signals by task), where these
+// names would read an object's built-ins instead of nothing.
+const RESERVED_IDS = ["__proto__", "constructor", "prototype"];
+
 const problemWith = (board: Board, { id, title, type, parent, refs = {}, requirements = [], atIso }: NewTask): Refusal | undefined => {
   const reqIds = requirements.map((requirement) => requirement.id);
   if (board.workflow.order.length === 0) return { code: "no-steps", reason: "the workflow has no steps to start a task at" };
-  if (typeof id !== "string" || !/^[\w.-]+$/.test(id) || id.length > LIMITS.maxIdLength) return { code: "invalid", reason: `a task id is letters, digits, "_", "." or "-", up to ${LIMITS.maxIdLength} characters` };
+  if (typeof id !== "string" || !/^[\w.-]+$/.test(id) || id.length > LIMITS.maxIdLength || RESERVED_IDS.includes(id)) return { code: "invalid", reason: `a task id is letters, digits, "_", "." or "-", up to ${LIMITS.maxIdLength} characters, and not ${RESERVED_IDS.join(", ")}` };
   if (taskOf(board, id)) return { code: "duplicate-id", reason: `there is a task ${id} already` };
   if (!isText(title) || title.length > LIMITS.maxTextLength) return { code: "invalid", reason: `a title is text of up to ${LIMITS.maxTextLength} characters` };
   if (!isText(type)) return { code: "invalid", reason: "a task has a type" };

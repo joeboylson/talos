@@ -1,11 +1,9 @@
 // talos's loops, kept by talos-loops in ~/.talos/loops, one per session.
-import type { LoopMessage } from "talos-shared";
+import { isRecord, type LoopMessage } from "talos-shared";
 import { openLoopStore, type Loop as StoredLoop, type LoopRun } from "../talos-loops";
 import { claimTalosFolder } from "../talos-folder";
 import { LOOPS_FOLDER } from "./constants";
 import type { Loop } from "./loop";
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
 const readMessage = (message: unknown): LoopMessage | null => {
   if (!isRecord(message)) return null;

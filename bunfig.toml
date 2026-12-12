@@ -1,5 +1,6 @@
 # talos-server bundles the talos-web page itself (an HTML import), and this
 # plugin turns its Tailwind classes into CSS. Bun reads this from the folder
-# the server starts in: the repo root locally, /app in the container.
+# the server starts in: the repo root locally, /app in the container. The
+# plugin is talos-server's own package, so it's named by its path there.
 [serve.static]
-plugins = ["bun-plugin-tailwind"]
+plugins = ["./talos-server/node_modules/bun-plugin-tailwind"]

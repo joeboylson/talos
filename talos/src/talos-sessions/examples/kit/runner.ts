@@ -1,6 +1,5 @@
 // An example's session runner: the module's, with the example's own kinds, its
-// run/ folder as home, sessions allowed only in run/work, and the trust it gave
-// put back when it stops. Its watchdog stops it once the example is gone, even
+// run/ folder as home, and sessions allowed only in run/work. Its watchdog stops it once the example is gone, even
 // if the example was killed outright and couldn't stop it itself.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -34,7 +33,7 @@ export const startExampleRunner = async ({ kinds, proseTurn }: { kinds: readonly
     if (isRunning(exampleProcessId)) return;
     clearInterval(watchdog);
     // Stopped from inside, the same as a system stop: it ends this runner's own
-    // sessions and puts trust back, whatever is on the socket.
+    // sessions, whatever is on the socket.
     process.kill(process.pid, "SIGTERM");
   }, WATCH_EVERY_MS);
 };

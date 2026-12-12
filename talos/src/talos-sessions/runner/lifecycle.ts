@@ -274,7 +274,9 @@ export const restartClaude = (sessionId: string, session: HeldSession, env: Reco
   const restarting = (async () => {
     await endSession(session);
     const current = heldSessions.get(sessionId);
-    if (runnerState.isStopping || current?.heldId !== heldId) return forgetSession(sessionId, heldId);
+    // A stop that came in while the old one was closing (like a locked
+    // session's time running out) wins over the restart.
+    if (runnerState.isStopping || current?.heldId !== heldId || current.isStopping) return forgetSession(sessionId, heldId);
     startClaudeAgain(sessionId, current, heldId, env, session.env);
   })()
     .catch((error: unknown) => {
@@ -309,7 +311,8 @@ const signalSession = (session: HeldSession, signal: NodeJS.Signals): void => {
 };
 
 // Ends a session and waits until its Claude process is gone, so whatever comes
-// after (like putting trust back) can't be undone by a session still closing.
+// after (like a new Claude Code on the same conversation) can't be undone by a
+// session still closing.
 // One that won't go within the wait is killed outright.
 export const endSession = async (session: HeldSession): Promise<void> => {
   signalSession(session, "SIGTERM");

@@ -9,7 +9,7 @@ export type LoopForm = { messageKind: MessageKind; text: string; file: string; s
 const NEW_LOOP: LoopForm = { messageKind: "text", text: "", file: "", schedule: "0 * * * *", limitKind: "runs", runs: "24", until: "" };
 
 // 2026-11-24T14:30, the only form a datetime-local input takes.
-export const toLocalInput = (ms: number): string => {
+const toLocalInput = (ms: number): string => {
   const date = new Date(ms);
   const twoDigits = (value: number) => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}T${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;

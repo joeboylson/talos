@@ -38,7 +38,7 @@ describe("addTask", () => {
   });
 
   test("ids and titles are checked", () => {
-    for (const id of ["", "has space", "a/b", "x".repeat(101)]) expect(refusal(addTask(empty(), { id, title: "T", type: "task" }))).toBe("invalid");
+    for (const id of ["", "has space", "a/b", "x".repeat(101), "__proto__", "constructor", "prototype"]) expect(refusal(addTask(empty(), { id, title: "T", type: "task" }))).toBe("invalid");
     expect(refusal(addTask(empty(), { id: "t1", title: "  ", type: "task" }))).toBe("invalid");
     expect(refusal(addTask(empty(), { id: "t1", title: "T", type: "" }))).toBe("invalid");
   });

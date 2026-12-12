@@ -1,10 +1,10 @@
 export const THEME_CHOICES = ["light", "dark", "system"] as const;
 export type ThemeChoice = (typeof THEME_CHOICES)[number];
 export const THEME_LABELS: Record<ThemeChoice, string> = { light: "Light", dark: "Dark", system: "System" };
-export type AppliedTheme = "light" | "dark";
+type AppliedTheme = "light" | "dark";
 
 export const THEME_STORAGE_KEY = "talos-theme";
-export const DEFAULT_THEME_CHOICE: ThemeChoice = "system";
+const DEFAULT_THEME_CHOICE: ThemeChoice = "system";
 
 // Must match --background in globals.css (light's is in slag.css), so the browser's bar (or the
 // installed app's title bar) blends into the page.

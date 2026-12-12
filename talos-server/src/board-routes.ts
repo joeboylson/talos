@@ -6,7 +6,7 @@
 import type { BunRequest } from "bun";
 import { BOARD_LIMITS, isIdentifierName, toIdentifierName, type Logger } from "talos-shared";
 import { answerQuestion } from "./board-questions";
-import { readHandBack, readNewTask, readScope, readStepAsked, readStepReport, readSuggestionRejected, readSuggestionShown, readTextField, readTicks, type Read } from "./board-requests";
+import { readHandBack, readNewTask, readScope, readStepAsked, readStepReport, readSuggestionRejected, readSuggestionShown, readTextField, readTicks, isRead, type Read } from "./board-requests";
 import { answerResponse, createBoardStore, giveUnlessHeld, logAskedQuestions, onBoard, readKept, refusalResponse, reportKeepingQuestions, type FindMachine, type Kept, type KeptWork } from "./board-store";
 import { createManagerRoutes } from "./manager-routes";
 import {
@@ -35,8 +35,6 @@ import { readWorkflowYaml } from "./workflow-yaml";
 
 // `talos boards add <name>` reads "add" as the action.
 const RESERVED_BOARD_NAMES = ["add"];
-
-const isRead = <T>(read: Read<T>): read is { value: T } => "value" in read;
 
 export const createBoardRoutes = (
   boardsTable: BoardsTable,

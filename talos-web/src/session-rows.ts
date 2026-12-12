@@ -107,7 +107,7 @@ export const removeAnsweredPrompt = (
 };
 
 // An offline machine's sessions are offline, whatever they were doing.
-export const SESSION_GROUPS = [...SESSION_STATE_GROUPS, "Offline"] as const;
+const SESSION_GROUPS = [...SESSION_STATE_GROUPS, "Offline"] as const;
 export type SessionGroup = (typeof SESSION_GROUPS)[number];
 
 const groupOf = ({ isMachineConnected, state }: SessionRow): SessionGroup => (isMachineConnected ? GROUP_OF_STATE[state] : "Offline");

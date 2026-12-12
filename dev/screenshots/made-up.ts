@@ -1,7 +1,8 @@
 // A signed-in admin and made-up machines on the throwaway server, for the
 // screenshots and the page tests: no real talos, and no Claude.
-import type { AccountsShown, BoardQuestion, ContextUse, HandoffSettings, HandoffStage, LatestOutput, LoopShown, PermissionAsk, RecentFolder, ServerToMachine } from "../../talos-shared/src";
-import { createDocumentClient } from "../../talos-server/src/dynamo";
+import type { AccountsShown, BoardQuestion, RecentFolder, ServerToMachine, SessionSummary } from "../../talos-shared/src";
+import { COOKIE_NAMES, DEFAULT_TABLE_PREFIX } from "../../talos-server/src/constants";
+import { buildTableName, createDocumentClient } from "../../talos-server/src/dynamo";
 import { createSessionToken } from "../../talos-server/src/talos-sign-in";
 import { createSignInsTable } from "../../talos-server/src/sign-ins-table";
 import { createBoardsTable } from "../../talos-server/src/boards-table";
@@ -9,18 +10,31 @@ import { createMachinesTable } from "../../talos-server/src/machines-table";
 import { addTask, applyOutcome, claim, countTry, createBoard, signal, suggest, type Board, type Change, type NewTask, type Outcome } from "../../talos-server/src/talos-board";
 import { readWorkflowYaml } from "../../talos-server/src/workflow-yaml";
 
-export const SERVER = "http://localhost:7370";
-const SOCKET_SERVER = "ws://localhost:7370";
-const SESSION_SECRET = "screenshots-only-not-a-real-secret-0000";
+// The throwaway server's own settings, read from the file it's started with.
+const SCREENSHOTS_ENV = Object.fromEntries(
+  (await Bun.file(new URL("screenshots.env", import.meta.url)).text())
+    .split("\n")
+    .filter((line) => /^[A-Z_]+=/.test(line))
+    .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+);
+const settingOf = (key: string): string => {
+  const value = SCREENSHOTS_ENV[key];
+  if (!value) throw new Error(`dev/screenshots/screenshots.env has no ${key}`);
+  return value;
+};
+export const SERVER = settingOf("TALOS_PUBLIC_URL");
+const SOCKET_SERVER = SERVER.replace(/^http/, "ws");
+const SESSION_SECRET = settingOf("TALOS_SESSION_SECRET");
+export const SESSION_COOKIE = COOKIE_NAMES.session;
 export const DESKTOP = { width: 1280, height: 720 };
 export const PHONE = { width: 390, height: 844 };
 
 // A session only counts while its sign-in is in the database, so the made-up
 // admin gets a sign-in there first (in the throwaway server's emulator).
 const ADMIN = { personId: "joe", signInId: "github-id:34290408", displayName: "joeboylson" };
-await createSignInsTable(createDocumentClient(true), "talos-sign-ins").saveSignIn({ ...ADMIN, linkedAtMs: Date.now() });
+await createSignInsTable(createDocumentClient(true), buildTableName(DEFAULT_TABLE_PREFIX, "signIns")).saveSignIn({ ...ADMIN, linkedAtMs: Date.now() });
 export const adminSession = createSessionToken(ADMIN, { expiresAtMs: Date.now() + 600_000, signOutCount: 0 }, SESSION_SECRET);
-const pageHeaders = { Cookie: `talos_session=${adminSession}`, Origin: SERVER, "Content-Type": "application/json" };
+const pageHeaders = { Cookie: `${SESSION_COOKIE}=${adminSession}`, Origin: SERVER, "Content-Type": "application/json" };
 
 export const postJson = async (path: string, body: unknown, headers: Record<string, string> = { "Content-Type": "application/json" }) =>
   (await fetch(SERVER + path, { method: "POST", headers, body: JSON.stringify(body) })).json() as Promise<any>;
@@ -33,28 +47,6 @@ export const pairMachine = async (machineName: string): Promise<string> => {
   return (await postJson("/api/pair/collect", { pairingId })).machineKey;
 };
 
-type MadeUpSession = {
-  sessionId: string;
-  name: string;
-  folderName: string;
-  path: string;
-  state: string;
-  asks: Record<string, { state: string; atMs: number; latest?: Record<string, unknown> }>;
-  openOutputs: { id: string; kind: string; fields: Record<string, unknown>; atMs: number }[];
-  link?: string;
-  isSelfStarted?: true;
-  waitingMessages?: { id: string; text: string }[];
-  context?: ContextUse;
-  handoff?: HandoffStage;
-  handoffSettings?: HandoffSettings;
-  loop?: LoopShown;
-  isTurnOver?: boolean;
-  permissionAsks?: PermissionAsk[];
-  latestOutputs?: Record<string, LatestOutput>;
-  replyLevel?: number;
-  account?: string;
-  manager?: string;
-};
 // A machine's Claude accounts: one in use and held, one with a read problem, one
 // whose login was refused. Fixed times, so every screenshot shows the same.
 const RESET_MS = new Date("2026-11-30T14:00").getTime();
@@ -98,7 +90,7 @@ export type MadeUpAnswer = (request: MadeUpRequest, socket: WebSocket) => object
 export const connectMachine = (
   machineKey: string,
   folders: { folderName: string; path: string }[],
-  sessions: MadeUpSession[] = [],
+  sessions: SessionSummary[] = [],
   sessionEntries: MadeUpEntries[] = [],
   answer: MadeUpAnswer = () => null,
   onCommand: (command: MadeUpCommand) => void = () => {},

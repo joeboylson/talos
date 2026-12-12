@@ -4,7 +4,7 @@ import { IconButton } from "@/components/icon-button";
 import { Attachment, AttachmentActions, AttachmentGroup, AttachmentMedia } from "@/components/ui/attachment";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
 import { DEFAULT_FOCUS, hasMouse } from "@/default-focus";
-import { canSendMessage, isSendKey, takeImagesThatFit } from "@/compose-message";
+import { canSendMessage, isSendKey, settledImages, takeImagesThatFit } from "@/compose-message";
 import { prepareImage, previewSentImage, type PreparedImage } from "@/images";
 import type { ReturnedMessage } from "@/page-state";
 import { LIMITS } from "talos-shared";
@@ -68,10 +68,21 @@ export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend,
   useEffect(() => {
     shownImages.current = images;
   }, [images]);
-  useEffect(() => () => shownImages.current.forEach(({ previewUrl }) => URL.revokeObjectURL(previewUrl)), []);
-
+  const isMounted = useRef(false);
   useEffect(() => {
-    if (!returned) return;
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+      shownImages.current.forEach(({ previewUrl }) => URL.revokeObjectURL(previewUrl));
+    };
+  }, []);
+
+  // The parent forgets it only on its next render, so a second run of this
+  // (StrictMode does one) would add it twice.
+  const lastTaken = useRef<ReturnedMessage | undefined>(undefined);
+  useEffect(() => {
+    if (!returned || returned === lastTaken.current) return;
+    lastTaken.current = returned;
     setTypedText((current) => (current.trim() ? `${returned.text}\n\n${current}` : returned.text));
     const returnedImages = returned.images.map(previewSentImage);
     setImages((current) => {
@@ -91,12 +102,18 @@ export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend,
   const canAddImages = images.length < LIMITS.maxImagesPerMessage;
   const canSend = isReachable && canSendMessage(typedText, images.length);
 
+  // Adds can overlap (a paste while an attach prepares), so what's past the
+  // limit is only known once they land; its previews are freed then, or all of
+  // them if the box is gone by then.
   const addImages = async (files: File[]) => {
-    const prepared = await Promise.all(takeImagesThatFit(files, images.length).map(prepareImage)).catch((error: unknown) => {
-      setProblem(error instanceof Error ? error.message : "Couldn't add that image");
-      return [];
+    const { added, problem: firstProblem } = settledImages(await Promise.allSettled(takeImagesThatFit(files, images.length).map(prepareImage)));
+    if (!isMounted.current) return added.forEach(({ previewUrl }) => URL.revokeObjectURL(previewUrl));
+    if (firstProblem) setProblem(firstProblem);
+    setImages((current) => {
+      const kept = [...current, ...added];
+      kept.slice(LIMITS.maxImagesPerMessage).forEach(({ previewUrl }) => URL.revokeObjectURL(previewUrl));
+      return kept.slice(0, LIMITS.maxImagesPerMessage);
     });
-    setImages((current) => [...current, ...prepared].slice(0, LIMITS.maxImagesPerMessage));
   };
 
   const removeImage = (previewUrl: string) => {
@@ -179,7 +196,7 @@ export const MessageComposer = ({ draftKey, canSend: isReachable = true, onSend,
             onClick={() => fileInputRef.current?.click()}
           />
           {controls}
-          {problem && <p className="min-w-0 text-xs text-destructive">{problem}</p>}
+          {problem && <p role="alert" className="min-w-0 text-xs text-destructive">{problem}</p>}
           <IconButton label="Send" icon={<ArrowUpIcon />} variant="default" size="icon-sm" type="submit" className="ml-auto size-11 rounded-full md:size-8" disabled={!canSend} />
         </InputGroupAddon>
       </InputGroup>

@@ -4,7 +4,7 @@
 import { chromium, type Page } from "playwright-core";
 import { LIMITS, type HandoffSettings, type LoopShown } from "../../talos-shared/src";
 import type { BoardView } from "../../talos-shared/src";
-import { DESKTOP, MADE_UP_ACCOUNTS, PHONE, SERVER, addMadeUpBoard, adminSession, connectMachine, pairMachine, type MadeUpAnswer, type MadeUpCommand, type MadeUpRequest } from "../screenshots/made-up";
+import { DESKTOP, MADE_UP_ACCOUNTS, PHONE, SERVER, SESSION_COOKIE, addMadeUpBoard, adminSession, connectMachine, pairMachine, type MadeUpAnswer, type MadeUpCommand, type MadeUpRequest } from "../screenshots/made-up";
 
 // 1200 by 300 pixels, wider than a phone.
 const WIDE_PNG =
@@ -157,7 +157,7 @@ const freshBoard = async (): Promise<string> => {
   return boardName;
 };
 const readBoard = async (boardName: string): Promise<BoardView> =>
-  (await fetch(`${SERVER}/api/boards/${boardName}`, { headers: { Cookie: `talos_session=${adminSession}` } })).json() as Promise<BoardView>;
+  (await fetch(`${SERVER}/api/boards/${boardName}`, { headers: { Cookie: `${SESSION_COOKIE}=${adminSession}` } })).json() as Promise<BoardView>;
 const taskIn = async (boardName: string, taskId: string) => (await readBoard(boardName)).tasks.find((task) => task.id === taskId)!;
 const dialog = (page: Page) => page.getByRole("dialog");
 // Past the Accept's own reload, so the held answer comes last.

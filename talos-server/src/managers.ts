@@ -1,9 +1,10 @@
 // Managers on the server (docs/LOOP_PLAN.md, phase 4): each is kept beside its
 // board, and the board refuses anything a manager tries outside its scope or
 // the wrong way of working. All pure: the routes read, save and log.
-import { BOARD_LIMITS, MANAGER_LIMITS, isIdentifierName, type BoardHow, type BoardRefusal, type ManagerLimits, type ManagerNext, type ManagerScope, type ManagerSettings, type ManagerTask, type ManagerView, type ManagerWay } from "talos-shared";
-import type { Read } from "./board-requests";
-import { DONE, inScope, nextFor, taskOf, type Board, type How, type Next } from "./talos-board";
+import { MANAGER_LIMITS, isIdentifierName, isRecord, type BoardRefusal, type ManagerLimits, type ManagerNext, type ManagerSettings, type ManagerTask, type ManagerView, type ManagerWay } from "talos-shared";
+import { isTextList, readScope, unreadable, type Read } from "./board-requests";
+import { howOf } from "./board-work";
+import { DONE, inScope, nextFor, taskOf, type Board, type Next } from "./talos-board";
 
 // Kept on the board's row. `tokenHash` and `sessionId` (the talos session it
 // runs as) are there only while it runs; the token itself goes once, to the
@@ -20,23 +21,8 @@ export const managerClaimer = (name: string): string => `manager:${name}`;
 const RESERVED_NAMES = ["add", "hook"];
 const MS_PER_HOUR = 3_600_000;
 const MAX_PERCENT = 100;
-const MAX_ID = 100;
 
-const unreadable = (reason: string): { unreadable: string } => ({ unreadable: reason });
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const isNameList = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.length <= BOARD_LIMITS.maxScopeItems && value.every((item) => typeof item === "string" && item.trim() !== "" && item.length <= MAX_ID);
 const isWholeNumberUpTo = (value: unknown, max: number): value is number => typeof value === "number" && Number.isInteger(value) && value > 0 && value <= max;
-
-const readScope = (value: unknown): Read<ManagerScope> => {
-  if (value === undefined) return { value: {} };
-  if (!isRecord(value)) return unreadable("scope is an object");
-  const { tasks, children, steps, types } = value;
-  const hasOnlyKnownKeys = Object.keys(value).every((key) => ["tasks", "children", "steps", "types"].includes(key));
-  const isGood = hasOnlyKnownKeys && [tasks, steps, types].every((list) => list === undefined || isNameList(list)) && (children === undefined || typeof children === "boolean");
-  if (!isGood) return unreadable("scope has tasks, steps and types (lists of names) and children (true or false)");
-  return { value: { ...(tasks !== undefined && { tasks }), ...(children !== undefined && { children }), ...(steps !== undefined && { steps }), ...(types !== undefined && { types }) } as ManagerScope };
-};
 
 const readLimits = (value: unknown): Read<ManagerLimits> => {
   if (value === undefined) return { value: {} };
@@ -56,10 +42,10 @@ export const readManagerSettings = (body: unknown): Read<ManagerSettings> => {
   if (typeof name !== "string" || !isIdentifierName(name) || RESERVED_NAMES.includes(name)) return unreadable("a manager's name is lowercase letters, numbers and dashes (not add or hook)");
   if (typeof board !== "string" || board.trim() === "") return unreadable("say which board it manages");
   if (typeof workers !== "boolean") return unreadable("workers is true or false");
-  if (except !== undefined && !isNameList(except)) return unreadable("except is a list of steps");
+  if (except !== undefined && !isTextList(except)) return unreadable("except is a list of steps");
   if (workers && except !== undefined && except.length > 0) return unreadable("except is for a manager without workers: with workers, every worker step goes to a worker already");
   if (prompt !== undefined && !(typeof prompt === "string" && prompt.trim() !== "" && prompt.length <= MANAGER_LIMITS.maxPromptChars)) return unreadable(`prompt is text of up to ${MANAGER_LIMITS.maxPromptChars} characters`);
-  const scope = readScope(body.scope);
+  const scope = readScope(body);
   if (!("value" in scope)) return scope;
   const limits = readLimits(body.limits);
   if (!("value" in limits)) return limits;
@@ -83,8 +69,6 @@ export const viewOfManager = (manager: ManagerRecord, board: string): ManagerVie
   stepsDone: manager.stepsDone,
   refusals: manager.refusals,
 });
-
-const howOf = (how: How): BoardHow => (how.kind === "worker" ? `worker-${how.can}` : how.kind);
 
 // How this manager moves a task at its step: a worker's step it claims when it
 // works without workers (unless the step is in `except`); everything else it

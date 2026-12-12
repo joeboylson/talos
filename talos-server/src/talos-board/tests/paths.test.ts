@@ -17,6 +17,14 @@ describe("findMachinePath", () => {
     ["the file(/Users/ann/a.ts)", "/Users/ann/a.ts"],
     ["cwd:/home/ann", "/home/ann"],
     ["/Users/ann/first", "/Users/ann/first"],
+    ["on /Volumes/ssd/proj/a.ts", "/Volumes/ssd/proj/a.ts"],
+    ["read /tmp/x/y", "/tmp/x/y"],
+    ["in /private/tmp/run", "/private/tmp/run"],
+    ["under /var/folders/ab/T", "/var/folders/ab/T"],
+    ["key /root/.ssh/id_rsa", "/root/.ssh/id_rsa"],
+    ["ran /opt/homebrew/bin/bun", "/opt/homebrew/bin/bun"],
+    ["mounted at /mnt/data/a", "/mnt/data/a"],
+    ["open D:/work/notes.txt", "D:/work/notes.txt"],
   ])("finds the path in %p", (text, path) => {
     expect(findMachinePath(text)).toBe(path);
   });
@@ -30,6 +38,9 @@ describe("findMachinePath", () => {
     ["a ratio of 3/4 and ~5 items"],
     ["version C: done"],
     ["the Users folder"],
+    ["and/or, input/output and src/var/x.ts"],
+    ["https://example.com/tmp/x and http://host/var/y"],
+    ["the tmp and var folders"],
     [""],
   ])("finds nothing in %p", (text) => {
     expect(findMachinePath(text)).toBeUndefined();

@@ -23,3 +23,9 @@ test.each([
 ])("isSafeServerUrl %p", (serverUrl, expected) => {
   expect(isSafeServerUrl(serverUrl)).toBe(expected);
 });
+
+// Pairing and board calls send the machine key to this origin, so an address
+// that would give plain http (or one that isn't a socket address) is refused.
+test.each(["ws://talos.example.com", "https://talos.example.com", "http://localhost:7070", "not a url"])("httpOriginFromServerUrl refuses %p", (serverUrl) => {
+  expect(() => httpOriginFromServerUrl(serverUrl)).toThrow("TALOS_SERVER_URL must start with wss://");
+});

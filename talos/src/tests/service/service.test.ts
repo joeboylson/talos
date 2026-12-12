@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildLaunchAgentPlist, buildSystemdUnit, formatStatus, launcherIn, oldConnectIds, processIdIn, readProgramArguments, reloadLaunchAgent, serviceArguments, UNLOAD_CHECKS } from "../../service";
@@ -159,4 +159,28 @@ test("what the service runs starts with the old file's launcher, then talos conn
   expect(serviceArguments([])).toEqual(talos);
   // Its own arguments read back the same way, so the next install keeps it too.
   expect(serviceArguments(serviceArguments([LAUNCHER, ...TALOS]))[0]).toBe(LAUNCHER);
+});
+
+// Pairing sends the new machine key to the server's origin, so an address that
+// would make it plain http is refused before anything is sent. 0.0.0.0 reaches
+// this computer but isn't one of the names ws:// is allowed for.
+test("service install refuses a ws:// server that isn't this computer, before pairing", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "talos-service-install-"));
+  let requestCount = 0;
+  const server = Bun.serve({ hostname: "0.0.0.0", port: 0, fetch: () => (requestCount++, new Response("no", { status: 500 })) });
+  try {
+    const talos = Bun.spawn([process.execPath, join(import.meta.dir, "../../index.ts"), "service", "install"], {
+      env: { ...process.env, HOME: scratch, TALOS_HOME: join(scratch, "talos"), TALOS_SERVER_URL: `ws://0.0.0.0:${server.port}`, CI: "true" },
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [exitCode, stderr] = await Promise.all([talos.exited, new Response(talos.stderr).text()]);
+    expect([exitCode, requestCount]).toEqual([1, 0]);
+    expect(stderr).toContain("TALOS_SERVER_URL must start with wss://");
+    expect(existsSync(join(scratch, "talos", "credentials.json"))).toBe(false);
+  } finally {
+    server.stop(true);
+    rmSync(scratch, { recursive: true, force: true });
+  }
 });

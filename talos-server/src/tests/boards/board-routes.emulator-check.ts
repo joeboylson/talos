@@ -2,120 +2,20 @@
 // machine keys, ownership, refusals, the version clash and claim expiry. Run
 // with `make test-db` (not named *.test.ts: a plain `bun test` has no emulator).
 import { describe, expect, test } from "bun:test";
-import type { BunRequest } from "bun";
-import { BEARER_PREFIX, MANAGER_TOKEN_HEADER } from "talos-shared";
+import { MANAGER_TOKEN_HEADER } from "talos-shared";
 import { createBoardRoutes } from "../../board-routes";
 import { createBoardsTable, type BoardsTable } from "../../boards-table";
-import type { Connections } from "../../connections";
 import { buildTableName, createDocumentClient, createEmulatorTables } from "../../dynamo";
-import { createMachineRoutes } from "../../machine-routes";
-import type { MachineRecord, MachinesTable } from "../../machines-table";
-import { createRequestChecks } from "../../request-checks";
-import { createDeviceKey, formatDeviceKey } from "../../talos-pairing";
 import { hashSecret } from "../../utils/crypto";
-import { OTHER_ORIGIN, TEST_ADDRESS, fakeSignInsTable, personIdOf, quietLog, testConfig, testRequest } from "../helpers/fakes";
+import { TEST_ADDRESS, personIdOf, quietLog } from "../helpers/fakes";
+import { JOE, T0_MS, WORKFLOW, call, checks, describeWhoMayUseABoard, joe, joesLaptop, joesMachine, json, machineRoutes, machinesTable, makeBoard, nextBoardNumber, requestAs, setUpRoutes } from "./board-routes-harness";
 
 const TABLE_PREFIX = `test-boards-${Date.now()}-`;
 await createEmulatorTables(TABLE_PREFIX, quietLog);
 const realTable = createBoardsTable(createDocumentClient(true), buildTableName(TABLE_PREFIX, "boards"));
+const setUp = (boardsTable: BoardsTable = realTable) => setUpRoutes(boardsTable);
 
-const JOE = 2;
-const EVE = 3;
-const joeKey = createDeviceKey();
-const joeOtherKey = createDeviceKey();
-const eveKey = createDeviceKey();
-const machineOf = (key: ReturnType<typeof createDeviceKey>, machineName: string, owner: number): MachineRecord => ({ machineId: key.deviceId, machineName, ownerPersonId: personIdOf(owner), keyHash: hashSecret(key.secret), pairedAtMs: 0 });
-const machines = [machineOf(joeKey, "work-mac", JOE), machineOf(joeOtherKey, "laptop", JOE), machineOf(eveKey, "spark", EVE)];
-const machinesTable = {
-  findMachine: async (machineId: string) => machines.find((machine) => machine.machineId === machineId) ?? null,
-  listOwnMachines: async (personId: string) => machines.filter((machine) => machine.ownerPersonId === personId),
-} as unknown as MachinesTable;
-const checks = createRequestChecks(testConfig, fakeSignInsTable([JOE, EVE]).table);
-const machineRoutes = createMachineRoutes(machinesTable, checks, {} as Connections, quietLog);
-
-const T0_MS = Date.parse("2026-12-10T10:00:00.000Z");
-const setUp = (boardsTable: BoardsTable = realTable) => {
-  const clock = { nowMs: T0_MS };
-  const routes = createBoardRoutes(boardsTable, machinesTable, checks, machineRoutes.findMachineForRequest, quietLog, () => clock.nowMs);
-  return { routes, clock };
-};
-
-const WORKFLOW = `steps:
-  write:
-    worker: read
-    next: [check]
-  check:
-    run: bun test
-    next: [done]
-`;
-
-type Who = { githubId: number; origin?: string } | { key: ReturnType<typeof createDeviceKey> } | null;
-const requestAs = (who: Who, method: string, body: unknown, params: Record<string, string>): BunRequest => {
-  if (who !== null && "key" in who) {
-    const request = new Request("https://talos.test/x", { method, headers: { authorization: `${BEARER_PREFIX}${formatDeviceKey({ deviceId: who.key.deviceId, secret: who.key.secret })}` }, body: body === undefined ? undefined : JSON.stringify(body) });
-    return Object.assign(request, { params }) as unknown as BunRequest;
-  }
-  return testRequest({ method, githubId: who?.githubId ?? null, origin: who?.origin ?? "https://talos.test", body, params });
-};
-const joe = { githubId: JOE };
-const eve = { githubId: EVE };
-const joesMachine = { key: joeKey };
-const joesLaptop = { key: joeOtherKey };
-
-type Routes = ReturnType<typeof setUp>["routes"];
-const call = (handler: (request: BunRequest, clientAddress: string) => Promise<Response>, who: Who, { method = "POST", body, params = {} }: { method?: string; body?: unknown; params?: Record<string, string> } = {}) =>
-  handler(requestAs(who, method, body, params), TEST_ADDRESS);
-const json = async (response: Response) => ({ status: response.status, body: (await response.json()) as Record<string, unknown> });
-
-let boardCount = 0;
-const makeBoard = async (routes: Routes, who: Who = joe) => {
-  const name = `site-${++boardCount}`;
-  const made = await call(routes.create, who, { body: { name, workflow: WORKFLOW } });
-  expect(made.status).toBe(201);
-  return name;
-};
-
-describe("who may use a board", () => {
-  test("nobody signed in and an unknown key are turned away", async () => {
-    const { routes } = setUp();
-    expect((await call(routes.list, null, { method: "GET" })).status).toBe(401);
-    expect((await call(routes.list, { key: createDeviceKey() }, { method: "GET" })).status).toBe(401);
-  });
-
-  test("a change from another site's page is turned away, even signed in", async () => {
-    const { routes } = setUp();
-    expect((await call(routes.create, { githubId: JOE, origin: OTHER_ORIGIN }, { body: { name: "x", workflow: WORKFLOW } })).status).toBe(401);
-  });
-
-  test("the owner's sign-in and their machines see the board; someone else's can't, even by name", async () => {
-    const { routes } = setUp();
-    const name = await makeBoard(routes);
-    expect((await call(routes.show, joe, { method: "GET", params: { board: name } })).status).toBe(200);
-    expect((await call(routes.show, joesMachine, { method: "GET", params: { board: name } })).status).toBe(200);
-    expect(await json(await call(routes.show, eve, { method: "GET", params: { board: name } }))).toEqual({ status: 404, body: { code: "unknown-board", reason: "No such board" } });
-    expect((await call(routes.addTask, { key: eveKey }, { body: { id: "T1", title: "x" }, params: { board: name } })).status).toBe(404);
-    const eveBoards = (await json(await call(routes.list, eve, { method: "GET" }))).body as unknown as unknown[];
-    expect(eveBoards).toEqual([]);
-  });
-
-  test("only a signed-in person ticks; only a machine takes and reports steps", async () => {
-    const { routes } = setUp();
-    const name = await makeBoard(routes);
-    await call(routes.addTask, joe, { body: { id: "T1", title: "x" }, params: { board: name } });
-    expect((await call(routes.tick, joesMachine, { body: { ticks: { R1: "y" } }, params: { board: name, task: "T1" } })).status).toBe(403);
-    expect((await call(routes.give, joe, { params: { board: name, task: "T1" } })).status).toBe(403);
-  });
-
-  test("approvals come only from the owner signed in: a machine's key can't signal or release", async () => {
-    const { routes } = setUp();
-    const name = await makeBoard(routes);
-    await call(routes.addTask, joe, { body: { id: "T1", title: "x" }, params: { board: name } });
-    const params = { board: name, task: "T1" };
-    expect((await call(routes.signal, joesMachine, { body: { name: "go-ahead" }, params })).status).toBe(403);
-    expect((await call(routes.release, joesMachine, { body: { why: "ok" }, params })).status).toBe(403);
-    expect((await call(routes.signal, joe, { body: { name: "go-ahead" }, params })).status).toBe(200);
-  });
-});
+describeWhoMayUseABoard(realTable);
 
 describe("what a board refuses", () => {
   test("a bad name, a name taken, and a workflow with a repeated key", async () => {
@@ -238,7 +138,7 @@ describe("deadlines", () => {
     const events: string[] = [];
     const clock = { nowMs: T0_MS };
     const routes = createBoardRoutes(realTable, machinesTable, checks, machineRoutes.findMachineForRequest, { ...quietLog, event: (line: string) => events.push(line) }, () => clock.nowMs);
-    const name = `waits-${++boardCount}`;
+    const name = `waits-${nextBoardNumber()}`;
     expect((await call(routes.create, joe, { body: { name, workflow: "steps:\n  approve:\n    wait: go-ahead\n    deadline: 2h\n    next: [done]\n" } })).status).toBe(201);
     await call(routes.addTask, joe, { body: { id: "T1", title: "Send the reply" }, params: { board: name } });
     clock.nowMs += 3 * 3_600_000;
@@ -256,7 +156,7 @@ describe("managers, kept on the board's row", () => {
     const { routes } = setUp();
     const name = await makeBoard(routes);
     await call(routes.addTask, joe, { body: { id: "T1", title: "x" }, params: { board: name } });
-    const managerName = `m-${boardCount}`;
+    const managerName = `m-${nextBoardNumber()}`;
     expect((await call(routes.managers.add, joe, { body: { name: managerName, board: name, workers: false } })).status).toBe(201);
     const token = (await json(await call(routes.managers.start, joesMachine, { params: { manager: managerName }, body: { sessionId: "s-1" } }))).body.token as string;
     const asManager = (path: Record<string, string>, body?: unknown) => {

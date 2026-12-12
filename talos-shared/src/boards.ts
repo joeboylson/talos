@@ -150,3 +150,6 @@ export type SuggestionRejected = SuggestionShown & { why: string };
 
 // Where a finished task is: talos-board's own DONE, which a talos test keeps the same.
 export const DONE_STEP = "done";
+// The owner of a requirement only a worker ticks, in its report: talos-board's
+// built-in "worker" owner, which a talos test keeps the same.
+export const WORKER_OWNER = "worker";

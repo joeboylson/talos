@@ -45,7 +45,9 @@ const readRecord = async (slot: number): Promise<WorkerRecord | null> => {
   return isRecord(read) ? read : null;
 };
 
-// True if there was a group to kill.
+// True if there was a group to kill. EPERM counts as none: on macOS it's a
+// group just killed that still holds zombies, or the id now belongs to
+// another user's program.
 // shortcut: a group id can be reused once its processes are gone; the sweep
 // could then kill another program's. Check the group's start time if that bites.
 const killGroup = (processGroup: number | null): boolean => {
@@ -54,7 +56,8 @@ const killGroup = (processGroup: number | null): boolean => {
     process.kill(-processGroup, "SIGKILL");
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ESRCH" || code === "EPERM") return false;
     throw error;
   }
 };

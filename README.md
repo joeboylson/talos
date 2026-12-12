@@ -37,7 +37,7 @@ nothing else.
 - `talos-shared/`: the message types and helpers talos's own programs share
   (talos, the server and the page). Modules don't use it.
 
-All three are TypeScript, run with [Bun](https://bun.com).
+All but `talos-desktop` (Rust, Tauri) are TypeScript, run with [Bun](https://bun.com).
 
 ## Modules
 
@@ -55,6 +55,7 @@ outputs and its own tests. Each is a folder in the app for now. Why and how:
 | `talos-loops` | Run something on a schedule until a limit, skipping runs when it's busy or the machine was off | Created: `talos/src/talos-loops/` |
 | `talos-board` | A board of tasks moving through a workflow you write: steps given to workers, reports checked, one record; not tied to code | Created: `talos-server/src/talos-board/` |
 | `talos-accounts` | Keep several Claude logins, watch each one's usage, and say which a session should use; replaces janus | Created: `talos/src/talos-accounts/`, used by talos (`talos accounts`) |
+| `talos-workers` | Run Claude Code once in a folder with one message, to the end without asking, and get its reply and what it turned down | Created: `talos/src/talos-workers/` |
 | `talos-utils` | General helpers more than one module needs; knows nothing about talos | Created: `talos/src/talos-utils/` |
 
 Each module stands on its own: it depends on nothing else in talos, except
@@ -173,8 +174,6 @@ Every command lives here. Names follow the glossary
 | `talos boards <board> [--json]` | Shows a board: its steps in order and how each is done (a worker that reads or edits, a command, or a wait), then each task's step, how it's done there, and its state: ready, waiting (and for what), held (and why) or claimed (by which machine). |
 | `talos boards add <name> --workflow <file>` | Makes a board from a workflow written in YAML (its steps and their routes; see docs/LOOP_PLAN.md). The server reads it and refuses unknown or repeated keys and routes to steps that don't exist. Prints the board's name. |
 | `talos tasks <task> add --board <board> "<title>" [--type <type>] [--parent <task>] [--ref <name>=<value>]...` | Adds a task at the workflow's first step (`--type` is `task` to start with; `--parent` makes it a sub-task). `--ref` says what it's about, any number of times; `--ref folder=<folder>` names the folder on a machine (from `talos folders`) its steps run in. Nothing on a board may be a path on one machine. Prints the task's id. |
-| `talos tasks <task> signal <name> [--board <board>]` | Not from here yet: a signal (like the go-ahead a wait step waits for) is an approval, and only the board's owner signed in on the page sends one, never a machine. It prints a one-line error saying so. |
-| `talos tasks <task> release ["<why>"] [--board <board>]` | Not from here yet: letting a held task go on is an approval, made only by the owner signed in on the page. It prints a one-line error saying so. |
 | `talos tasks <task> step [--board <board>] [--confirm-edit <path>]` | Takes the task's current step from the server and does it on this machine, in the folder its `folder` reference names (a task without one is refused before anything is taken). A worker step runs a worker (as `talos workers start`, reading or editing as the step says; editing takes `--confirm-edit` with the folder's exact real path, or typing it) with the board's briefing, and sends back its FHIR report; a command step runs the workflow's `run:` command there (told its task as `TALOS_TASK` and each reference as `TALOS_REF_<NAME>`, like `TALOS_REF_EMAIL`) and reports pass or fail with the end of its output (the folder shown as `.`, the home folder as `$HOME`). Nothing sent names a path on this machine. A wait step does nothing. The step is claimed for 30 minutes: another machine can't take it meanwhile, and an unreported claim reopens the task. Prints the task and the step it's at now; a worker's questions go to stderr and are kept on the server for the board's owner (one marked `blocks shipping:` holds the task's final step until it's answered). Before the step is taken, the workflow's `setup` runs in the folder (once per task on this machine) and, for a worker step, each of its `facts` (kept by the folder's git commit when it's a git repo), which go into the worker's briefing marked as facts. Every command (setup, facts, `run:`) runs in a sandbox: it writes only in the task's folder and its own temp folder, can't read talos's folder or the home folder's secrets (`~/.ssh`, `~/.aws`, `~/.config`, `~/.claude`, keychains), gets no network and none of talos's environment; macOS uses `sandbox-exec`, Linux bubblewrap, and with neither no command runs. A worker that doesn't start hands its claim straight back; when no account had room (or no slot was free) that's a free wait, with no try counted. |
 | `talos managers [--json]` | Lists your managers (kept on the server beside their boards): each one's board, scope in words, who does its worker steps, limits, whether it's running (and since when), the steps it has taken and how many of its tries the board refused. |
 | `talos managers add <name> --board <board> [--tasks <a,b>] [--children] [--steps <a,b>] [--types <a,b>] [--workers on\|off] [--except <steps>] [--limit-steps <n>] [--limit-hours <h>] [--limit-usage <percent>] [--prompt <file>]` | Adds a manager to a board. Its scope: `--tasks` (with `--children`, their sub-tasks too; follow-ups aren't sub-tasks), `--steps`, `--types`; every part given must match, and none is the whole board. `--workers on` (the default): every worker step goes to a worker and it can't edit; `off`: it claims worker steps and does them itself, except the steps `--except` names, which still go to a worker (keep a review independent). Limits: steps taken, hours (4 to start, 24 at most) and a percent of its account's usage. `--prompt` is its first message, with `{name}`, `{board}`, `{scope}` and `{how}` filled in (talos's own otherwise). The server refuses steps the workflow doesn't have. |
@@ -254,11 +253,11 @@ Sessions run in the session runner, a background program `talos` starts on
 each machine. It holds the Claude Code sessions, so they keep running
 when `talos` restarts (it restarts on every save in development). After
 changing anything in `talos/src/talos-sessions/`, run
-`make talos runner stop` so the next `talos` starts a fresh one; that ends
+`make talos ARGS="runner stop"` so the next `talos` starts a fresh one; that ends
 running sessions. The session runner's own log is `~/.talos/runner.log`.
 
-In this repo, run any of them with `make talos <command>`, like
-`make talos folders add ~/code/x`.
+In this repo, run any of them with `make talos ARGS="<command>"`, like
+`make talos ARGS="folders add ~/code/x"`.
 
 ### `make` (in this repo)
 
@@ -267,7 +266,7 @@ In this repo, run any of them with `make talos <command>`, like
 | `make dev`             | Starts the AWS emulator and talos-server in Docker, then runs talos here. Ctrl-C stops talos.         |
 | `make down`            | Stops the Docker side (the emulator forgets everything).                                              |
 | `make logs`            | Follows talos-server's output. It restarts on every save.                                             |
-| `make talos <command>` | Runs any `talos` command from here (see above). Plain `make talos` connects.                          |
+| `make talos ARGS="<command>"` | Runs any `talos` command from here, flags included (see above). Plain `make talos` connects. |
 | `make desktop`         | Opens the desktop app on the server's page. Run `make dev` first.                                     |
 | `make example EXAMPLE=<name>` | Runs any module's example by name in this terminal (with no name, lists them); for one that costs something, like talos-sessions' (receipts, recipes, explorer) and talos-workers' (proofreader, shoebox, recipe-box), `MODE=record` saves the run and `MODE=replay` plays it back free. |
 | `make live-examples`   | Runs every example's live check, the ones that cost something, like talos-sessions' and talos-workers' against real Claude (`LIVE_ONLY=<name>` runs one). |

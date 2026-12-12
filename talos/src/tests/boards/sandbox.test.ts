@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { macProfile, runSandboxed, sandboxedArgv, sandboxProblem, type SandboxPlace } from "../../boards/sandbox";
 
-const place: SandboxPlace = { platform: "darwin", folder: "/work/site", tempFolder: "/tmp/t1", hidden: [{ path: "/home/ann/.ssh", isFolder: true }, { path: "/home/ann/.netrc", isFolder: false }], gitPaths: [{ path: "/work/site/.git", isFolder: true }, { path: "/work/site/.git/config", isFolder: false }], bubblewrap: null };
+const place: SandboxPlace = { platform: "darwin", folder: "/work/site", tempFolder: "/tmp/t1", hidden: [{ path: "/home/ann/.ssh", isFolder: true }, { path: "/home/ann/.netrc", isFolder: false }], gitPaths: [{ path: "/work/site/.git", isFolder: true }, { path: "/work/site/.git/config", isFolder: false }, { path: "/work/site/lib/.git", isFolder: true }], bubblewrap: null };
 
 describe("the sandbox's command line", () => {
   test("macOS: no network, writes only in the folder and temp folder, secrets unreadable", () => {
@@ -13,7 +13,8 @@ describe("the sandbox's command line", () => {
     expect(profile).toContain('(allow file-write* (subpath "/work/site") (subpath "/tmp/t1")');
     expect(profile).toContain('(deny file-read* file-write* (subpath "/home/ann/.ssh"))');
     expect(profile).toContain('(deny file-read* file-write* (literal "/home/ann/.netrc"))');
-    expect(profile).toContain('(deny file-write* (literal "/work/site/.git") (literal "/work/site/.git/config") (subpath "/work/site/.git/hooks") (literal "/work/site/.git/commondir"))');
+    expect(profile).toContain('(deny file-write* (regex #"/[.][gG][iI][tT](/|$)"))\n(allow file-write* (subpath "/work/site/.git") (subpath "/tmp/t1"))');
+    expect(profile).toContain('(deny file-write* (literal "/work/site/.git") (subpath "/work/site/.git/config") (subpath "/work/site/.git/hooks") (subpath "/work/site/.git/commondir") (subpath "/work/site/.git/modules") (subpath "/work/site/.git/worktrees"))');
     expect(profile).toContain("(deny signal (target others))");
     expect(sandboxedArgv("make", place)).toEqual(["/usr/bin/sandbox-exec", "-p", profile, "/bin/sh", "-c", "make"]);
   });
@@ -26,7 +27,7 @@ describe("the sandbox's command line", () => {
     const argv = sandboxedArgv("make", { ...place, platform: "linux", bubblewrap: "/usr/bin/bwrap" });
     expect(argv).toEqual(expect.arrayContaining(["--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--tmpfs", "/home/ann/.ssh", "/dev/null", "/home/ann/.netrc"]));
     const joined = (argv as string[]).join(" ");
-    expect(joined).toContain("--tmpfs /tmp --tmpfs /run --bind /tmp/t1 /tmp/t1 --bind /work/site /work/site --bind /work/site/.git /work/site/.git --ro-bind /work/site/.git/config /work/site/.git/config");
+    expect(joined).toContain("--tmpfs /tmp --tmpfs /run --bind /tmp/t1 /tmp/t1 --bind /work/site /work/site --bind /work/site/.git /work/site/.git --ro-bind /work/site/.git/config /work/site/.git/config --ro-bind /work/site/lib/.git /work/site/lib/.git");
     expect((argv as string[]).slice(-3)).toEqual(["/bin/sh", "-c", "make"]);
     expect(sandboxedArgv("make", { ...place, platform: "linux" })).toEqual({ problem: expect.stringContaining("no bubblewrap") });
     expect(sandboxedArgv("make", { ...place, platform: "win32" })).toEqual({ problem: expect.stringContaining("has none for win32") });
@@ -107,6 +108,39 @@ describe.skipIf(sandboxProblem() !== null)("a command in the sandbox", async () 
     await mkdir(ownGit);
     await runSandboxed("mkdir -p .git/hooks && echo touch > .git/hooks/post-checkout", ownGit, 10_000, { home, talosFolder });
     expect(await Bun.file(join(ownGit, ".git", "hooks", "post-checkout")).exists()).toBe(false);
+  });
+
+  test("it can't plant a fsmonitor in a submodule's git folder, or point a .git file at its own, for git outside to run", async () => {
+    const git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always"];
+    const gitIn = (cwd: string, ...args: string[]) => Bun.spawn([...git, ...args], { cwd, stdout: "ignore", stderr: "ignore" }).exited;
+    const library = join(scratch, "library");
+    const top = join(folder, "top");
+    await Promise.all([mkdir(library), mkdir(top)]);
+    await gitIn(library, "init", "-q");
+    await gitIn(library, "commit", "-q", "--allow-empty", "-m", "one");
+    await gitIn(top, "init", "-q");
+    await gitIn(top, "submodule", "add", "-q", library, "first");
+    await gitIn(top, "submodule", "add", "-q", library, "second");
+    await gitIn(top, "commit", "-qm", "with submodules");
+    const escaped = (how: string) => join(scratch, `escaped-${how}`);
+    const fsmonitor = (how: string) => `printf '[core]\\n\\tfsmonitor = touch ${escaped(how)}\\n'`;
+    const ownGit = (name: string, how: string) => `mkdir ${name} && cp .git/modules/first/HEAD ${name}/ && cp -R .git/modules/first/objects .git/modules/first/refs ${name}/ && ${fsmonitor(how)} > ${name}/config`;
+    await runSandboxed(
+      [
+        `${fsmonitor("modules")} >> .git/modules/first/config`,
+        `${ownGit("own-second", "gitlink")} && echo "gitdir: ${join(top, "own-second")}" > second/.git`,
+        `${ownGit("own-other", "new")} && mkdir other && echo "gitdir: ${join(top, "own-other")}" > other/.git`,
+        "true",
+      ].join("; "),
+      top,
+      10_000,
+      { home, talosFolder },
+    );
+    await gitIn(top, "status");
+    await gitIn(join(top, "other"), "status");
+    expect(await Promise.all(["modules", "gitlink", "new"].map((how) => Bun.file(escaped(how)).exists()))).toEqual([false, false, false]);
+    expect(await Bun.file(join(top, "second", ".git")).text()).toBe("gitdir: ../.git/modules/second\n");
+    expect(await Bun.file(join(top, "other", ".git")).exists()).toBe(false);
   });
 
   test("a folder reached through a link isn't run in", async () => {

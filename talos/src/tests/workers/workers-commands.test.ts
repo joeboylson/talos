@@ -124,8 +124,6 @@ test("the ended list: private, newest first, never the message or the reply, and
   expect(ended[0]).toMatchObject({ can: "read", tools: ["Read", "Grep", "Glob"], turnedDown: 1, fromSession: { talos: "talos-session-1" } });
   const fromSession = JSON.parse(talos("finish", "workers", "--ended", "--session", "talos-session-1", "--json").stdout);
   expect(fromSession).toHaveLength(1);
-  // The old name still works.
-  expect(JSON.parse(talos("finish", "agents", "--ended", "--json").stdout)).toEqual(ended);
 });
 
 test("a worker that edits needs the folder's exact path confirmed", () => {
@@ -213,6 +211,19 @@ test("the sweep kills a worker whose talos is gone, and frees its slot", async (
   expect(listed.stderr).toContain("ended leftover workers: left-over");
   expect(JSON.parse(listed.stdout)).toEqual([]);
   await exited;
+  expect(records()).toEqual([]);
+});
+
+// A process group of another user's, which this one can't signal.
+const othersGroup = Bun.spawnSync(["ps", "-axo", "pgid=,uid="]).stdout.toString().split("\n").map((line) => line.trim().split(/\s+/).map(Number)).find(([group, uid]) => group > 1 && uid !== process.getuid!())?.[0];
+
+test.skipIf(othersGroup === undefined || process.getuid!() === 0)("the sweep frees a slot whose group id now belongs to another user's program", () => {
+  const gone = Bun.spawnSync(["/usr/bin/true"]).pid;
+  const record = { slot: 0, id: "x", name: "reused", folder: "web", path: web, can: "read", account: null, ownerPid: gone, processGroup: othersGroup, startedAtMs: 0, deadlineMs: Date.now() + 3_600_000 };
+  writeFileSync(join(workersFolder, "slot-0.json"), JSON.stringify(record));
+  const listed = talos("finish", "workers", "--json");
+  expect(listed.exitCode).toBe(0);
+  expect(listed.stderr).toContain("ended leftover workers: reused");
   expect(records()).toEqual([]);
 });
 

@@ -2,7 +2,7 @@
 // current account, its login only in the session's environment.
 import { startSettings } from "../talos-accounts";
 import { accountForNewSession } from "./decide";
-import { loadAccountState, loadAccounts, loadSessionAccounts, setSessionAccount } from "./store";
+import { loadAccountState, loadAccounts, loadSessionAccounts, startOnRecordedAccount } from "./store";
 
 // Null with no accounts saved: the session starts as it always has.
 export const accountToStartOn = async (): Promise<{ account: string; env: Record<string, string> } | null> => {
@@ -16,5 +16,6 @@ export const accountToStartOn = async (): Promise<{ account: string; env: Record
 // The account a session runs on now (switching moves it), or null.
 export const accountOfSession = async (sessionId: string): Promise<string | null> => (await loadSessionAccounts())[sessionId] ?? null;
 
-export const recordSessionAccount = (sessionId: string, started: { account: string } | null): Promise<void> =>
-  started ? setSessionAccount(sessionId, started.account) : Promise.resolve();
+// Recorded first, so the running talos never takes it for one on no account.
+export const startOnAccount = <T>(sessionId: string, started: { account: string } | null, start: () => Promise<T>): Promise<T> =>
+  startOnRecordedAccount(sessionId, started?.account ?? null, start);

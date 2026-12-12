@@ -3,7 +3,7 @@
 // tally is only ever asked for.
 import { cleanLine, saysSomething, type OutputKind } from "../../index";
 
-export const CATEGORIES = ["travel", "lodging", "meals", "supplies", "software", "events", "personal"] as const;
+const CATEGORIES = ["travel", "lodging", "meals", "supplies", "software", "events", "personal"] as const;
 const MAX_TEXT = 120;
 
 type Fields = Record<string, unknown>;
@@ -27,7 +27,7 @@ export const readExpense = (input: unknown): Fields | null => {
   return file && shop && isDate(date) && isAmount(amount) && isCurrency(currency) && isCategory(category) ? { file, date, shop, amount, currency, category } : null;
 };
 
-export const readSkipped = (input: unknown): Fields | null => {
+const readSkipped = (input: unknown): Fields | null => {
   const [file, reason] = [shortText(field(input, "file")), shortText(field(input, "reason"))];
   return file && reason ? { file, reason } : null;
 };

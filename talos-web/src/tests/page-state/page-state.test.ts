@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { LIMITS, type SessionEntry } from "talos-shared";
-import { EMPTY_PAGE_STATE, addWaitingPrompt, applyServerMessage, droppedPreviewUrls, forgetReturned, markWaitingUnconfirmed, returnLostPrompts } from "../../page-state";
+import { EMPTY_PAGE_STATE, addWaitingPrompt, applyOnPage, applyServerMessage, droppedPreviewUrls, forgetReturned, markWaitingUnconfirmed, returnLostPrompts } from "../../page-state";
 import { sessionKey } from "../../session-rows";
 
 const KEY = sessionKey("m1", "web");
@@ -97,6 +97,16 @@ test("a refused send goes back in the box with its images, since the box cleared
   const refused = applyServerMessage(waiting, { type: "error", message: "No such session", requestId: "r1" });
   expect(refused.returnedBySession[KEY]).toEqual({ text: "try this", images: [image] });
   expect(applyServerMessage(waiting, { type: "error", message: "No", requestId: "other" }).returnedBySession).toEqual({});
+});
+
+test("a refusal shows only on the page that sent its request, but still gives back the message", () => {
+  const waiting = addWaitingPrompt(EMPTY_PAGE_STATE, "m1", "web", "try this", [], "r1");
+  const refusal = { type: "error" as const, message: "No such session", requestId: "r1" };
+  expect(applyOnPage(waiting, refusal, new Set(["r1"])).notice).toBe("No such session");
+  const elsewhere = applyOnPage(waiting, refusal, new Set());
+  expect(elsewhere.notice).toBeNull();
+  expect(elsewhere.returnedBySession[KEY]?.text).toBe("try this");
+  expect(applyOnPage(EMPTY_PAGE_STATE, { type: "error", message: "Bad message" }, new Set()).notice).toBe("Bad message");
 });
 
 test("after a dropped connection, a message neither saved nor waiting goes back in the box; the rest stay", () => {

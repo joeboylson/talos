@@ -123,7 +123,7 @@ Each block below is listed as what goes in → what comes out.
     pinned Claude Code, a hard link to the installer's copy), `runner.lock` (the one runner holding the home),
     `runner.lock.turn` (held while a starting runner looks at that lock and takes it),
     `runner.log` (moved to `runner.log.1` past 10 MB when a runner starts),
-    `quarantine.log` (dropped items' data), `handoff.json` (the handoff
+    `quarantine.log` (dropped items' data, moved to `quarantine.log.1` once full), `handoff.json` (the handoff
     settings), `handoffs/<session>/` (each session's newest 50 notes, removed when it ends) and `session-groups.json` (what a runner that dies outright leaves to end).
   - Holds: the session runner, the mod (`mod/`, run inside every session's
     Claude Code, with its own tests under Claude Code's kit; it gives the
@@ -307,17 +307,20 @@ Each block below is listed as what goes in → what comes out.
     signals; a scope.
   - Out: the next board, or a refusal with a code and what to fix; a
     briefing for whoever takes a step; what a scope has to do next and what
-    each task waits for; questions from reports (never stored); the most
-    corrected step and one suggestion at a time.
+    each task waits for; questions from reports (at most 5 a report, each
+    held to the text limit and the machine-path check; never on the board,
+    though the program may keep them); the most corrected step and one suggestion at a time.
   - Holds: one record of tasks, assignments, notes, claims, signals and
     suggestions; moves only along a step's routes; one hold system (two failed
     or refused tries in a row, or a wait past its deadline, hold a task until
     a person releases it); no machine paths in anything posted to it.
-  - Calls: `readWorkflow`, `createBoard`, `addTask`, `giveStep`,
+  - Calls: `readWorkflow`, `createBoard`, `addTask`, `taskOf`, `giveStep`,
     `applyReport`, `applyOutcome`, `skipStep`, `waitingFor`,
     `lateRequirements`, `signal`, `claim`, `unclaim`, `expireClaims`,
-    `release`, `holdOverdue`, `durationMs`, `briefingFor`, `nextFor`, `inScope`, `corrections`,
-    `topCandidate`, `suggest`, `accept`, `reject`, plus `REPORT_FORMAT`.
+    `countTry`, `release`, `holdOverdue`, `durationMs`, `briefingFor`,
+    `nextFor`, `inScope`, `corrections`, `topCandidate`, `suggest`, `accept`,
+    `reject`, plus `DONE`, `REPORT_FORMAT`, `ASSIGNMENT_LIMITS`,
+    `MODEL_ALIASES`, `EFFORT_LEVELS` and `FULL_MODEL_ID`.
   - Shown by: `examples/bakery-orders`, `examples/support-queue`,
     `examples/hiring`.
   - Used by talos: the server keeps each board (`talos-server/src/board-routes.ts`,
@@ -331,7 +334,12 @@ Each block below is listed as what goes in → what comes out.
     `board-questions.ts`), checks every manager call against the manager's
     scope (`inScope`, `nextFor`) and way of working, and `talos managers`
     starts a manager as a locked `talos-sessions` session with its own
-    tools, a token and a hook (`talos/src/managers/`). Suggestions use the
+    tools, a token and a hook (`talos/src/managers/`). By design the server
+    checks a manager's scope only on calls that carry its token: a call with
+    just the machine's key is the machine itself, which may start the
+    manager again or work any task on the board. Keeping a manager to its
+    own commands is the machine's job (`talos/src/managers/manager-rules.ts`,
+    the tool rule and the hook). Suggestions use the
     module's `topCandidate`, `suggest`, `accept` and `reject` on the server
     (`talos managers <name> tune|suggest`, and the page's accept and
     reject routes).

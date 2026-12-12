@@ -4,9 +4,6 @@
   "workspaces": {
     "": {
       "name": "talos-root",
-      "dependencies": {
-        "bun-plugin-tailwind": "0.1.2",
-      },
       "devDependencies": {
         "@types/bun": "^1.3.0",
         "playwright-core": "1.62.0",
@@ -35,6 +32,7 @@
       "dependencies": {
         "@aws-sdk/client-dynamodb": "3.1170.0",
         "@aws-sdk/lib-dynamodb": "3.1170.0",
+        "bun-plugin-tailwind": "0.1.2",
         "talos-shared": "workspace:*",
         "talos-web": "workspace:*",
       },

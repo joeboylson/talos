@@ -1,5 +1,5 @@
 import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
-import { DeleteCommand, GetCommand, PutCommand, ScanCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, UpdateCommand, paginateScan } from "@aws-sdk/lib-dynamodb";
 import type { DocumentClient } from "./dynamo";
 
 export type MachineRecord = {
@@ -46,22 +46,21 @@ export const createMachinesTable = (documentClient: DocumentClient, tableName: s
     await documentClient.send(new DeleteCommand({ TableName: tableName, Key: { machineId } }));
   },
 
-  // One person's machines. One page of a scan holds 1 MB, far more machines
-  // than this will have. A consistent read, so a scan just after a pair,
-  // rename or remove sees it: the server keeps the result and reuses it until
-  // the next write.
+  // One person's machines, from every page of the scan: a page is 1 MB of the
+  // whole table read before the filter, so one person's rows can sit on any
+  // page. A consistent read, so a scan just after a pair, rename or remove
+  // sees it: the server keeps the result and reuses it until the next write.
   // shortcut: a scan reads every person's rows; add an index on ownerPersonId
   // once there are thousands of machines.
   listOwnMachines: async (personId: string): Promise<MachineRecord[]> => {
-    const result = await documentClient.send(
-      new ScanCommand({
-        TableName: tableName,
-        ConsistentRead: true,
-        FilterExpression: "ownerPersonId = :personId",
-        ExpressionAttributeValues: { ":personId": personId },
-      }),
+    const pages = paginateScan(
+      { client: documentClient },
+      { TableName: tableName, ConsistentRead: true, FilterExpression: "ownerPersonId = :personId", ExpressionAttributeValues: { ":personId": personId } },
     );
-    return (result.Items as MachineRecord[] | undefined) ?? [];
+    const machines: MachineRecord[] = [];
+    // Every item in this table is written by saveMachine.
+    for await (const page of pages) machines.push(...((page.Items as MachineRecord[] | undefined) ?? []));
+    return machines;
   },
 });
 

@@ -1,6 +1,6 @@
 import { ArrowRightIcon, CheckIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import type { BoardView } from "talos-shared";
+import { WORKER_OWNER, type BoardView } from "talos-shared";
 import { releaseTask, signalTask, tickRequirement } from "@/api";
 import { HowMark, TaskFacts } from "@/components/board-parts";
 import { Block } from "@/components/blocks";
@@ -19,8 +19,6 @@ type TaskPageProps = {
   thenReload: (change: Promise<string | null>) => Promise<string | null>;
 };
 
-// The owner a person can't tick for: a worker ticks its own in its report.
-const WORKER_OWNER = "worker";
 const ROUNDED_BUTTON = "h-11 rounded-full px-(--slag-space-5) md:h-9";
 
 type HistoryLine = { atIso: string; key: string; content: ReactNode };

@@ -9,4 +9,12 @@ export const startOfShown = (entries: readonly SessionEntry[], firstPosition: nu
   return start === -1 ? Math.max(0, entries.length - ENTRIES_SHOWN_FIRST) : start;
 };
 
+// Where the shown part stays fixed: set by the first entries to come, and set
+// again when the conversation started over (no entry at or after it), or the
+// new conversation would jump there as soon as it grew past it.
+export const fixedPosition = (entries: readonly SessionEntry[], firstPosition: number | null): number | null => {
+  const isStillThere = firstPosition !== null && entries.some(({ position }) => position >= firstPosition);
+  return isStillThere ? firstPosition : (entries[startOfShown(entries, firstPosition)]?.position ?? firstPosition);
+};
+
 export const startOfOlder = (start: number): number => Math.max(0, start - ENTRIES_LOADED_AT_ONCE);

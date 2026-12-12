@@ -1,9 +1,10 @@
 // Where accounts live on the machine: each file private and swapped in whole
 // (talos-folder.ts). Logins are only in ACCOUNTS_FILE, and never in an error.
-import { isIdentifierName, parseJsonOrNull } from "talos-shared";
+import { isIdentifierName, isRecord, parseJsonOrNull } from "talos-shared";
+import { withLockFile } from "../folders-lock";
 import { readIfThere, writePrivately } from "../talos-folder";
 import { CLAUDE_LIMITS, readRules, type Account, type LimitHit, type Rules, type Usage } from "../talos-accounts";
-import { ACCOUNTS_FILE, ACCOUNT_STATE_FILE, SESSION_ACCOUNTS_FILE } from "./constants";
+import { ACCOUNTS_FILE, ACCOUNT_STATE_FILE, SESSION_ACCOUNTS_FILE, SESSION_ACCOUNTS_LOCK_FILE } from "./constants";
 
 export type SavedAccount = Account & { savedAtMs: number };
 export type SwitchRules = Extract<Rules, { kind: "switch" }>;
@@ -23,8 +24,6 @@ export type AccountState = {
 export const NO_ACCOUNTS: SavedAccounts = { accounts: [], auto: null, held: null };
 export const NO_STATE: AccountState = { current: null, reason: "no-account", usage: {}, problems: {}, refused: [], hits: [] };
 export const LIMIT_NAMES: readonly string[] = Object.values(CLAUDE_LIMITS);
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 const readSavedAccount = (value: unknown): SavedAccount | null => {
   if (!isRecord(value)) return null;
@@ -78,16 +77,36 @@ export const loadSessionAccounts = async (): Promise<Record<string, string>> => 
 
 const saveSessionAccounts = (byId: Record<string, string>): Promise<void> => writePrivately(SESSION_ACCOUNTS_FILE, JSON.stringify(byId, null, 2));
 
-// null: back on the machine's own login.
-export const setSessionAccount = async (sessionId: string, account: string | null): Promise<void> => {
+// One change at a time across talos processes. A start holds it from
+// recording its session until the runner has it, and the watcher from reading
+// the runner's sessions until it drops the ended ones, so a session just
+// recorded is never dropped as ended.
+const withSessionAccountsLock = <T>(change: () => Promise<T>): Promise<T> =>
+  withLockFile(SESSION_ACCOUNTS_LOCK_FILE, "another change to which account each session is on is still running", change);
+
+const writeSessionAccount = async (sessionId: string, account: string | null): Promise<void> => {
   const { [sessionId]: _previous, ...others } = await loadSessionAccounts();
   return saveSessionAccounts(account === null ? others : { ...others, [sessionId]: account });
 };
 
-// Drops the sessions that have ended; saved only when one has.
-export const keepSessionAccounts = async (liveSessionIds: readonly string[]): Promise<Record<string, string>> => {
-  const byId = await loadSessionAccounts();
-  const kept = Object.fromEntries(Object.entries(byId).filter(([sessionId]) => liveSessionIds.includes(sessionId)));
-  if (Object.keys(kept).length !== Object.keys(byId).length) await saveSessionAccounts(kept);
-  return kept;
-};
+// null: back on the machine's own login.
+export const setSessionAccount = (sessionId: string, account: string | null): Promise<void> =>
+  withSessionAccountsLock(() => writeSessionAccount(sessionId, account));
+
+// Records a new session's account (none: nothing to record), then starts it.
+export const startOnRecordedAccount = <T>(sessionId: string, account: string | null, start: () => Promise<T>): Promise<T> =>
+  withSessionAccountsLock(async () => {
+    if (account !== null) await writeSessionAccount(sessionId, account);
+    return start();
+  });
+
+// The live sessions, and each one's account. Drops the sessions that have
+// ended; saved only when one has.
+export const keepSessionAccounts = <Session extends { sessionId: string }>(listLive: () => Promise<Session[]>): Promise<{ live: Session[]; kept: Record<string, string> }> =>
+  withSessionAccountsLock(async () => {
+    const live = await listLive();
+    const byId = await loadSessionAccounts();
+    const kept = Object.fromEntries(Object.entries(byId).filter(([sessionId]) => live.some((session) => session.sessionId === sessionId)));
+    if (Object.keys(kept).length !== Object.keys(byId).length) await saveSessionAccounts(kept);
+    return { live, kept };
+  });

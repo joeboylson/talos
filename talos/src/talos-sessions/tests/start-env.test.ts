@@ -133,6 +133,23 @@ describe("a locked session", () => {
     15_000,
   );
 
+  test(
+    "is ended once its time is up even when the time comes mid-restart, and no new Claude Code starts",
+    async () => {
+      // A stubborn fake Claude ignores SIGTERM, so the restart waits 5 s for it,
+      // and the 2.5 s time limit fires inside that wait.
+      const folder = join(home, "stubborn-timed");
+      mkdirSync(folder);
+      expect(await calls.start("timed-restart", "stubborn-timed", folder, { locked: { ...locked, stopAfterMs: 2500 } })).toEqual({ ok: true });
+      await waitUntil(() => latest.get("timed-restart")?.state === "idle", "the timed session to be ready");
+      expect(await calls.restart("timed-restart", { env: { ACCOUNT_LOGIN: "other" } })).toEqual({ ok: true });
+      await waitUntil(() => !(latestList.at(-1) ?? []).some((session) => session.sessionId === "timed-restart"), "the timed session to end", 15_000);
+      await Bun.sleep(1000);
+      expect((latestList.at(-1) ?? []).some((session) => session.sessionId === "timed-restart")).toBe(false);
+    },
+    25_000,
+  );
+
   test("a lock that isn't one is a malformed request", async () => {
     await expect(calls.start("bad-lock", "work", work, { locked: { ...locked, tools: ["Bash,Write"] } })).rejects.toThrow("400");
   });

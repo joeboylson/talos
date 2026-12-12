@@ -4,7 +4,7 @@ import { CHAT_START, chatFooter, chatMark, chatStep, drawChatEntry, type ChatSta
 import { bold } from "../kit/screen";
 import type { ExampleView } from "../kit/view";
 
-export type RecipesState = ChatState;
+type RecipesState = ChatState;
 
 export const recipesView: ExampleView<RecipesState> = {
   initial: CHAT_START,

@@ -53,7 +53,7 @@ export const RenameDialog = ({ title, currentName, onClose, onRename }: RenameDi
             />
             <IconButton label="Save" icon={<CheckIcon />} variant="default" type="submit" className="size-11 md:size-9" disabled={isSaving} />
           </div>
-          {problem && <p className="text-sm text-destructive">{problem}</p>}
+          {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
         </form>
       </DialogContent>
     </Dialog>

@@ -1,5 +1,5 @@
 // The live checks' session runner: talos's own kinds and folder check, but it
-// puts back the trust it gave its throwaway folders when it stops.
+// also saves the sessions' link secrets in its throwaway home for the checks.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPLY_LENGTH } from "../../talos/src/reply-levels";

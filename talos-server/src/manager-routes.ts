@@ -7,7 +7,7 @@
 import type { BunRequest } from "bun";
 import { FORWARDED_QUESTION_ID, LIMITS, MANAGER_TOKEN_HEADER, forwardedQuestion, isIdentifierName, type Logger, type ManagerStarted, type ManagerTune, type ManagerView, type StepGiven, type StepReported } from "talos-shared";
 import { answerQuestion, shippingHolds } from "./board-questions";
-import { readHandBack, readStepAsked, readStepReport, readSuggestionSent, readTextField, type Read } from "./board-requests";
+import { readHandBack, readStepAsked, readStepReport, readSuggestionSent, readTextField, isRead, type Read } from "./board-requests";
 import { answerResponse, giveUnlessHeld, logAskedQuestions, readKept, refusalResponse, reportKeepingQuestions, type BoardStore, type Caller, type Kept, type KeptWork } from "./board-store";
 import { CLAIM_MS, giveTaskStep, handBackTaskStep, reportTaskStep, settleBoard, type Answer } from "./board-work";
 import type { BoardRecord } from "./boards-table";
@@ -21,7 +21,6 @@ const TOKEN_BYTES = 32;
 
 type Found = { caller: Caller; record: BoardRecord; manager: ManagerRecord };
 
-const isRead = <T>(read: Read<T>): read is { value: T } => "value" in read;
 const makeToken = (): string => Buffer.from(crypto.getRandomValues(new Uint8Array(TOKEN_BYTES))).toString("base64url");
 
 export const createManagerRoutes = (store: BoardStore, log: Logger, nowMs: () => number = Date.now) => {

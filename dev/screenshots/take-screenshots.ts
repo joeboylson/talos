@@ -2,7 +2,7 @@
 // Run with `make screenshots`, which starts and stops the throwaway server.
 import { mkdir } from "node:fs/promises";
 import { chromium, type Page } from "playwright-core";
-import { DESKTOP, MADE_UP_ACCOUNTS, MANAGER_SESSION_ID, PHONE, SERVER, addMadeUpBoard, adminSession, connectMachine, pairMachine, postJson, type MadeUpAnswer } from "./made-up";
+import { DESKTOP, MADE_UP_ACCOUNTS, MANAGER_SESSION_ID, PHONE, SERVER, SESSION_COOKIE, addMadeUpBoard, adminSession, connectMachine, pairMachine, postJson, type MadeUpAnswer } from "./made-up";
 
 const OUT_FOLDER = new URL("../../docs/screenshots/", import.meta.url).pathname;
 const SETTLE_MS = 800;
@@ -21,7 +21,7 @@ type Shot = {
 
 const takeShot = async ({ name, path, signedIn = true, dark = false, viewport = DESKTOP, before }: Shot) => {
   const context = await browser.newContext({ viewport, colorScheme: dark ? "dark" : "light" });
-  if (signedIn) await context.addCookies([{ name: "talos_session", value: adminSession, url: SERVER }]);
+  if (signedIn) await context.addCookies([{ name: SESSION_COOKIE, value: adminSession, url: SERVER }]);
   const page = await context.newPage();
   await page.goto(SERVER + path);
   await page.waitForTimeout(SETTLE_MS);

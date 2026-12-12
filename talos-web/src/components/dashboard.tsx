@@ -35,7 +35,7 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
   const isHiddenSettings = pageLocation.pageKind === "settings" && !currentUser.isAdmin;
   const activeView = isHiddenSettings ? "machines" : pageLocation.pageKind;
   const serverSocket = useServerSocket();
-  const { machines, notice, setNotice, isConnected } = serverSocket;
+  const { machines, notice, setNotice, leavePage, isConnected } = serverSocket;
   const localStatus = useLocalStatus();
   const machineList = machines ?? [];
 
@@ -110,6 +110,7 @@ export const Dashboard = ({ currentUser }: { currentUser: CurrentUserResponse })
     if (!document.querySelector('[role="dialog"][data-state="open"]')) (findDefaultFocus(pageArea.current) ?? pageArea.current)?.focus({ preventScroll: true });
   }, []);
   const pagePath = buildLocationPath(pageLocation);
+  useEffect(() => leavePage(), [leavePage, pagePath]);
   useEffect(() => {
     if (hasMoved) focusPageArea();
   }, [focusPageArea, hasMoved, pagePath]);

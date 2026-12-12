@@ -31,7 +31,7 @@ const server = Bun.serve({
     "/api/managers/fixer/tasks/B1/report": { POST: () => Response.json({ code: "invalid", reason: "that report isn't FHIR" }, { status: 400 }) },
   },
 });
-const serverUrl = `http://localhost:${server.port}`;
+const serverUrl = `ws://localhost:${server.port}`;
 writeFileSync(join(home, "credentials.json"), JSON.stringify({ serverUrl, machineKey: "machine-key", machineName: "mac" }));
 
 const src = new URL("../..", import.meta.url).pathname;
@@ -186,6 +186,16 @@ describe("a manager session", () => {
     expect(reported).toMatchObject({ exitCode: 1, stderr: expect.stringContaining("that report isn't FHIR") });
     expect(JSON.parse(readFileSync(file, "utf8")).claims).toEqual({});
     expect(isDenied(hook("Write", { file_path: join(work, "src.ts") }))).toBe(true);
+  });
+
+  test("a session that ended while the server couldn't be reached keeps its file, so the server is told later", async () => {
+    const ending = join(root, "end.ts");
+    writeFileSync(ending, `
+      import { endManagerSession } from ${JSON.stringify(join(src, "managers/managers-commands.ts"))};
+      await endManagerSession(${JSON.stringify(startedWith().sessionId)}, async () => { throw new Error("offline"); }).catch(() => {});
+    `);
+    expect(Bun.spawnSync([process.execPath, ending], { env: baseEnv }).exitCode).toBe(0);
+    expect(existsSync(join(home, "managers", "fixer.json"))).toBe(true);
   });
 
   test("stopping it stops its session and the server's token, and its file goes", async () => {

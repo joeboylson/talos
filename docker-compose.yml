@@ -9,10 +9,10 @@ services:
     environment:
       EMULATOR_TELEMETRY: "off"
     # talos-server shares this service's network (see below), so its port is
-    # published here too.
+    # published here too, on .env's TALOS_SERVER_PORT.
     ports:
       - "127.0.0.1:9297:9297"
-      - "127.0.0.1:7070:7070"
+      - "127.0.0.1:${TALOS_SERVER_PORT:-7070}:7070"
     # The emulator writes a fresh certificate here on each start; the server reads it.
     volumes:
       - emulator-home:/home/emulator
@@ -32,7 +32,11 @@ services:
       aws-emulator:
         condition: service_healthy
     env_file: .env
+    # The server always listens on 7070 in here, whatever .env's port: that's
+    # only the port it's published on, so the healthcheck and the screenshots'
+    # own ports don't depend on it.
     environment:
+      TALOS_SERVER_PORT: "7070"
       NODE_ENV: development
       AWS_REGION: us-east-1
       AWS_ENDPOINT_URL: https://localhost:9297

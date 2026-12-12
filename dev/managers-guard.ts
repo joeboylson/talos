@@ -84,7 +84,7 @@ const server = Bun.serve({
     "/api/managers/:manager/tasks/:task/hand-back": { POST: at(managers.handBack) },
   },
 });
-process.env.TALOS_SERVER_URL = `http://localhost:${server.port}`;
+process.env.TALOS_SERVER_URL = `ws://localhost:${server.port}`;
 writeFileSync(join(home, "credentials.json"), JSON.stringify({ serverUrl: process.env.TALOS_SERVER_URL, machineKey: formatDeviceKey(machineKey), machineName: machine.machineName }), { mode: 0o600 });
 
 const asJoe = async (handler: (request: BunRequest, address: string) => Promise<Response>, params: Record<string, string>, body?: unknown, method = "POST") => {

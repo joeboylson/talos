@@ -80,5 +80,4 @@ phases:
         aws ecs describe-express-gateway-service --service-arn "$SERVICE_ARN" \
           --query 'service.activeConfigurations[0].primaryContainer' --output json \
           | jq --arg image "$IMAGE" '.image = $image' > /tmp/container.json
-      - aws ecs update-express-gateway-service --service-arn "$SERVICE_ARN" --primary-container file:///tmp/container.json >/dev/null
-      - sh deploy/wait-for-deploy.sh "$SERVICE_ARN"
+      - sh deploy/update-and-wait.sh "$SERVICE_ARN" /tmp/container.json

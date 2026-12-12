@@ -24,7 +24,7 @@ export const RUNNER_START_CHECK_MS = 100;
 // The mod (see mod/): its source, and the one Claude Code version it's tested
 // with, which every session runs (the pinned copy in the home) and which its
 // manifest's engines range names.
-export const MOD_FOLDER = new URL("./mod/", import.meta.url).pathname;
+export const MOD_FOLDER = join(import.meta.dir, "mod");
 export const PINNED_CLAUDE_CODE_VERSION = "2.1.330";
 // Where an installer keeps each version, when `claude` on the path is another.
 export const CLAUDE_VERSIONS_FOLDER = join(homedir(), ".local", "share", "claude", "versions");

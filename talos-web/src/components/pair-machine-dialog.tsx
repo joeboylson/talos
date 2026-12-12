@@ -13,12 +13,20 @@ import { takePairCode } from "@/pairing-link";
 // Once the code is accepted, the machine asks in its terminal whether the
 // person who entered it is its owner, so the dialog says to confirm there.
 // It closes on its own once that machine connects.
+
+// Waiting for a machine by name. knownIds: machines with that name already
+// there when the code was accepted (two Macs can share a name), which aren't it.
+type Confirming = { machineName: string; knownIds: string[] };
+export const hasNewMachineConnected = (machines: readonly MachineSummary[], confirming: Confirming | null): boolean =>
+  confirming !== null &&
+  machines.some(({ machineId, machineName, isConnected }) => isConnected && machineName === confirming.machineName && !confirming.knownIds.includes(machineId));
+
 export const PairMachineDialog = ({ machines }: { machines: MachineSummary[] }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [userCode, setUserCode] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [isPairing, setIsPairing] = useState(false);
-  const [confirmingName, setConfirmingName] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<Confirming | null>(null);
 
   useEffect(() => {
     const linkedCode = takePairCode();
@@ -31,10 +39,10 @@ export const PairMachineDialog = ({ machines }: { machines: MachineSummary[] }) 
     setIsOpen(isNowOpen);
     setUserCode("");
     setProblem(null);
-    setConfirmingName(null);
+    setConfirming(null);
   };
 
-  const isConfirmedMachineConnected = machines.some(({ machineName, isConnected }) => isConnected && machineName === confirmingName);
+  const isConfirmedMachineConnected = hasNewMachineConnected(machines, confirming);
   useEffect(() => {
     if (isConfirmedMachineConnected) changeOpen(false);
   }, [isConfirmedMachineConnected]);
@@ -44,7 +52,8 @@ export const PairMachineDialog = ({ machines }: { machines: MachineSummary[] }) 
     setIsPairing(true);
     const approval = await approvePairing(userCode).finally(() => setIsPairing(false));
     if ("problem" in approval) return setProblem(approval.problem);
-    setConfirmingName(approval.machineName);
+    const knownIds = machines.filter(({ machineName }) => machineName === approval.machineName).map(({ machineId }) => machineId);
+    setConfirming({ machineName: approval.machineName, knownIds });
   };
 
   return (
@@ -55,11 +64,11 @@ export const PairMachineDialog = ({ machines }: { machines: MachineSummary[] }) 
       </Button>
       <Dialog open={isOpen} onOpenChange={changeOpen}>
         <DialogContent className="sm:max-w-sm" aria-describedby={undefined}>
-          {confirmingName ? (
+          {confirming ? (
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <SquareTerminalIcon className="size-5" aria-hidden />
-                Confirm on {confirmingName}
+                Confirm on {confirming.machineName}
               </DialogTitle>
             </DialogHeader>
           ) : (
@@ -71,6 +80,7 @@ export const PairMachineDialog = ({ machines }: { machines: MachineSummary[] }) 
                 <Input
                   value={userCode}
                   onChange={(event) => setUserCode(event.target.value)}
+                  aria-label="Pairing code"
                   placeholder="ABCD-EFGH"
                   autoComplete="off"
                   className="h-11 font-mono uppercase md:h-9"
@@ -79,7 +89,7 @@ export const PairMachineDialog = ({ machines }: { machines: MachineSummary[] }) 
                 />
                 <IconButton label="Pair" icon={<ArrowRightIcon />} variant="default" type="submit" className="size-11 md:size-9" disabled={isPairing} />
               </div>
-              {problem && <p className="text-sm text-destructive">{problem}</p>}
+              {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
             </form>
           )}
         </DialogContent>

@@ -13,7 +13,7 @@ export type ListTrouble = ListingProblem | "no-answer";
 type FolderList = { target: PlaceTarget; names: string[] | null; hasMore: boolean; problem: ListTrouble | null };
 // requestId is the same across its retries. retryFor: why it's waiting to be
 // sent again, or null while it's out.
-type ListRequest = ListAsk & { requestId: string; retryFor: "busy" | "not-ready" | "offline" | null; hasRetriedBusy: boolean };
+export type ListRequest = ListAsk & { requestId: string; retryFor: "busy" | "not-ready" | "offline" | null; hasRetriedBusy: boolean };
 export type FolderLists = {
   lists: Record<string, FolderList>;
   // One per list, so a newer ask replaces the older, whose answer is then ignored.

@@ -152,7 +152,7 @@ test("a task goes through a worker step, a command step and a wait to done", asy
   await talos("tasks", "T1", "step");
   expect(told.at(-1)).toContain("waits at approve: signal go-ahead has not arrived");
 
-  await expect(talos("tasks", "T1", "signal", "go-ahead")).rejects.toThrow("only a signed-in person approves");
+  await expect(talos("tasks", "T1", "signal", "go-ahead")).rejects.toThrow("not a boards command");
   expect((await signalAsJoe("T1", "go-ahead")).status).toBe(200);
   const view = await boardView();
   expect(view.tasks[0]).toMatchObject({ id: "T1", step: "done", how: "done" });
@@ -260,7 +260,7 @@ test("talos starts a manager as a locked session with its token, its own tools a
   };
   await run("managers", "add", "lead", "--board", "site", "--types", "task", "--limit-hours", "1");
   // Where it says the session is: the machine's name, from its credentials.
-  process.env.TALOS_SERVER_URL = `http://localhost:${server.port}`;
+  process.env.TALOS_SERVER_URL = `ws://localhost:${server.port}`;
   await writeFile(join(scratch, "talos-home", "credentials.json"), JSON.stringify({ serverUrl: process.env.TALOS_SERVER_URL, machineKey: "unused", machineName: "e2e-mac" }));
   said.length = 0;
   await run("managers", "lead", "start", workFolder, "--confirm-edit", workFolder, "--model", "haiku");

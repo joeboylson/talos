@@ -21,13 +21,15 @@ const MARKDOWN_STYLES = [
 ].join(" ");
 
 // A framed block, under its language if it has one ("language-ts" on its code).
+// Code blocks and tables scroll sideways, so they take the focus: Safari and
+// Firefox don't let the keyboard reach a scroll area otherwise.
 const CodeBlock = ({ children }: { children?: ReactNode }) => {
   const className = isValidElement<{ className?: string }>(children) ? children.props.className : undefined;
   const language = /language-(\S+)/.exec(className ?? "")?.[1];
   return (
     <div className="my-2 overflow-hidden rounded-md border bg-foreground/5">
       {language && <div className="truncate border-b px-3 py-1 font-mono text-xs text-muted-foreground">{language}</div>}
-      <pre>{children}</pre>
+      <pre tabIndex={0}>{children}</pre>
     </div>
   );
 };
@@ -39,6 +41,7 @@ export const MarkdownText = ({ text, keepLineBreaks = false }: { text: string; k
       remarkPlugins={[remarkGfm]}
       components={{
         pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+        table: ({ node: _node, ...tableProps }) => <table {...tableProps} tabIndex={0} />,
         // The page can't load these, so it doesn't try: a session shows an image
         // with its own tool (see ChatImage).
         img: ({ alt }) => <>{alt}</>,

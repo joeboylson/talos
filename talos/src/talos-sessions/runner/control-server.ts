@@ -16,35 +16,21 @@ import { SESSION_LIMITS } from "../limits";
 import { removeControlCharacters } from "../clean";
 import { broadcastSessions, eventListeners, heldSessions, listSessions, runnerState, updateHeldSession } from "./store";
 
-const streamOf = <T>(
-  onStart: (controller: ReadableStreamDefaultController<T>) => void,
-  onEnd: (controller: ReadableStreamDefaultController<T>) => void,
-) => {
-  let streamController: ReadableStreamDefaultController<T> | null = null;
-  return new ReadableStream<T>({
-    start: (controller) => {
-      streamController = controller;
-      onStart(controller);
-    },
-    cancel: () => {
-      if (streamController) onEnd(streamController);
-    },
-  });
-};
-
 // Starts with the session list and every kept entry, so a talos that just
 // (re)started has the whole picture.
 const streamEvents = (): Response => {
-  const stream = streamOf<string>(
-    (controller) => {
+  let listener: ReadableStreamDefaultController<string> | null = null;
+  const stream = new ReadableStream<string>({
+    start: (controller) => {
       controller.enqueue(encodeRunnerEvent({ type: "sessions", sessions: listSessions() }));
-      heldSessions.forEach(({ entries }, sessionId) =>
-        controller.enqueue(encodeRunnerEvent({ type: "session-entries", sessionId, entries })),
-      );
+      heldSessions.forEach(({ entries }, sessionId) => controller.enqueue(encodeRunnerEvent({ type: "session-entries", sessionId, entries })));
       eventListeners.add(controller);
+      listener = controller;
     },
-    (controller) => eventListeners.delete(controller),
-  );
+    cancel: () => {
+      if (listener) eventListeners.delete(listener);
+    },
+  });
   return new Response(stream, { headers: { "Content-Type": "application/x-ndjson" } });
 };
 

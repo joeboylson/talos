@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RECONNECT_DELAY_MS, SERVER_ROUTES, WS_CLOSE_CODES, decode, encode, type HandoffSettings, type LoopChange, type PageToServer, type QuestionAnswer, type ServerToPage } from "talos-shared";
 import { fetchCurrentUser } from "@/api";
 import { LIST_WAIT_MS, LOST_SEND_CHECK_MS, START_ROW_WAIT_MS, START_WAIT_MS } from "@/constants";
-import { NO_FOLDER_LISTS, beginAsk, dropRequests, giveUpAsk, listKey, nextAhead, retryAsk, retryWaitMs, type ListAsk, type PlaceTarget } from "@/folder-lists";
+import { NO_FOLDER_LISTS, beginAsk, dropRequests, giveUpAsk, listKey, nextAhead, retryAsk, retryWaitMs, type ListAsk, type ListRequest, type PlaceTarget } from "@/folder-lists";
+import { useTimerEach } from "@/hooks/use-timer-each";
 import { createImageLoader } from "@/image-loader";
 import type { PreparedImage } from "@/images";
 import { beginStart, failUnsent, forgetStart, giveUpStart, loseAnswers, watchStart } from "@/session-starts";
-import { EMPTY_PAGE_STATE, addWaitingPrompt, applyServerMessage, droppedPreviewUrls, forgetReturned, markWaitingUnconfirmed, returnLostPrompts, type PageState } from "@/page-state";
+import { EMPTY_PAGE_STATE, addWaitingPrompt, applyOnPage, droppedPreviewUrls, forgetReturned, markWaitingUnconfirmed, returnLostPrompts, type PageState } from "@/page-state";
 
 // The page's live line to the server: the person's machines as they connect
 // and disconnect, each machine's latest ping reply, and each session's
@@ -19,11 +20,14 @@ export const sendIfOpen = (socket: Pick<WebSocket, "readyState" | "send"> | null
   return true;
 };
 const NOT_CONNECTED = "Not connected; try again once it's back";
+const startRowWaitMs = () => START_ROW_WAIT_MS;
 
 export const useServerSocket = () => {
   const [pageState, setPageState] = useState<PageState>(EMPTY_PAGE_STATE);
   const [isConnected, setIsConnected] = useState(false);
   const socketRef = useRef<WebSocket | null>(null);
+  // The requests sent from the page now shown; see leavePage.
+  const pageRequests = useRef(new Set<string>());
 
   const [imageLoader] = useState(() =>
     createImageLoader((session, imageId, requestId) => sendIfOpen(socketRef.current, encode<PageToServer>({ type: "read-image", ...session, imageId, requestId }))),
@@ -55,7 +59,7 @@ export const useServerSocket = () => {
       socket.onmessage = (event) => {
         const message = decode<ServerToPage>(event.data);
         if (message?.type === "image") return imageLoader.takeAnswer(message);
-        if (message) setPageState((current) => applyServerMessage(current, message));
+        if (message) setPageState((current) => applyOnPage(current, message, pageRequests.current));
         if (message?.type !== "machines" || hasMachineList) return;
         hasMachineList = true;
         setTimeout(() => setPageState(returnLostPrompts), LOST_SEND_CHECK_MS);
@@ -88,11 +92,19 @@ export const useServerSocket = () => {
 
   const setNotice = useCallback((notice: string | null) => setPageState((current) => ({ ...current, notice })), []);
 
+  // A notice belongs to the page it came up on, and so do refusals still on
+  // their way.
+  const leavePage = useCallback(() => {
+    pageRequests.current = new Set();
+    setNotice(null);
+  }, [setNotice]);
+
   // Each session command carries an id of its own, so a refusal comes back to
   // this page only, and names what it refused. False when it wasn't sent.
   const send = useCallback(
     (message: Exclude<PageToServer, { type: "list-subfolders" | "start-session" | "read-image" }>, requestId: string = crypto.randomUUID()): boolean => {
       const isSent = sendIfOpen(socketRef.current, encode(message.type === "ping" ? message : { ...message, requestId }));
+      if (isSent) pageRequests.current.add(requestId);
       setNotice(isSent ? null : NOT_CONNECTED);
       return isSent;
     },
@@ -125,17 +137,15 @@ export const useServerSocket = () => {
   );
 
   const { folderLists, machines } = pageState;
-  useEffect(() => {
-    const timers = Object.entries(folderLists.requests)
-      .filter(([, { retryFor }]) => retryFor !== null)
-      .map(([key, request]) =>
-        setTimeout(() => {
-          if (!sendList(request, request.requestId)) return;
-          setPageState((current) => ({ ...current, folderLists: retryAsk(current.folderLists, key, request.requestId) }));
-        }, retryWaitMs(request)),
-      );
-    return () => timers.forEach(clearTimeout);
-  }, [folderLists.requests, sendList]);
+  const waitingLists = Object.values(folderLists.requests).filter(({ retryFor }) => retryFor !== null);
+  const retryList = useCallback(
+    (request: ListRequest) => {
+      if (!sendList(request, request.requestId)) return;
+      setPageState((current) => ({ ...current, folderLists: retryAsk(current.folderLists, listKey(request.target, request.search), request.requestId) }));
+    },
+    [sendList],
+  );
+  useTimerEach(waitingLists, retryWaitMs, retryList);
 
   // The places on screen whose lists are loaded ahead, one layer and no further.
   const [aheadTargets, setAheadTargets] = useState<readonly PlaceTarget[]>([]);
@@ -156,14 +166,9 @@ export const useServerSocket = () => {
   }, []);
 
   // Started, but its session hasn't shown up: it may have ended at once.
-  const startedIds = Object.values(pageState.starts).filter(({ phase }) => phase === "started").map(({ requestId }) => requestId).join();
-  useEffect(() => {
-    if (!startedIds) return;
-    const giveUp = () =>
-      setPageState((current) => ({ ...current, starts: startedIds.split(",").reduce((starts, requestId) => giveUpStart(starts, requestId, "started"), current.starts) }));
-    const timer = setTimeout(giveUp, START_ROW_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [startedIds]);
+  const startedIds = Object.values(pageState.starts).filter(({ phase }) => phase === "started").map(({ requestId }) => requestId);
+  const giveUpStarted = useCallback((requestId: string) => setPageState((current) => ({ ...current, starts: giveUpStart(current.starts, requestId, "started") })), []);
+  useTimerEach(startedIds, startRowWaitMs, giveUpStarted);
 
   const watchSessionStart = useCallback(
     (requestId: string, isWatched: boolean) => setPageState((current) => ({ ...current, starts: watchStart(current.starts, requestId, isWatched) })),
@@ -254,6 +259,7 @@ export const useServerSocket = () => {
   return {
     ...pageState,
     setNotice,
+    leavePage,
     isConnected,
     ping,
     askForList,
@@ -279,5 +285,3 @@ export const useServerSocket = () => {
     loadImage: imageLoader.load,
   };
 };
-
-export type ServerSocket = ReturnType<typeof useServerSocket>;

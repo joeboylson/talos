@@ -47,8 +47,6 @@ export type Command =
   | { name: "boards-add"; boardName: string }
   // The board comes from --board, or is found by the task's id.
   | { name: "tasks-add"; taskId: string; title: string }
-  | { name: "tasks-signal"; taskId: string; signalName: string }
-  | { name: "tasks-release"; taskId: string; why: string | null }
   | { name: "tasks-step"; taskId: string }
   | { name: "managers-list" }
   // Its settings come from flags.
@@ -184,8 +182,6 @@ const HELP_GROUPS: readonly HelpGroup[] = [
       ["talos boards <board> [--json]", "show a board: its steps, and each task's step, how it's done and what it waits for"],
       ["talos boards add <name> --workflow <file>", "make a board from a workflow written in YAML"],
       ['talos tasks <task> add --board <board> "<title>" [--type <type>] [--parent <task>] [--ref <name>=<value>]...', "add a task at the workflow's first step; --ref folder=<folder> says which folder on a machine its steps run in"],
-      ["talos tasks <task> signal <name> [--board <board>]", "not from here yet: a signal (like a go-ahead) is an approval, sent only by a signed-in person on the page"],
-      ['talos tasks <task> release ["<why>"] [--board <board>]', "not from here yet: letting a held task go on is an approval, made only by a signed-in person on the page"],
       ["talos tasks <task> step [--board <board>] [--confirm-edit <path>]", "take the task's step from the server and do it here: the workflow's setup and facts run first, then a worker step runs a worker in the task's folder, a command step runs its command there, told its task as TALOS_TASK and TALOS_REF_<NAME> (every command in a sandbox), and the result goes back to the board; a step this machine can't start goes back at once"],
     ],
     examples: ["talos boards add site --workflow site.yaml", 'talos tasks T1 add --board site "Fix the login page" --ref folder=website', "talos tasks T1 step"],
@@ -341,14 +337,11 @@ const parseManagersCommand = (args: string[], typed: string): Command => {
   return { name: "unknown", typed };
 };
 
-// `tasks <task> <action> ...`: the words after `add` are the title, after
-// `release` why.
+// `tasks <task> <action> ...`: the words after `add` are the title.
 const parseTasksCommand = (args: string[], typed: string): Command => {
   const [taskId, action, ...rest] = args;
   if (taskId === undefined || action === undefined) return { name: "unknown", typed };
   if (action === "add" && rest.length > 0) return { name: "tasks-add", taskId, title: rest.join(" ") };
-  if (action === "signal" && rest.length === 1) return { name: "tasks-signal", taskId, signalName: rest[0]! };
-  if (action === "release") return { name: "tasks-release", taskId, why: rest.length > 0 ? rest.join(" ") : null };
   if (action === "step" && rest.length === 0) return { name: "tasks-step", taskId };
   return { name: "unknown", typed };
 };
@@ -378,7 +371,6 @@ export const parseCommand = (args: string[]): Command => {
   if (firstWord === "boards") return parseBoardsCommand(otherWords, typed);
   if (firstWord === "tasks") return parseTasksCommand(otherWords, typed);
   if (firstWord === "managers") return parseManagersCommand(otherWords, typed);
-  // `agents` is the old name, kept working but not in the help.
-  if (firstWord === "workers" || firstWord === "agents") return parseWorkersCommand(otherWords, typed);
+  if (firstWord === "workers") return parseWorkersCommand(otherWords, typed);
   return WHOLE_COMMANDS[typed] ?? { name: "unknown", typed };
 };

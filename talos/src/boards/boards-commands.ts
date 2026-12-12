@@ -1,5 +1,5 @@
 // The boards and tasks commands: boards live on the server, and this machine
-// lists them, adds tasks, sends signals, and takes and does a task's step.
+// lists them, adds tasks, and takes and does a task's step.
 import { homedir } from "node:os";
 import { isAbsolute, relative } from "node:path";
 import type { BoardHow, BoardSummary, BoardTaskView, BoardView, StepAsked, StepGiven, StepHandBack, StepReport, StepReported } from "talos-shared";
@@ -21,8 +21,6 @@ const SHOWN_TITLE_CHARS = 60;
 // A worker that didn't start because of this machine, not the task, costs the
 // task no try when its claim goes back: no account had room, or no slot was free.
 const FREE_WAIT_CAUSES = ["no-room", "busy"];
-// Approvals come only from a signed-in person (docs/LOOP_PLAN.md, section 10).
-const APPROVE_ON_PAGE = "only a signed-in person approves, on the page; talos can't approve from here yet";
 
 // Passed in, so tests never run Claude Code or a real command.
 export type BoardsDeps = WorkersDeps & {
@@ -223,7 +221,6 @@ const takeStep = async (link: ServerLink, taskId: string, flags: Flags, deps: Bo
 };
 
 export const runBoardsCommand = async (command: BoardsCommand, flags: Flags, deps: BoardsDeps = REAL_BOARDS_DEPS): Promise<void> => {
-  if (command.name === "tasks-signal" || command.name === "tasks-release") throw cliError(APPROVE_ON_PAGE);
   const link = await deps.readLink();
   if (command.name === "boards-list") return listBoards(link, flags);
   if (command.name === "boards-show") return showBoard(link, command.boardName, flags);

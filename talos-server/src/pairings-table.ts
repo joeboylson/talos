@@ -1,5 +1,5 @@
 import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
-import { DeleteCommand, GetCommand, PutCommand, ScanCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
+import { DeleteCommand, GetCommand, PutCommand, UpdateCommand, paginateScan } from "@aws-sdk/lib-dynamodb";
 import type { DocumentClient } from "./dynamo";
 import type { Pairing, PairingStore } from "./talos-pairing";
 
@@ -32,12 +32,14 @@ export const createPairingsTable = <Approver>(documentClient: DocumentClient, ta
   };
 
   return {
-    // At most a few hundred small rows (the waiting cap), far under one
-    // scan page's 1 MB.
+    // Every page: expired rows wait for DynamoDB's late expiry, so the table
+    // can hold more than the waiting cap.
     list: async () => {
-      const result = await documentClient.send(new ScanCommand({ TableName: tableName, ConsistentRead: true }));
+      const pages = paginateScan({ client: documentClient }, { TableName: tableName, ConsistentRead: true });
+      const rows: PairingRow<Approver>[] = [];
       // Every item in this table is written by add.
-      return ((result.Items as PairingRow<Approver>[] | undefined) ?? []).map(toPairing);
+      for await (const page of pages) rows.push(...((page.Items as PairingRow<Approver>[] | undefined) ?? []));
+      return rows.map(toPairing);
     },
 
     find: async (pairingId) => {

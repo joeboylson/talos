@@ -8,12 +8,12 @@ import { writeWhole } from "../runner/write-whole";
 test("a file saved whole replaces the old one, private, with nothing left beside it", () => {
   const folder = mkdtempSync(join(tmpdir(), "talos-whole-"));
   try {
-    const file = join(folder, "trust-changes.json");
+    const file = join(folder, "session-groups.json");
     writeFileSync(file, "old");
     writeWhole(file, "[1,2]");
     expect(readFileSync(file, "utf8")).toBe("[1,2]");
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(readdirSync(folder)).toEqual(["trust-changes.json"]);
+    expect(readdirSync(folder)).toEqual(["session-groups.json"]);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

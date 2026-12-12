@@ -17,11 +17,20 @@ SYSTEMD_UNIT="$HOME/.config/systemd/user/$SYSTEMD_UNIT_NAME"
 
 say() { printf 'talos: %s\n' "$1"; }
 
-# A TALOS_HOME that's empty or the home folder itself would take everything
-# with it.
-case "$TALOS_HOME" in
-  "" | "/" | "$HOME" | "$HOME/") say "won't remove $TALOS_HOME" >&2; exit 1 ;;
-esac
+# TALOS_HOME is removed whole, so it's checked by where it really is, not how
+# it's spelled ($HOME/.., $HOME//): never the home folder or above it, and only
+# a folder talos made (install.sh can put it anywhere). Only its parent is
+# resolved, so a TALOS_HOME that's a link is removed as the link.
+refuse() { say "won't remove $TALOS_HOME: $1" >&2; exit 1; }
+TALOS_HOME_NAME="$(basename "$TALOS_HOME")"
+case "$TALOS_HOME_NAME" in "" | "." | ".." | "/") refuse "name the folder itself" ;; esac
+TALOS_HOME_PARENT="$(cd "$(dirname "$TALOS_HOME")" 2>/dev/null && pwd -P)" || refuse "its parent folder isn't there"
+REAL_TALOS_HOME="${TALOS_HOME_PARENT%/}/$TALOS_HOME_NAME"
+REAL_HOME="$(cd "$HOME" && pwd -P)"
+case "$REAL_HOME/" in "$REAL_TALOS_HOME"/*) refuse "it's the home folder or above it" ;; esac
+if [ -e "$REAL_TALOS_HOME" ] && [ ! -e "$REAL_TALOS_HOME/talos.env" ] && [ ! -e "$REAL_TALOS_HOME/app" ] && [ ! -e "$REAL_TALOS_HOME/credentials.json" ]; then
+  refuse "it has no talos.env, app or credentials.json, so it may not be talos's"
+fi
 
 if [ -f "$LAUNCH_AGENT" ]; then
   launchctl bootout "gui/$(id -u)/$LAUNCH_AGENT_LABEL" 2>/dev/null || true
@@ -47,5 +56,5 @@ if [ -n "$RUNNER_PID" ] && ps -o command= -p "$RUNNER_PID" 2>/dev/null | grep -q
 fi
 
 rm -f "$BIN_FILE"
-rm -rf "$TALOS_HOME"
+rm -rf "$REAL_TALOS_HOME"
 say "removed $TALOS_HOME and the talos command; remove this machine on the page too"

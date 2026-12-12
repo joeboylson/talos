@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { openSync } from "node:fs";
+import { closeSync, openSync } from "node:fs";
 import { mkdir, rename, stat } from "node:fs/promises";
 import { SESSION_LIMITS } from "../limits";
 import { HOME_MODE, RUNNER_START_CHECK_MS, RUNNER_START_TIMEOUT_MS, homePaths } from "../constants";
@@ -35,6 +35,8 @@ const startRunner = async (home: string, runnerScript: string): Promise<void> =>
   if (logBytes > SESSION_LIMITS.maxRunnerLogBytes) await rename(log, `${log}.1`);
   const logFile = openSync(log, "a");
   const runner = spawn(process.execPath, [runnerScript, home], { detached: true, stdio: ["ignore", logFile, logFile], env: process.env });
+  // The runner has its own copy now; the long-lived parent keeping one would leak it.
+  closeSync(logFile);
   runner.unref();
 };
 

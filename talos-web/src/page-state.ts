@@ -122,6 +122,14 @@ export const applyServerMessage = (state: PageState, message: Exclude<ServerToPa
   };
 };
 
+// A refusal shows only on the page its request was sent from (sentHere holds
+// those requests). Elsewhere it still gives back what it refused, quietly.
+export const applyOnPage = (state: PageState, message: Exclude<ServerToPage, { type: "image" }>, sentHere: ReadonlySet<string>): PageState => {
+  const next = applyServerMessage(state, message);
+  const isElsewhere = message.type === "error" && message.requestId !== undefined && !sentHere.has(message.requestId);
+  return isElsewhere ? { ...next, notice: state.notice } : next;
+};
+
 // Once the message box has taken it.
 export const forgetReturned = (state: PageState, key: string): PageState => {
   const { [key]: _taken, ...rest } = state.returnedBySession;

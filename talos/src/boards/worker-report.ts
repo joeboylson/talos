@@ -1,6 +1,7 @@
 // What a worker on a board step is told, and its report read back out of its
 // reply. A reply with no report it can read is sent as a failed report, so the
 // board counts the try and a task can't loop on a worker that never reports.
+import { isRecord } from "talos-shared";
 import type { WorkerReport } from "../workers";
 
 // The worker sends the assignment back finished: it gets the assignment as it
@@ -18,8 +19,6 @@ const lastJsonBlock = (reply: string): unknown => {
     return null;
   }
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 const failedReport = (assignment: unknown, why: string, endIso: string): Record<string, unknown> => {
   const given = isRecord(assignment) ? assignment : {};

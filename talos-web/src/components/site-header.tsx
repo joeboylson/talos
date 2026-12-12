@@ -102,6 +102,7 @@ export const SiteHeader = ({ crumbs, isLive, currentUser, onSignOut, quickSwitch
           <Tooltip>
             <TooltipTrigger asChild>
               <span role="status" aria-label={isLive ? "Live" : "Reconnecting"} className="inline-flex">
+                <span className="sr-only">{isLive ? "Live" : "Reconnecting"}</span>
                 {isLive ? <Block fill="done" className="text-success" /> : <Loading />}
               </span>
             </TooltipTrigger>

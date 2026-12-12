@@ -31,7 +31,7 @@ const storeChoice = (choice: ThemeChoice) => {
 };
 
 // shadcn's colors switch on a "dark" class on <html>.
-export const applyTheme = (choice: ThemeChoice) => {
+const applyTheme = (choice: ThemeChoice) => {
   const appliedTheme = resolveTheme(choice, matchMedia(DARK_MODE_QUERY).matches);
   document.documentElement.classList.toggle("dark", appliedTheme === "dark");
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_BAR_COLORS[appliedTheme]);

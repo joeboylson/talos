@@ -10,7 +10,7 @@ export const SUMMARY_REQUEST = "Summarize this data with send_summary.";
 const labelWidthFor = (width: number) => Math.min(14, Math.max(Math.floor(width / 3), 2));
 const SPARKS = "▁▂▃▄▅▆▇█";
 
-export type ExplorerState = ChatState;
+type ExplorerState = ChatState;
 
 type Fields = Record<string, unknown>;
 // Two decimals, but a small number keeps 3 digits that say something, so 0.004
@@ -52,7 +52,7 @@ export const drawBars = ({ title, labels, series }: Fields, width: number): stri
 
 // A line too long for the screen shows its newest points; the range is of the
 // points shown, and so are the first and last labels.
-export const drawLine = ({ title, labels, series }: Fields, width: number): string[] => {
+const drawLine = ({ title, labels, series }: Fields, width: number): string[] => {
   const names = labels as string[];
   const all = series as { name: string; values: number[] }[];
   const labelWidth = labelWidthFor(width);

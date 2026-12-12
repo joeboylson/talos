@@ -10,7 +10,7 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { LOAD_OLDER_MARGIN } from "@/constants";
-import { startOfOlder, startOfShown } from "@/conversation-window";
+import { fixedPosition, startOfOlder, startOfShown } from "@/conversation-window";
 
 // shadcn guesses the height of rows off screen. A wrong guess moves what's
 // being read when older rows load above it.
@@ -23,13 +23,12 @@ export const Conversation = ({ entries, children }: { entries: SessionEntry[]; c
   const firstItem = useRef<HTMLDivElement>(null);
   const [firstPosition, setFirstPosition] = useState<number | null>(null);
   const start = startOfShown(entries, firstPosition);
-  const shownFrom = entries[start]?.position ?? null;
   const olderFrom = start > 0 ? entries[startOfOlder(start)]?.position : undefined;
 
-  // The first entries to come fix where the shown part starts.
+  const fixedAt = fixedPosition(entries, firstPosition);
   useEffect(() => {
-    if (firstPosition === null && shownFrom !== null) setFirstPosition(shownFrom);
-  }, [firstPosition, shownFrom]);
+    if (fixedAt !== firstPosition) setFirstPosition(fixedAt);
+  }, [firstPosition, fixedAt]);
 
   // A new observer for each part always reports once, so parts keep loading
   // until they fill the screen.

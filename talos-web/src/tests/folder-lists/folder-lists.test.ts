@@ -91,6 +91,17 @@ describe("retries and problems", () => {
     expect(again.lists[keyOf(CODE)]?.problem).toBe("busy");
   });
 
+  // The page keeps one retry timer per waiting record, so another list's asks
+  // and answers must leave that record as it is, or its wait starts over.
+  test("a list waiting to be asked again stays the same record while other lists are asked and answered", () => {
+    const waiting = applyListAnswer(beginAsk(NO_FOLDER_LISTS, askFor(CODE), "r1"), problem("r1", "not-ready"));
+    const record = waiting.requests[keyOf(CODE)];
+    const searching = beginAsk(waiting, askFor(CODE, { search: "a" }), "s1");
+    const answered = applyListAnswer(searching, names("s1", ["apps"]));
+    expect([searching, answered].map(({ requests }) => requests[keyOf(CODE)])).toEqual([record, record]);
+    expect(answered.requests[keyOf(CODE)]).toBe(record!);
+  });
+
   test("not ready is asked again until time runs out", () => {
     const ask = (state: FolderLists) => applyListAnswer(retryAsk(state, keyOf(CODE), "r1"), problem("r1", "not-ready"));
     const waiting = [1, 2, 3].reduce(ask, beginAsk(NO_FOLDER_LISTS, askFor(CODE), "r1"));

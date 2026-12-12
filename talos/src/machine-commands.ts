@@ -1,15 +1,15 @@
 // Things the terminal does better than the page: following talos's log, and
 // opening the page where this machine is.
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { ENV_KEYS, buildPagePath, httpOriginFromServerUrl, requireEnv } from "talos-shared";
 import { say } from "./ask";
 import { cliError, type Flags } from "./cli";
 import { SERVICE_LOG_FILE, TALOS_FOLDER } from "./constants";
+import { homePaths } from "./talos-sessions";
 
 // The lines of the log shown before following it.
 const LOG_LINES_SHOWN = 50;
-export const RUNNER_LOG_FILE = join(TALOS_FOLDER, "runner.log");
+export const RUNNER_LOG_FILE = homePaths(TALOS_FOLDER).log;
 
 // Follows the log until Ctrl-C, the last few lines first.
 export const showLogs = async (flags: Flags): Promise<void> => {
@@ -19,7 +19,8 @@ export const showLogs = async (flags: Flags): Promise<void> => {
       ? cliError(`there's no session runner log yet (${logFile})`, "talos sessions start <folder>")
       : cliError(`there's no log yet (${logFile}); talos only logs there in the background`, "talos service install");
   }
-  const following = Bun.spawn(["tail", "-n", String(LOG_LINES_SHOWN), "-f", logFile], { stdout: "inherit", stderr: "inherit" });
+  // -F: the log is moved aside when it grows too big, and a new one started.
+  const following = Bun.spawn(["tail", "-n", String(LOG_LINES_SHOWN), "-F", logFile], { stdout: "inherit", stderr: "inherit" });
   await following.exited;
 };
 

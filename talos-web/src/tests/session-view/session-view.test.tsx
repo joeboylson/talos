@@ -13,7 +13,13 @@ test("what the person couldn't do in a session is shown in it", () => {
       <SessionView sessionRow={sessionRow} isLoading={false} draftKey="atlas/web" entries={[]} waitingPrompts={[]} onSend={() => true} onAnswer={() => {}} onInterrupt={() => {}} onSendNow={() => {}} onHandOff={() => {}} onChangeHandoff={() => {}} onSaveLoop={() => {}} onStopLoop={() => {}} onAnswerPermission={() => {}} onAnswerQuestions={() => {}} onSetReplyLevel={() => {}} onRename={() => true} onStop={() => {}} onLoadImage={async () => ({ problem: "none" })} onReturnedTaken={() => {}} notice="atlas: That question closed" />
     </TooltipProvider>,
   );
-  expect(html).toContain("atlas: That question closed");
+  expect(html).toContain('<p role="alert" class="text-sm text-destructive">atlas: That question closed</p>');
+});
+
+// A live region announces its text, not its label.
+test("what a session is doing is said in words a screen reader announces", () => {
+  expect(viewOf({ state: "working" })).toMatch(/role="status"[^>]*><span class="sr-only">Working<\/span>/);
+  expect(viewOf({ state: "idle" }, [{ text: "hi", imagePreviewUrls: [] }])).toMatch(/role="status"[^>]*>Sending<\/span>/);
 });
 
 const decision = { id: "d1", question: "Which one?", choices: ["A", "B"], atMs: 0 };

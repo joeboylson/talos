@@ -1,10 +1,16 @@
 // A workflow written as YAML, read into talos-board's workflow. Bun's YAML
 // reader keeps the last of a repeated key without a word, so repeated keys are
 // found here first and handed to readWorkflow, which refuses them.
+import { BOARD_LIMITS } from "talos-shared";
 import { readWorkflow, type Workflow } from "./talos-board";
 
-// "  key: value", "- key: value", or a quoted key.
-const KEY_LINE = /^(\s*)(-\s+)?("(?:[^"\\]|\\.)*"|'[^']*'|[^\s#'"\-[{][^:#]*?)\s*:(?:\s+(.*))?$/;
+// "  key: value", "- key: value", or a quoted key. A bare key ends on a
+// non-space, so it never shares spaces with the `\s*` before the colon (that
+// made a long line of spaces take quadratic time).
+const KEY_LINE = /^(\s*)(-\s+)?("(?:[^"\\]|\\.)*"|'[^']*'|[^\s#'"\-[{](?:[^:#]*[^\s:#])?)\s*:(?:\s+(.*))?$/;
+// Aliases (`*name`) repeat what an anchor holds, so a small workflow can read
+// as a huge one. What it reads as may be at most twice what its text could hold.
+const MAX_READ_SIZE = 2 * BOARD_LIMITS.maxWorkflowBytes;
 const BLOCK_SCALAR = /^[|>][-+0-9]*\s*(#.*)?$/;
 
 // A map's keys so far, at one indent, under `path`.
@@ -46,6 +52,16 @@ const scanLine = (scan: Scan, rawLine: string): Scan => {
 export const findRepeatedKeys = (text: string): string[] =>
   text.split("\n").reduce<Scan>(scanLine, { levels: [], blockIndent: null, repeated: [] }).repeated;
 
+// Budget left after the value's text, keys and items; it stops once it runs out,
+// so an expanded alias bomb is never walked in full.
+const sizeLeft = (value: unknown, left: number): number => {
+  if (left < 0) return left;
+  if (typeof value === "string") return left - value.length;
+  if (Array.isArray(value)) return value.reduce((rest: number, item) => sizeLeft(item, rest), left - 1);
+  if (typeof value === "object" && value !== null) return Object.entries(value).reduce((rest: number, [key, item]) => sizeLeft(item, rest - key.length), left - 1);
+  return left - 1;
+};
+
 export const readWorkflowYaml = (text: string): Workflow | { problems: string[] } => {
   const parsed = ((): { value: unknown } | { problem: string } => {
     try {
@@ -55,5 +71,6 @@ export const readWorkflowYaml = (text: string): Workflow | { problems: string[] 
     }
   })();
   if ("problem" in parsed) return { problems: [parsed.problem] };
+  if (sizeLeft(parsed.value, MAX_READ_SIZE) < 0) return { problems: [`the workflow reads as more than ${MAX_READ_SIZE} characters once its aliases (*name) are filled in`] };
   return readWorkflow(parsed.value, findRepeatedKeys(text));
 };

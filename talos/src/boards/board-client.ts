@@ -1,6 +1,6 @@
 // Talking to the server's boards with this machine's key. A refusal comes
 // back as one line: the board's reason and its code.
-import { BEARER_PREFIX, ENV_KEYS, MANAGER_TOKEN_HEADER, SERVER_ROUTES, httpOriginFromServerUrl, type BoardRefusal } from "talos-shared";
+import { BEARER_PREFIX, ENV_KEYS, MANAGER_TOKEN_HEADER, SERVER_ROUTES, httpOriginFromServerUrl, isRecord, type BoardRefusal } from "talos-shared";
 import { cliError } from "../cli";
 import { readCredentials } from "../credentials";
 
@@ -16,8 +16,6 @@ export const readServerLink = async (): Promise<ServerLink> => {
   const managerToken = process.env[ENV_KEYS.managerToken];
   return { origin: httpOriginFromServerUrl(serverUrl), machineKey: credentials.machineKey, ...(managerToken && { managerToken }) };
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 const readRefusal = (value: unknown): BoardRefusal | null =>
   isRecord(value) && typeof value.code === "string" && typeof value.reason === "string" ? { code: value.code, reason: value.reason } : null;

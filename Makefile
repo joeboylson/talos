@@ -19,21 +19,16 @@ logs:
 desktop: node_modules .env
 	cd talos-desktop && bun run dev
 
-# `make talos <command>` runs any talos command from here, like
-# `make talos folders add ~/code/x`. Plain `make talos`
+# `make talos ARGS="<command>"` runs any talos command from here, like
+# `make talos ARGS="folders add ~/code/x --json"`. Plain `make talos`
 # connects (and restarts on each save), for when the server is already up.
-# The words after `talos` would otherwise be read as make targets, so they're
-# turned into targets that do nothing.
-ifeq (talos,$(firstword $(MAKECMDGOALS)))
-  TALOS_ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
-  $(eval $(TALOS_ARGS):;@:)
-endif
-
+# The command is a variable, not more words after `talos`: make would read
+# those as its own flags (--json) and targets (install, logs) and run them too.
 talos: node_modules .env
-ifeq ($(TALOS_ARGS),)
+ifeq ($(ARGS),)
 	cd talos && bun run dev
 else
-	@bun --env-file=.env talos/src/index.ts $(TALOS_ARGS)
+	@bun --env-file=.env talos/src/index.ts $(ARGS)
 endif
 
 # Checks talos-sessions with real Claude Code sessions, in a throwaway talos
@@ -69,7 +64,7 @@ email-test: node_modules
 # Checks the headless stream against Anthropic's Agent SDK: the SDK drives the
 # fake Claude Code the tests use, and talos's input lines are compared with the
 # SDK's. Its own packages, without the SDK's bundled Claude Code; no model.
-sdk-check:
+sdk-check: node_modules
 	cd dev/sessions/sdk && bun install --omit optional --frozen-lockfile && ../../../node_modules/.bin/tsc --noEmit -p . && bun check.ts
 
 # Every module's examples, by name: talos/src/talos-*/examples/<name> and
@@ -155,7 +150,7 @@ test-db: node_modules
 	(cd talos-server && bun test ./src/tests/tables/tables.emulator-check.ts ./src/tests/boards/board-routes.emulator-check.ts) && \
 	bun test ./dev/boards-e2e/boards.e2e-check.ts
 
-node_modules: package.json talos/package.json talos-server/package.json talos-shared/package.json talos-web/package.json talos-desktop/package.json
+node_modules: package.json bun.lock talos/package.json talos-server/package.json talos-shared/package.json talos-web/package.json talos-desktop/package.json
 	bun install
 	@touch node_modules
 

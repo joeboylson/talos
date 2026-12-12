@@ -4,9 +4,9 @@
 import { cleanLine, type OutputKind } from "../../index";
 
 export const MAX_LABELS = 60;
-export const MAX_SERIES = 4;
-export const MAX_ROWS = 40;
-export const MAX_COLUMNS = 8;
+const MAX_SERIES = 4;
+const MAX_ROWS = 40;
+const MAX_COLUMNS = 8;
 const MAX_TEXT = 80;
 
 type Fields = Record<string, unknown>;
@@ -76,7 +76,7 @@ const kind = (name: string, toolName: string, description: string, inputSchema: 
 });
 
 const text = { type: "string", maxLength: MAX_TEXT };
-export const CHART = kind(
+const CHART = kind(
   "chart",
   "send_chart",
   "Show a chart with your answer. Use it for anything with a trend or a comparison.",
@@ -101,7 +101,7 @@ export const TABLE = kind(
   readTable,
   `Call send_table with a title, at most ${MAX_COLUMNS} columns, and at most ${MAX_ROWS} rows, each with one short text or number per column.`,
 );
-export const STAT = kind(
+const STAT = kind(
   "stat",
   "send_stat",
   "Show one headline number with your answer.",
@@ -109,7 +109,7 @@ export const STAT = kind(
   readStat,
   "Call send_stat with a label, a number, and an optional unit.",
 );
-export const SUMMARY = kind(
+const SUMMARY = kind(
   "summary",
   "send_summary",
   "Summarize the whole dataset: how many orders, the dates it covers, and a few highlights.",

@@ -138,3 +138,26 @@ test("the watcher restarts a session on no account onto the current one", () => 
   expect(statSync(join(home, "session-accounts.json")).mode & 0o777).toBe(0o600);
   expect(readFileSync(join(home, "account-state.json"), "utf8")).not.toContain(LOGIN);
 }, 30_000);
+
+// A session started while the watcher reads the runner's list (so isn't in
+// it yet) keeps its account: the start waits for the watcher.
+test("a session recorded during the watcher's check isn't dropped as ended", () => {
+  const racer = join(root, "race.ts");
+  writeFileSync(
+    racer,
+    `
+    import { keepSessionAccounts, loadSessionAccounts, startOnRecordedAccount } from ${JSON.stringify(join(src, "accounts/store.ts"))};
+    let started = Promise.resolve();
+    const checked = keepSessionAccounts(async () => {
+      started = startOnRecordedAccount("new-session", "home", async () => {});
+      await Bun.sleep(200);
+      return [];
+    });
+    await checked;
+    await started;
+    console.log(JSON.stringify(await loadSessionAccounts()));
+  `,
+  );
+  const ran = Bun.spawnSync([process.execPath, racer], { env: { ...process.env, TALOS_HOME: home } });
+  expect(JSON.parse(ran.stdout.toString())).toEqual({ "new-session": "home" });
+});

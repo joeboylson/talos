@@ -33,6 +33,12 @@ const isAlive = (pid: number): boolean => {
   }
 };
 
+// A killed process can answer for a moment until it's cleared away (in a container, by its init).
+const isGoneSoon = async (pid: number): Promise<boolean> => {
+  for (let tries = 0; tries < 20 && isAlive(pid); tries += 1) await Bun.sleep(100);
+  return !isAlive(pid);
+};
+
 describe("runWorker", () => {
   test("the message arrives on its input, with the worker's arguments, and the output is read like readWorkerStream reads it", async () => {
     const lines = join(import.meta.dir, "fixtures", "turned-down.jsonl");
@@ -51,8 +57,8 @@ describe("runWorker", () => {
     expect(result).toMatchObject({ outcome: "stopped", cause: "timeout", reply: "" });
     const child = Number(readFileSync(`${out}.child`, "utf8"));
     expect(groups).toHaveLength(1);
-    expect(isAlive(child)).toBe(false);
-    expect(isAlive(groups[0]!)).toBe(false);
+    expect(await isGoneSoon(child)).toBe(true);
+    expect(await isGoneSoon(groups[0]!)).toBe(true);
   }, 15_000);
 
   test("its group is its own: the id given is the process group", async () => {

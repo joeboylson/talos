@@ -7,6 +7,7 @@ import { keepQuestions, shippingHolds } from "./board-questions";
 import { newlyHeld, settleBoard, type Answer, type Work, type reportTaskStep } from "./board-work";
 import type { BoardRecord, BoardsTable } from "./boards-table";
 import { NO_STORE } from "./constants";
+import { TOO_MANY_KEY_FAILURES } from "./machine-routes";
 import type { MachineRecord } from "./machines-table";
 import type { ManagerRecord } from "./managers";
 import type { RequestChecks } from "./request-checks";
@@ -88,7 +89,7 @@ export const createBoardStore = (boardsTable: BoardsTable, checks: RequestChecks
     }
     if (request.headers.has("authorization")) {
       const machine = await findMachineForRequest(request, clientAddress);
-      if (machine === "too-many-failures") return textResponse("Too many unknown machine keys; wait a few minutes", 429);
+      if (machine === "too-many-failures") return textResponse(TOO_MANY_KEY_FAILURES, 429);
       if (!machine) return textResponse("Unknown machine key", 401);
       return { ownerPersonId: machine.ownerPersonId, by: machine.machineId, machineId: machine.machineId };
     }

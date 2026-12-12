@@ -7,7 +7,6 @@ import { runBoardsCommand } from "./boards";
 import { refuseForManager, runManagersCommand } from "./managers";
 import { runWorkersCommand } from "./workers";
 import { KNOWN_COMMANDS, helpFor, isAccountsCommand, isBoardsCommand, isManagersCommand, isWorkersCommand, isFolderCommand, isSessionCommand, parseCommand, type Command } from "./commands";
-import { tell } from "./ask";
 import { runConnect } from "./connect";
 import { runFolderCommand } from "./folder-commands";
 import { openMachinePage, showLogs } from "./machine-commands";
@@ -52,7 +51,6 @@ const main = async (): Promise<void> => {
   if (flags.help) return void process.stdout.write(helpFor(words[0]));
   // Pairing's one question (is this you?) answered ahead, for a script.
   if (flags.owner) process.env[ENV_KEYS.pairOwner] = flags.owner;
-  if (words[0] === "agents") tell("talos agents is now talos workers");
   await runCommand(parseCommand(words), flags);
 };
 

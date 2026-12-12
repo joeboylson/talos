@@ -2,9 +2,9 @@ import { useSyncExternalStore } from "react";
 
 // Whether progress reports show at all, and which ones were dismissed, kept per
 // browser. A dismissed report stays hidden until its session sends a newer one.
-export type ProgressShown = { isShown: boolean; dismissed: Record<string, string> };
+type ProgressShown = { isShown: boolean; dismissed: Record<string, string> };
 
-export const PROGRESS_STORAGE_KEY = "talos-progress";
+const PROGRESS_STORAGE_KEY = "talos-progress";
 // The newest dismissals are kept, so ended sessions' don't pile up.
 const MAX_DISMISSED = 50;
 const SHOWN_ALL: ProgressShown = { isShown: true, dismissed: {} };

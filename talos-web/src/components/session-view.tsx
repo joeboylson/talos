@@ -363,7 +363,7 @@ const SessionChat = (props: SessionViewProps & { sessionRow: SessionRow }) => {
               onChoose={(choice) => onAnswer(openDecision.id, choice)}
             />
           )}
-          {notice && <p className="text-sm text-destructive">{notice}</p>}
+          {notice && <p role="alert" className="text-sm text-destructive">{notice}</p>}
         </div>
       </div>
     </div>

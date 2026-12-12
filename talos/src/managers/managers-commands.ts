@@ -6,7 +6,7 @@
 import { lstat, mkdir, readdir, realpath, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { ENV_KEYS, MANAGER_LIMITS, buildIdentifier, parseJsonOrNull, type ManagerLimits, type ManagerNext, type ManagerScope, type ManagerStarted, type ManagerTask, type ManagerTune, type ManagerView, type StepGiven, type StepReported } from "talos-shared";
-import { accountOfSession, accountToStartOn, highestUsagePercent, recordSessionAccount } from "../accounts";
+import { accountOfSession, accountToStartOn, highestUsagePercent, startOnAccount } from "../accounts";
 import { say, tell } from "../ask";
 import { REAL_BOARDS_DEPS, callManagers, doStep, isInsideFolder, prepareStep, workerMessage, type BoardsDeps, type ServerLink, type StepCalls, type StepPlan } from "../boards";
 import { cliError, formatTable, usageError, type Flags } from "../cli";
@@ -147,24 +147,24 @@ const startManager = async (link: ServerLink, name: string, typedFolder: string 
   // However starting fails from here, the server is told, so it isn't left running.
   const startSession = async (): Promise<void> => {
     await writeManagerFile({ name, token, sessionId, folder: place.path, claims: {} });
-    // Recorded first, so the running talos never takes it for one on no account.
     const account = await accountToStartOn();
-    await recordSessionAccount(sessionId, account);
     const set = managerTools(name, settings.workers);
-    const started = await sessions.start(sessionId, place.folderName, place.path, {
-      name,
-      ...(account && { env: account.env }),
-      locked: {
-        tools: [...set.tools],
-        allowedTools: [...set.allowedTools],
-        settings: managerSettings([...talosCommandLine(), "managers", "hook"]),
-        // In its environment only, so its own talos commands carry it; never in
-        // its command line or its conversation.
-        env: { [ENV_KEYS.managerName]: name, [ENV_KEYS.managerToken]: token },
-        stopAfterMs: hours * MS_PER_HOUR,
-        ...(flags.model !== undefined && { model: flags.model }),
-      },
-    });
+    const started = await startOnAccount(sessionId, account, () =>
+      sessions.start(sessionId, place.folderName, place.path, {
+        name,
+        ...(account && { env: account.env }),
+        locked: {
+          tools: [...set.tools],
+          allowedTools: [...set.allowedTools],
+          settings: managerSettings([...talosCommandLine(), "managers", "hook"]),
+          // In its environment only, so its own talos commands carry it; never in
+          // its command line or its conversation.
+          env: { [ENV_KEYS.managerName]: name, [ENV_KEYS.managerToken]: token },
+          stopAfterMs: hours * MS_PER_HOUR,
+          ...(flags.model !== undefined && { model: flags.model }),
+        },
+      }),
+    );
     if (!started.ok) throw cliError(`manager ${name} couldn't start: ${started.reason}`);
   };
   try {
@@ -203,12 +203,14 @@ export const managerSessions = async (): Promise<Record<string, string>> => Obje
 
 // A session ended (the session runner says so, however it ended): if it was a
 // manager's, the server is told, so its token stops working, and its file goes.
+// The file goes only once the server knows, so a later check (connect.ts's
+// forgetRunnerSessions) still finds it and tells it again.
 export const endManagerSession = async (sessionId: string, readLink: () => Promise<ServerLink> = REAL_BOARDS_DEPS.readLink): Promise<void> => {
   const ended = (await readManagerFiles()).find((file) => file.sessionId === sessionId);
   if (ended === undefined) return;
-  await rm(managerFile(ended.name), { force: true });
   // Its session id, so a newer run of the same manager isn't stopped with it.
   await callManagers(await readLink(), "POST", [ended.name, "stop"], { sessionId });
+  await rm(managerFile(ended.name), { force: true });
 };
 
 // A manager past a limit: the reason is told, then its own session is

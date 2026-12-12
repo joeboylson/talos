@@ -1,25 +1,25 @@
 // Reading what a person or a machine sends about boards, at the trust
 // boundary: shapes and sizes only. talos-board checks the rest (ids, paths,
 // moves) and says why it refuses.
-import { BOARD_LIMITS, type StepAsked, type StepHandBack, type StepReport, type SuggestionRejected, type SuggestionSent, type SuggestionShown } from "talos-shared";
-import type { NewTask, Requirement, Scope } from "./talos-board";
+import { BOARD_LIMITS, isRecord, type StepAsked, type StepHandBack, type StepReport, type SuggestionRejected, type SuggestionSent, type SuggestionShown } from "talos-shared";
+import { ASSIGNMENT_LIMITS, type NewTask, type Requirement, type Scope } from "./talos-board";
 
 // What was read, or why it can't be (refused with the code "invalid").
 export type Read<T> = { value: T } | { unreadable: string };
-const unreadable = (reason: string): { unreadable: string } => ({ unreadable: reason });
+export const unreadable = (reason: string): { unreadable: string } => ({ unreadable: reason });
+export const isRead = <T>(read: Read<T>): read is { value: T } => "value" in read;
 
-// The board's own limit on a single text, which the module checks again.
-const MAX_TEXT = 300;
-const MAX_ID = 100;
+// The board's own limits on a single text, which the module checks again.
+const MAX_TEXT = ASSIGNMENT_LIMITS.maxTextLength;
+const MAX_ID = ASSIGNMENT_LIMITS.maxIdLength;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const isText = (value: unknown, max = MAX_TEXT): value is string => typeof value === "string" && value.trim() !== "" && value.length <= max;
+const isText = (value: unknown, max: number = MAX_TEXT): value is string => typeof value === "string" && value.trim() !== "" && value.length <= max;
 const isTextRecord = (value: unknown, maxEntries: number): value is Record<string, string> =>
   isRecord(value) && Object.keys(value).length <= maxEntries && Object.entries(value).every(([key, text]) => isText(key, MAX_ID) && isText(text));
-const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.length <= BOARD_LIMITS.maxScopeItems && value.every((item) => isText(item, MAX_ID));
+export const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.length <= BOARD_LIMITS.maxScopeItems && value.every((item) => isText(item, MAX_ID));
 const isRequirement = (value: unknown): value is Requirement => isRecord(value) && isText(value.id, MAX_ID) && isText(value.text) && isText(value.owner, MAX_ID);
 
-export const readTextField = (body: unknown, field: string, max = MAX_TEXT): Read<string> => {
+export const readTextField = (body: unknown, field: string, max: number = MAX_TEXT): Read<string> => {
   const value = isRecord(body) ? body[field] : undefined;
   return isText(value, max) ? { value: value.trim() } : unreadable(`${field} is text of up to ${max} characters`);
 };
@@ -52,7 +52,7 @@ export const readTicks = (body: unknown): Read<Record<string, string>> => {
   return isTextRecord(ticks, BOARD_LIMITS.maxRequirements) && Object.keys(ticks).length > 0 ? { value: ticks } : unreadable("ticks are requirement ids with the proof for each");
 };
 
-// No body, or no scope: the whole board.
+// No body, or no scope: the whole board. A manager's settings carry a scope the same way.
 export const readScope = (body: unknown): Read<Scope> => {
   const scope = isRecord(body) ? body.scope : undefined;
   if (scope === undefined) return { value: {} };

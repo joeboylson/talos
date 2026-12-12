@@ -10,7 +10,6 @@ import {
   SERVER_ROUTES,
   createLogger,
   httpOriginFromServerUrl,
-  isSafeServerUrl,
   mergeSessionEntries,
   readLogsMode,
   readServerToMachine,
@@ -34,7 +33,7 @@ import {
   RUNNER_SCRIPT,
   TALOS_FOLDER,
 } from "./constants";
-import { accountToStartOn, recordSessionAccount, watchAccounts } from "./accounts";
+import { accountToStartOn, startOnAccount, watchAccounts } from "./accounts";
 import { SWEEP_EVERY_MS, sweepWorkers } from "./workers";
 import { LOOPS_REPORT_MS, changeLoopFromPage, readShownLoops, removeLoop } from "./loops";
 import { endManagerSession, managerSessions } from "./managers";
@@ -86,9 +85,6 @@ const ACCOUNTS_LATEST = "accounts";
 // decides what's sent and what the server's commands mean.
 export const runConnect = async (): Promise<void> => {
   const serverUrl = requireEnv(ENV_KEYS.serverUrl);
-  if (!isSafeServerUrl(serverUrl)) {
-    throw new Error(`${ENV_KEYS.serverUrl} must start with wss:// (ws:// only works for a server on this computer)`);
-  }
   const serverOrigin = httpOriginFromServerUrl(serverUrl);
   const wantedMachineName = toIdentifierName(process.env[ENV_KEYS.machineName] || hostname());
   // Everything talos connect says is a log line, so all of it goes to stderr.
@@ -292,13 +288,13 @@ export const runConnect = async (): Promise<void> => {
   const startSession = async ({ place, sessionId, name, requestId }: Extract<ServerToMachine, { type: "start-session" }>) => {
     const checked = await checkPlace(place);
     if ("problem" in checked) return sendToServer({ type: "start-failed", requestId, problem: checked.problem });
-    // Recorded first, so switching never takes it for one on no account.
     const account = await accountToStartOn();
-    await recordSessionAccount(sessionId, account);
-    const result = await sessions.start(sessionId, place.folderName, checked.path, { name, ...(account && { env: account.env }) }).catch((error: unknown) => {
-      log.warn(`talos: couldn't tell whether ${sessionId} started (${error})`);
-      return null;
-    });
+    const result = await startOnAccount(sessionId, account, () =>
+      sessions.start(sessionId, place.folderName, checked.path, { name, ...(account && { env: account.env }) }).catch((error: unknown) => {
+        log.warn(`talos: couldn't tell whether ${sessionId} started (${error})`);
+        return null;
+      }),
+    );
     if (!result) return sendToServer({ type: "start-failed", requestId, problem: "unknown" });
     if (!result.ok) return sendToServer({ type: "start-failed", requestId, problem: startProblemOf(result.code) });
     sendToServer({ type: "session-started", requestId, sessionId });

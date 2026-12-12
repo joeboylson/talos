@@ -1,4 +1,4 @@
-export const LOGS_MODES = ["verbose", "quiet"] as const;
+const LOGS_MODES = ["verbose", "quiet"] as const;
 export type LogsMode = (typeof LOGS_MODES)[number];
 
 const DEFAULT_LOGS_MODE: LogsMode = "quiet";

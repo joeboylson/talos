@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { addBoardTask, giveTaskStep, handBackTaskStep, newlyHeld, releaseTask, reportTaskStep, settleBoard, signalTask, summaryOf, tickTask, viewOf, type Work } from "../../board-work";
-import { DONE_STEP, EFFORT_LEVELS, FULL_MODEL_ID, MODEL_ALIASES } from "talos-shared";
-import { DONE, EFFORT_LEVELS as BOARD_EFFORT_LEVELS, FULL_MODEL_ID as BOARD_FULL_MODEL_ID, MODEL_ALIASES as BOARD_MODEL_ALIASES, applyOutcome, createBoard, taskOf, type Board } from "../../talos-board";
+import { BOARD_LIMITS, DONE_STEP, EFFORT_LEVELS, WORKER_OWNER, FULL_MODEL_ID, MODEL_ALIASES } from "talos-shared";
+import { DONE, EFFORT_LEVELS as BOARD_EFFORT_LEVELS, type Owner, FULL_MODEL_ID as BOARD_FULL_MODEL_ID, MODEL_ALIASES as BOARD_MODEL_ALIASES, applyOutcome, createBoard, taskOf, type Board } from "../../talos-board";
 import { findRepeatedKeys, readWorkflowYaml } from "../../workflow-yaml";
 
 const WORKFLOW = `
@@ -58,6 +58,22 @@ describe("workflow YAML", () => {
 
   test("text that isn't YAML is refused, not thrown", () => {
     expect(readWorkflowYaml("steps: [a, b\n")).toMatchObject({ problems: [expect.stringContaining("isn't YAML")] });
+  });
+
+  test("a key with spaces before its colon is still found", () => {
+    expect(findRepeatedKeys("steps:\n  a b  : 1\n  a b: 2\n")).toEqual(["steps: a b"]);
+  });
+
+  test("a long line of spaces is scanned in linear time", () => {
+    const startedMs = performance.now();
+    findRepeatedKeys(`a${" ".repeat(BOARD_LIMITS.maxWorkflowBytes)}b`);
+    expect(performance.now() - startedMs).toBeLessThan(50);
+  });
+
+  test("aliases that fill a small workflow out to a huge one are refused", () => {
+    const anchored = `steps:\n  a:\n    run: &s "${"x".repeat(15_000)}"\n    proof: [${Array(4000).fill("*s").join(",")}]\n    next: [done]\n`;
+    expect(readWorkflowYaml(anchored)).toMatchObject({ problems: [expect.stringContaining("aliases")] });
+    expect(readWorkflowYaml("steps:\n  a:\n    run: &s tests\n    proof: [*s]\n    next: [done]\n")).not.toHaveProperty("problems");
   });
 });
 
@@ -234,6 +250,13 @@ describe("the board on the server", () => {
 
 test("the page's done step is talos-board's", () => {
   expect(DONE_STEP).toBe(DONE);
+});
+
+// talos-board has the worker owner only as a type, so the check is the typecheck:
+// it fails once "worker" is no longer one of the board's own owners.
+test("the worker owner is talos-board's", () => {
+  const boardWorkerOwner: Extract<Owner, typeof WORKER_OWNER> = WORKER_OWNER;
+  expect(boardWorkerOwner).toBe("worker");
 });
 
 test("a step's model and effort are checked against the same lists as talos workers start's", () => {

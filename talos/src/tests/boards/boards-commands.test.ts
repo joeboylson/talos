@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readRefs, runBoardsCommand, type BoardsDeps } from "../../boards/boards-commands";
+import { readRefs } from "../../boards/boards-commands";
 import { outputForBoard } from "../../boards/step-commands";
 import { readWorkerReport, workerMessage } from "../../boards/worker-report";
 import { parseArgs } from "../../cli";
@@ -15,16 +15,13 @@ describe("boards and tasks commands", () => {
     expect(parseCommand(["boards", "site", "extra"]).name).toBe("unknown");
   });
 
-  test("tasks: add takes the rest as its title, release the rest as why", () => {
+  test("tasks: add takes the rest as its title", () => {
     expect(parseCommand(["tasks", "T1", "add", "Fix", "the", "login"])).toEqual({ name: "tasks-add", taskId: "T1", title: "Fix the login" });
-    expect(parseCommand(["tasks", "T1", "signal", "go-ahead"])).toEqual({ name: "tasks-signal", taskId: "T1", signalName: "go-ahead" });
-    expect(parseCommand(["tasks", "T1", "release"])).toEqual({ name: "tasks-release", taskId: "T1", why: null });
-    expect(parseCommand(["tasks", "T1", "release", "flaky", "tests"])).toEqual({ name: "tasks-release", taskId: "T1", why: "flaky tests" });
     expect(parseCommand(["tasks", "T1", "step"])).toEqual({ name: "tasks-step", taskId: "T1" });
     expect(isBoardsCommand(parseCommand(["tasks", "T1", "step"]))).toBe(true);
   });
 
-  test.each(["tasks", "tasks T1", "tasks T1 add", "tasks T1 signal", "tasks T1 signal a b", "tasks T1 step now", "tasks T1 go"])("%p is typed wrong", (typed) => {
+  test.each(["tasks", "tasks T1", "tasks T1 add", "tasks T1 signal go-ahead", "tasks T1 release", "tasks T1 step now", "tasks T1 go"])("%p is typed wrong", (typed) => {
     expect(parseCommand(typed.split(" ")).name).toBe("unknown");
   });
 
@@ -35,16 +32,6 @@ describe("boards and tasks commands", () => {
     expect(() => readRefs(["folder"])).toThrow("--ref is <name>=<value>");
     expect(() => readRefs(["=x"])).toThrow("--ref is <name>=<value>");
     expect(() => parseArgs(["--ref"])).toThrow("--ref needs a value");
-  });
-
-  test("signal and release are approvals, so they say to approve on the page and reach no server", async () => {
-    const deps = { readLink: async () => { throw new Error("reached the server"); } } as unknown as BoardsDeps;
-    for (const typed of [["tasks", "T1", "signal", "go-ahead"], ["tasks", "T1", "release"]]) {
-      const command = parseCommand(typed);
-      if (!isBoardsCommand(command)) throw new Error("not a boards command");
-      await expect(runBoardsCommand(command, parseArgs([]).flags, deps)).rejects.toThrow("only a signed-in person approves, on the page");
-    }
-    expect(helpFor("tasks")).toContain("not from here yet");
   });
 
   test("help has a group for boards and tasks", () => {

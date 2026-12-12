@@ -85,6 +85,8 @@ const applyStreamEvent = (sessionId: string, session: HeldSession, event: Stream
 
 // Reads the stream a line at a time. A line too long to be one Claude Code
 // writes is dropped whole, so one can't make the runner hold an endless line.
+// shortcut: the limit counts characters, not bytes, so a line of non-ASCII text
+// may hold up to 3 times the bytes; count bytes if that memory ever matters.
 export const followStream = async (sessionId: string, heldId: string, stdout: ReadableStream<Uint8Array>): Promise<void> => {
   const decoder = new TextDecoder();
   const isTooLong = (length: number) => length > SESSION_LIMITS.maxStreamLineBytes;
@@ -93,23 +95,30 @@ export const followStream = async (sessionId: string, heldId: string, stdout: Re
   // joining on every chunk copies a long line (an image) over and over.
   let unfinished: string[] = [];
   let unfinishedLength = 0;
+  // Set once the unfinished line is dropped for its length: the rest of it,
+  // up to its newline, is dropped too, not read as a line of its own.
+  let isSkippingLine = false;
   for await (const chunk of stdout) {
     const parts = decoder.decode(chunk, { stream: true }).split("\n");
     const tail = parts.pop() ?? "";
     const finishedLength = unfinishedLength + (parts[0]?.length ?? 0);
-    const finishedLine = parts.length > 0 && !isTooLong(finishedLength) ? [[...unfinished, parts[0]].join("")] : [];
+    const finishedLine = parts.length > 0 && !isSkippingLine && !isTooLong(finishedLength) ? [[...unfinished, parts[0]].join("")] : [];
     const lines = [...finishedLine, ...parts.slice(1).filter((line) => !isTooLong(line.length))];
     if (parts.length > 0) {
-      if (lines.length < parts.length) warnDropped();
+      if (lines.length < parts.length - (isSkippingLine ? 1 : 0)) warnDropped();
       unfinished = [];
       unfinishedLength = 0;
+      isSkippingLine = false;
     }
-    unfinished.push(tail);
-    unfinishedLength += tail.length;
+    if (!isSkippingLine) {
+      unfinished.push(tail);
+      unfinishedLength += tail.length;
+    }
     if (isTooLong(unfinishedLength)) {
       warnDropped();
       unfinished = [];
       unfinishedLength = 0;
+      isSkippingLine = true;
     }
     for (const line of lines.filter((text) => text.trim())) {
       const session = heldSessions.get(sessionId);

@@ -9,6 +9,7 @@ export const ACCOUNTS_FILE = join(TALOS_FOLDER, "accounts.json");
 export const ACCOUNT_STATE_FILE = join(TALOS_FOLDER, "account-state.json");
 // Which account each running session is on, by session id.
 export const SESSION_ACCOUNTS_FILE = join(TALOS_FOLDER, "session-accounts.json");
+export const SESSION_ACCOUNTS_LOCK_FILE = join(TALOS_FOLDER, "session-accounts.lock");
 
 // How often the running talos reads every account's usage (as janus does).
 export const ACCOUNTS_CHECK_MS = 120_000;

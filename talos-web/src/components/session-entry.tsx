@@ -35,7 +35,7 @@ const SentImages = ({ previewUrls }: { previewUrls: string[] }) =>
 
 // A message someone sent. Images show as previews while it's waiting, and as
 // one icon each once Claude Code has saved it (the page doesn't keep them).
-export const PromptBubble = ({
+const PromptBubble = ({
   text,
   imageCount = 0,
   imagePreviewUrls = [],
@@ -69,7 +69,9 @@ export const PromptBubble = ({
         </Bubble>
       )}
       {isWaiting && (
-        <span role="status" aria-label={onSendNow ? "Waiting" : "Sending"} className="sr-only" />
+        <span role="status" aria-label={onSendNow ? "Waiting" : "Sending"} className="sr-only">
+          {onSendNow ? "Waiting" : "Sending"}
+        </span>
       )}
       {/* Only images: there's no bubble to have an edge. */}
       {isWaiting && !text && (
@@ -145,7 +147,7 @@ const DecisionRow = ({ question, choices }: { question: string; choices: string[
 // A kind this page doesn't know, drawn as plain data.
 const PlainOutputRow = ({ entry }: { entry: OutputEntry }) => (
   <div className="flex max-w-[85%] items-start gap-2 text-xs text-muted-foreground">
-    <BracesIcon className="mt-0.5 size-3.5 shrink-0" aria-label={entry.outputKind} />
+    <BracesIcon className="mt-0.5 size-3.5 shrink-0" role="img" aria-label={entry.outputKind} />
     <pre className="min-w-0 overflow-x-auto font-mono whitespace-pre-wrap break-words">{JSON.stringify(entry.fields, null, 2)}</pre>
   </div>
 );
@@ -165,7 +167,7 @@ export class EntryBoundary extends Component<{ children: ReactNode }, { hasFaile
   static getDerivedStateFromError = () => ({ hasFailed: true });
   render = () =>
     this.state.hasFailed ? (
-      <EyeOffIcon className="size-3.5 text-muted-foreground" aria-label="Not shown" />
+      <EyeOffIcon className="size-3.5 text-muted-foreground" role="img" aria-label="Not shown" />
     ) : (
       this.props.children
     );

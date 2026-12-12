@@ -3,9 +3,9 @@
 // folder and its own temp folder, can't read the home folder's secrets, and has
 // no network. macOS uses sandbox-exec; Linux uses bubblewrap, and without it
 // commands don't run at all.
-import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { TALOS_FOLDER } from "../constants";
 
 export type CommandRun = { exitCode: number; output: string };
@@ -29,13 +29,16 @@ const MAX_KEPT_OUTPUT_BYTES = 64 * 1024;
 const LEFTOVER_OUTPUT_WAIT_MS = 1000;
 
 export type Hidden = { path: string; isFolder: boolean };
-// `gitPaths`: those of GIT_GUARDED that are there.
+// `gitPaths`: those of GIT_GUARDED that are there, and on Linux every other .git below the folder.
 export type SandboxPlace = { platform: NodeJS.Platform; folder: string; tempFolder: string; hidden: Hidden[]; gitPaths: Hidden[]; bubblewrap: string | null };
 
 // A command could plant a hook or core.fsmonitor that the next git outside the
 // sandbox runs: in .git/config, .git/hooks, a config .git/commondir points to,
-// or a .git of its own; so these stay read-only.
-const GIT_GUARDED = [".git", ".git/config", ".git/hooks", ".git/commondir"];
+// a submodule's or linked worktree's own git folder, or a .git of its own at
+// any depth (a submodule's .git file can point anywhere); so these stay read-only.
+const GIT_GUARDED = [".git", ".git/config", ".git/hooks", ".git/commondir", ".git/modules", ".git/worktrees"];
+// Any path with a .git part, in any case, since macOS finds .GIT for .git.
+const ANY_GIT_PATH = '(regex #"/[.][gG][iI][tT](/|$)")';
 
 // SBPL strings read like JSON's for anything a path holds.
 const quoted = (path: string): string => JSON.stringify(path);
@@ -49,7 +52,11 @@ export const macProfile = ({ folder, tempFolder, hidden }: SandboxPlace): string
     "(deny signal (target others))",
     "(deny file-write*)",
     `(allow file-write* (subpath ${quoted(folder)}) (subpath ${quoted(tempFolder)}) (literal "/dev/null") (regex #"^/dev/tty") (regex #"^/dev/fd/"))`,
-    `(deny file-write* (literal ${quoted(join(folder, ".git"))}) (literal ${quoted(join(folder, ".git/config"))}) (subpath ${quoted(join(folder, ".git/hooks"))}) (literal ${quoted(join(folder, ".git/commondir"))}))`,
+    // The last rule that matches wins: no .git anywhere, then the top one's
+    // objects and refs so commits work, then not its guarded parts.
+    `(deny file-write* ${ANY_GIT_PATH})`,
+    `(allow file-write* (subpath ${quoted(join(folder, ".git"))}) (subpath ${quoted(tempFolder)}))`,
+    `(deny file-write* ${GIT_GUARDED.map((name) => `(${name === ".git" ? "literal" : "subpath"} ${quoted(join(folder, name))})`).join(" ")})`,
     ...hidden.map(({ path, isFolder }) => `(deny file-read* file-write* (${isFolder ? "subpath" : "literal"} ${quoted(path)}))`),
   ].join("\n");
 
@@ -95,14 +102,26 @@ export const sandboxProblem = (): string | null => {
 
 const realOrSame = (path: string): Promise<string> => realpath(path).catch(() => path);
 
-const existingOf = async (paths: string[]): Promise<Hidden[]> => {
+// `id`: which file it is, so one moved or swapped in is told apart.
+type Found = Hidden & { id: string };
+
+const existingOf = async (paths: string[]): Promise<Found[]> => {
   const found = await Promise.all(
     paths.map(async (path) => {
       const info = await lstat(path).catch(() => null);
-      return info === null ? [] : [{ path, isFolder: info.isDirectory() }];
+      return info === null ? [] : [{ path, isFolder: info.isDirectory(), id: `${info.dev}:${info.ino}` }];
     }),
   );
   return found.flat();
+};
+
+// bubblewrap can only make read-only what's there, so on Linux every .git
+// below the folder is found. macOS's profile covers them all by name.
+// shortcut: the whole folder is walked before and after each command; skip
+// big folders (node_modules) if that makes steps slow.
+const gitEntriesOf = async (folder: string, platform: NodeJS.Platform): Promise<Found[]> => {
+  const nested = platform === "linux" ? (await readdir(folder, { recursive: true })).filter((name) => basename(name) === ".git" && name !== ".git") : [];
+  return existingOf([...GIT_GUARDED, ...nested].map((name) => join(folder, name)));
 };
 
 // The secrets that are there, as real paths (sandbox-exec matches real paths).
@@ -111,12 +130,14 @@ const hiddenOf = async (home: string, talosFolder: string): Promise<Hidden[]> =>
   return Promise.all(found.map(async (hidden) => ({ ...hidden, path: await realOrSame(hidden.path) })));
 };
 
-// Kills the command's whole process group; it may be gone already.
+// Kills the command's whole process group; it may be gone already. macOS
+// answers EPERM, not ESRCH, for a group just killed that still holds zombies.
 const killGroup = (pid: number): void => {
   try {
     process.kill(-pid, "SIGKILL");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ESRCH" && code !== "EPERM") throw error;
   }
 };
 
@@ -156,8 +177,7 @@ export const runSandboxed = async (command: string, folder: string, timeoutMs: n
   if (realFolder !== folder) throw new Error(`${folder} isn't a real path (it leads to ${realFolder}), so the command doesn't run`);
   const tempFolder = await realpath(await mkdtemp(join(tmpdir(), "talos-step-")));
   try {
-    const gitGuarded = GIT_GUARDED.map((name) => join(folder, name));
-    const gitPaths = await existingOf(gitGuarded);
+    const gitPaths = await gitEntriesOf(folder, process.platform);
     const place: SandboxPlace = { platform: process.platform, folder, tempFolder, hidden: await hiddenOf(home, talosFolder), gitPaths, bubblewrap: Bun.which(BUBBLEWRAP) };
     const argv = sandboxedArgv(command, place);
     if ("problem" in argv) throw new Error(argv.problem);
@@ -173,7 +193,7 @@ export const runSandboxed = async (command: string, folder: string, timeoutMs: n
     const leftoverTimer = setTimeout(() => [stdout, stderr].forEach((tail) => tail.stop()), LEFTOVER_OUTPUT_WAIT_MS);
     const [out, err] = await Promise.all([stdout.text, stderr.text]);
     clearTimeout(leftoverTimer);
-    const madeGitPaths = (await existingOf(gitGuarded)).filter((made) => !gitPaths.some((was) => was.path === made.path));
+    const madeGitPaths = (await gitEntriesOf(folder, process.platform)).filter((made) => !gitPaths.some((was) => was.id === made.id));
     await Promise.all(madeGitPaths.map(({ path }) => rm(path, { recursive: true, force: true })));
     const removedNote = madeGitPaths.length === 0 ? "" : `\ntalos: removed what it made in git's own files (${madeGitPaths.map(({ path }) => relative(folder, path)).join(", ")})`;
     return { exitCode, output: `${out}${err}${removedNote}`.replaceAll(tempFolder, "$TMPDIR") };

@@ -20,3 +20,4 @@ export * from "./reply-length";
 export * from "./pairing";
 export * from "./server-url";
 export * from "./sessions";
+export { isRecord } from "./value-checks";

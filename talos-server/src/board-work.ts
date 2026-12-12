@@ -1,7 +1,7 @@
 // Talos's side of a board: what the server does to a talos-board Board for each
 // request, all pure (the board and the time in, the next board and an answer
 // out). The routes read and save the board; this decides what changes.
-import type { BoardHow, BoardQuestion, BoardStepView, BoardSummary, BoardTaskView, BoardView, StepGiven, StepHandBack, StepReport, StepReported, SuggestionShown } from "talos-shared";
+import { WORKER_OWNER, type BoardHow, type BoardQuestion, type BoardStepView, type BoardSummary, type BoardTaskView, type BoardView, type StepGiven, type StepHandBack, type StepReport, type StepReported, type SuggestionShown } from "talos-shared";
 import { openQuestions, shippingHolds } from "./board-questions";
 import {
   DONE,
@@ -43,7 +43,6 @@ export const CLAIM_MS = 30 * 60_000;
 // waits whose signals have all arrived can't spin forever.
 const MAX_SETTLE_MOVES = 500;
 const BOARD_ACTOR = "board";
-const WORKER_OWNER = "worker";
 
 const refused = <T>(code: string, reason: string): Work<T> => ({ answer: { refused: { code, reason } } });
 const fromChange = <T>(change: Change, ok: (board: Board) => T): Work<T> => ("refused" in change ? { answer: change } : { board: change.board, answer: { ok: ok(change.board) } });
@@ -78,7 +77,7 @@ export const settleBoard = (board: Board, nowIso: string): Board => {
 export const newlyHeld = (before: Board, after: Board): Task[] =>
   after.tasks.filter((task) => task.heldBecause !== undefined && taskOf(before, task.id)?.heldBecause === undefined);
 
-const howOf = (how: How): BoardHow => (how.kind === "worker" ? `worker-${how.can}` : how.kind);
+export const howOf = (how: How): BoardHow => (how.kind === "worker" ? `worker-${how.can}` : how.kind);
 const stepHow = (step: Step): BoardHow => (step.worker !== undefined ? `worker-${step.worker}` : step.run !== undefined ? "run" : step.wait !== undefined ? "wait" : "unknown");
 
 export const summaryOf = (id: string, name: string, board: Board): BoardSummary => {

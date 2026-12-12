@@ -10,6 +10,7 @@
   "dependencies": {
     "@aws-sdk/client-dynamodb": "3.1170.0",
     "@aws-sdk/lib-dynamodb": "3.1170.0",
+    "bun-plugin-tailwind": "0.1.2",
     "talos-shared": "workspace:*",
     "talos-web": "workspace:*"
   },

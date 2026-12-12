@@ -67,9 +67,8 @@ export const watchAccounts = ({ sessions, log, tellPage, onChange, runClaudeCode
     const fresh = await checkUsage({ accounts: saved.accounts.filter(({ name }) => checked.includes(name)), readUsage, lastKnown: known });
     Object.entries(fresh.problems).forEach(([name, problem]) => log.detail(`talos: couldn't read ${name}'s usage (${problem})`));
     const usageCheck = combineUsage({ names, before, reported, checked, fresh });
-    const running = (await sessions.isRunning()) ? await sessions.sessions() : [];
+    const { live: running, kept: sessionAccounts } = await keepSessionAccounts(async () => ((await sessions.isRunning()) ? sessions.sessions() : []));
     const liveSessionIds = running.map(({ sessionId }) => sessionId);
-    const sessionAccounts = await keepSessionAccounts(liveSessionIds);
     const decision = decideAccounts({ saved, check: usageCheck, before, liveSessionIds, sessionAccounts, nowMs });
     const { current, reason, hits, restart, notices } = decision;
 

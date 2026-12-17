@@ -29,6 +29,11 @@ const isAlive = (pid: number): boolean => {
     return false;
   }
 };
+// A killed process can answer for a moment until it's cleared away (in a container, by its init).
+const isGoneSoon = async (pid: number): Promise<boolean> => {
+  for (let tries = 0; tries < 20 && isAlive(pid); tries += 1) await Bun.sleep(100);
+  return !isAlive(pid);
+};
 const pidIn = (file: string): number => Number(readFileSync(file, "utf8"));
 const waitUntil = async (isDone: () => boolean | Promise<boolean>, what: string, ms = 10_000): Promise<void> => {
   const giveUpAt = Date.now() + ms;
@@ -113,7 +118,7 @@ test(
     await Bun.sleep(300);
     await expect(calls.start("late", "late", folderIn(home, "late"))).rejects.toThrow();
     await stopping;
-    expect(isAlive(pidIn(join(stubborn, "claude.pid")))).toBe(false);
+    expect(await isGoneSoon(pidIn(join(stubborn, "claude.pid")))).toBe(true);
     expect(await fileExists(join(home, "late", "claude.pid"))).toBe(false);
   },
   20_000,

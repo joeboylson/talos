@@ -76,7 +76,7 @@ describe("runWorker", () => {
     const { out, running } = fakeRun("hang", { signal: controller.signal, onStarted: () => setTimeout(() => controller.abort(), 200) });
     const result = await running;
     expect(result).toMatchObject({ outcome: "stopped", cause: "killed" });
-    expect(isAlive(Number(readFileSync(`${out}.child`, "utf8")))).toBe(false);
+    expect(await isGoneSoon(Number(readFileSync(`${out}.child`, "utf8")))).toBe(true);
   }, 15_000);
 
   test("one that won't exit after its result is ended, and it still finished", async () => {
